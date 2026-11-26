@@ -85,6 +85,12 @@ for p in lines("find_fremd"):
 os.execv("/usr/bin/find", ["find"] + args)
 ''',
     "ps": r'''
+if sys.argv[1:] == ["-xww", "-o", "command="]:
+    # Einrichtungsblock: Befehlszeilen der eigenen Prozesse
+    if lines("psfail"):
+        sys.exit(1)
+    print("\n".join(["-zsh"] + lines("ps_cmd")))
+    sys.exit(0)
 if sys.argv[1].startswith("-ax"):
     if lines("psfail"):
         sys.exit(1)
@@ -1070,6 +1076,42 @@ class Einrichtung(Base):
         os.remove(self.source)
         self.abbruch(*sums)
         self.assertFalse(os.path.exists(self.script))
+
+    def stand(self):
+        with open(self.T + "/fake/uchg") as f:
+            locked = f.read()
+        return tree(self.hier), locked
+
+    def test_fehlgeschlagenes_update_behaelt_vorige_fassung(self):
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        sums = self.summen()
+        vorher = self.stand()
+        self.abbruch(sums[0], "0" * 64)
+        self.assertEqual(self.stand(), vorher)
+        os.remove(self.source)
+        self.abbruch(*sums)
+        self.assertEqual(self.stand(), vorher)
+        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "programm", "zkg-spiel.command"])
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_laufendes_spiel_wird_nicht_ersetzt(self):
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        vorher = self.stand()
+        for cmd in ("/bin/bash -p %s" % self.script, "/bin/bash -p ./zkg-spiel.command",
+                    "/x/Godot --path %s/client" % self.prog, "/x/spring %s/script.txt" % self.daten):
+            self.fake("ps_cmd", cmd)
+            self.assertIn("laeuft noch", self.abbruch(*self.summen()), cmd)
+            self.assertEqual(self.stand(), vorher, cmd)
+        self.fake("ps_cmd", "/Applications/Safari.app/Contents/MacOS/Safari")
+        self.assertIn("FERTIG", self.block(*self.summen()))
+
+    def test_prozessliste_nicht_lesbar(self):
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        vorher = self.stand()
+        self.fake("psfail", "1")
+        self.abbruch(*self.summen())
+        self.assertEqual(self.stand(), vorher)
 
     def test_ziel_ist_verknuepfung(self):
         os.symlink(self.T + "/tmp", self.hier)

@@ -2,7 +2,7 @@ Starter für macOS (Testgerät).
 
 # Spiel gegen den Bot per Doppelklick (ZKG-57)
 
-Stand: auf Linux mit nachgebauten Mac-Befehlen getestet (`python3 tests/test_zkg_spiel.py`). **Auf dem Mac noch nie ausgeführt.**
+Stand: auf Linux mit nachgebauten Mac-Befehlen getestet (`python3 tests/test_zkg_spiel.py`). Eine fruehere Fassung (ZKG-57) lief beim ersten Spieltest auf dem Mac; **diese Fassung wurde dort noch nie ausgeführt.**
 
 `zkg-spiel.command` startet ein Spiel 1 gegen Bot auf Red Comet: das 3D-Fenster (Godot) und Zero-K nebeneinander. Du startest es in deinem eigenen Konto, ohne sudo und ohne Passwort.
 
@@ -28,14 +28,18 @@ S=PRUEFSUMME_STARTDATEI
 P=PRUEFSUMME_PAKET
 if [ -e "$Z" ] || [ -L "$Z" ]; then
   [ -d "$Z" ] && [ ! -L "$Z" ] && [ -O "$Z" ] || { echo "ABBRUCH: $Z ist nicht dein Ordner, dem Team melden"; exit 1; }
-  chflags nouchg "$Z" && { [ ! -f "$F" ] || chflags nouchg "$F"; } &&
-  { [ ! -d "$R" ] || [ -L "$R" ] || chflags -R nouchg "$R"; } || { echo "ABBRUCH: Sperre nicht loesbar, dem Team melden"; exit 1; }
+  L=$(ps -xww -o command=) || { echo "ABBRUCH: Prozessliste nicht lesbar, dem Team melden"; exit 1; }
+  case "$L" in *zkg-spiel.command*|*"$Z/"*) echo "ABBRUCH: Das Spiel laeuft noch. Nichts geaendert. Erst beenden, dann den Block erneut einfuegen."; exit 1 ;; esac
+  chflags nouchg "$Z" || { echo "ABBRUCH: Sperre nicht loesbar, dem Team melden"; exit 1; }
 else
   mkdir -m 700 "$Z" || exit 1
 fi
-chmod -N "$Z" && chmod 700 "$Z" && rm -rf "$F" "$R" "$A" &&
+chmod -N "$Z" && chmod 700 "$Z" && rm -f "$A" &&
 cp -X /Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz "$A" && chmod -N "$A" && chmod 600 "$A" &&
-[ "$(shasum -a 256 < "$A" | cut -d' ' -f1)" = "$P" ] &&
+[ "$(shasum -a 256 < "$A" | cut -d' ' -f1)" = "$P" ] ||
+{ rm -f "$A"; [ ! -f "$F" ] || chflags uchg "$Z"; echo "ABBRUCH: Paket fehlt oder passt nicht zur Pruefsumme. Eine vorhandene Fassung wurde nicht ersetzt. Dem Team melden"; exit 1; }
+{ [ ! -f "$F" ] || chflags nouchg "$F"; } && { [ ! -d "$R" ] || [ -L "$R" ] || chflags -R nouchg "$R"; } &&
+rm -rf "$F" "$R" &&
 ( umask 077 && tar -xzf "$A" -C "$Z" zkg-spiel.command programm ) && rm -f "$A" &&
 chmod -R -N "$F" "$R" && chmod 400 "$F" &&
 { [ -d "$Z/daten" ] || mkdir "$Z/daten"; } && [ ! -L "$Z/daten" ] && [ -O "$Z/daten" ] &&
@@ -48,9 +52,9 @@ echo "ABBRUCH: nicht starten, dem Team melden"
 )
 ```
 
-Am Ende muss `FERTIG: Pruefsummen stimmen` stehen. Dann oeffnet sich der Ordner `ZKG-Spiel` in deinem Benutzerordner. Bei `ABBRUCH` nichts starten. Eine fruehere Fassung wird dabei ersetzt, dein Ordner `daten` (Einstellungen, Protokolle) bleibt.
+Am Ende muss `FERTIG: Pruefsummen stimmen` stehen. Dann oeffnet sich der Ordner `ZKG-Spiel` in deinem Benutzerordner. Bei `ABBRUCH` nichts starten. Eine fruehere Fassung wird dabei ersetzt, dein Ordner `daten` (Einstellungen, Protokolle) bleibt. Laeuft das Spiel noch, bricht der Block ab, ohne etwas zu aendern. Fehlt das Paket oder passt seine Pruefsumme nicht, wird die fruehere Fassung nicht ersetzt.
 
-Was der Block tut: Er kopiert das Paket in einen Ordner, der dir gehoert, nimmt anderen Konten die Rechte daran, vergleicht die Pruefsumme, packt erst dann aus, sperrt Startdatei, Ordner `programm` und Spielordner gegen Aenderungen und vergleicht die Pruefsumme der Startdatei.
+Was der Block tut: Er kopiert das Paket in einen Ordner, der dir gehoert, nimmt anderen Konten die Rechte daran, vergleicht die Pruefsumme, entfernt erst dann die fruehere Fassung, packt aus, sperrt Startdatei, Ordner `programm` und Spielordner gegen Aenderungen und vergleicht die Pruefsumme der Startdatei.
 
 ## Spielen
 
@@ -83,7 +87,7 @@ Oben links steht die Spielzeit, oben in der Mitte Metall und Energie.
 
 - Das Menue unten links ist **noch nicht das Menue von Zero-K**, sondern ein eigenes, einfaches.
 - Es gibt **keine Animationen aus Zero-K**. Laufende Einheiten zeigen nur ein einfaches, nachgebautes Gangbild, Windrad und Radar drehen sich.
-- Nichts davon wurde bisher auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
+- Die neuen Funktionen dieser Fassung (Linien ziehen mit der Maus, zweiter Start) wurden noch nicht auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
 
 ## Vor einem Start pruefen (wenn du sicher sein willst)
 
