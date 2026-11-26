@@ -77,6 +77,11 @@ if "-acl" in args:
 for i in range(len(args) - 1):
     if args[i] == "-user" and args[i + 1] == "0":
         args[i + 1] = str(os.getuid())
+# Eintrag eines anderen Kontos nachstellen: "! -user <ich>" trifft dann genau diesen Pfad
+for p in lines("find_fremd"):
+    if p.startswith(args[0] + "/") and args[1:4] == ["(", "!", "-user"]:
+        args[3:5] = ["-path", p]
+        args[2:3] = ["!", "!"]
 os.execv("/usr/bin/find", ["find"] + args)
 ''',
     "ps": r'''
@@ -221,6 +226,18 @@ if mode == "with_godot":
     except (FileNotFoundError, ProcessLookupError):
         pass
     sys.exit(0)
+if (lines("spring_fontcache") or [""])[0]:
+    # wie fontconfig 2.18.3: Cache der aktuellen Version plus relative Verknuepfungen fuer aeltere Versionen
+    os.makedirs(w + "/fontcache", exist_ok=True)
+    for h in ("b0a71e6bf6a8a1a908413a823d76e21f", "84c0f976e30e948e99073af70f4ae876"):
+        name = h + "-le64.cache-"
+        with open(w + "/fontcache/" + name + "12.NEW", "w") as f:
+            f.write("cache")
+        os.replace(w + "/fontcache/" + name + "12.NEW", w + "/fontcache/" + name + "12")
+        for v in (9, 10, 11):
+            if os.path.lexists(w + "/fontcache/" + name + str(v)):
+                os.remove(w + "/fontcache/" + name + str(v))
+            os.symlink(name + "12", w + "/fontcache/" + name + str(v))
 if mode == "touches":
     open(os.path.join(a[a.index("--isolation-dir") + 1], "neu.txt"), "w").write("x")
 time.sleep(2.5 if mode in ("quit", "touches") else 60)
@@ -692,6 +709,109 @@ class Ablehnung(Base):
         self.refused("laeuft bereits")
         self.assertIsNone(other.poll())
         self.assertTrue(os.path.exists(self.daten + "/lauf.lock/pid"), "fremde Sperre entfernt")
+
+
+HASH = "b0a71e6bf6a8a1a908413a823d76e21f"
+ANDERER = "84c0f976e30e948e99073af70f4ae876"
+NEU12 = HASH + "-le64.cache-12"
+
+
+class Fontcache(Base):
+    """ZKG-75: nur die Versions-Verknuepfungen von fontconfig in zk-write/fontcache sind erlaubt."""
+
+    def setUp(self):
+        super().setUp()
+        self.fc = self.daten + "/zk-write/fontcache"
+        self.aussen = self.home + "/aussen"
+        write(self.aussen + "/" + NEU12, "unberuehrt")
+
+    def bestand(self):
+        for d in (self.daten + "/zk-write", self.fc):
+            os.makedirs(d, mode=0o700, exist_ok=True)
+        write(self.fc + "/" + NEU12, "cache", 0o600)
+        write(self.fc + "/CACHEDIR.TAG", "tag", 0o600)
+
+    def links(self):
+        return {n: os.readlink(self.fc + "/" + n) for n in os.listdir(self.fc) if os.path.islink(self.fc + "/" + n)}
+
+    def test_erster_und_zweiter_start(self):
+        self.fake("spring_fontcache", "ja")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        vorher = self.links()
+        self.assertEqual(len(vorher), 6)
+        os.remove(self.T + "/fake/spring.json")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIsNotNone(self.json("spring.json"), out)
+        self.assertEqual(self.links(), vorher)
+
+    def test_vorhandener_cache(self):
+        self.bestand()
+        for v in (9, 10, 11):
+            os.symlink(NEU12, "%s/%s-le64.cache-%d" % (self.fc, HASH, v))
+        # Kette (aeltere Verknuepfung auf eine juengere) und fehlendes Ziel bleiben im Ordner
+        os.symlink(HASH + "-le64.cache-11", self.fc + "/" + HASH + "-le64.cache-8")
+        os.symlink(ANDERER + "-le64.cache-12", self.fc + "/" + ANDERER + "-le64.cache-9")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def abgelehnt(self, link, ziel):
+        os.symlink(ziel, link)
+        try:
+            self.assertIn(os.path.basename(link), self.refused("Verknuepfungen"))
+            self.assertEqual(os.readlink(link), ziel)
+        finally:
+            os.remove(link)
+
+    def test_boese_ziele(self):
+        self.bestand()
+        os.mkdir(self.fc + "/sub", 0o700)
+        link = self.fc + "/" + HASH + "-le64.cache-9"
+        for ziel in (self.aussen + "/" + NEU12, self.fc + "/" + NEU12, "../../../../aussen/" + NEU12,
+                     "../fontcache/" + NEU12, "./" + NEU12, "sub/" + NEU12, NEU12 + "/", NEU12 + "/..", "..", ".",
+                     NEU12 + "\n", NEU12 + "\n/x", "x" + NEU12, NEU12 + ".NEW", HASH + "-le64.cache-",
+                     ANDERER + "-le64.cache-12", HASH + "-le32d8.cache-12", "CACHEDIR.TAG"):
+            with self.subTest(ziel=ziel):
+                self.abgelehnt(link, ziel)
+        self.assertEqual(tree(self.aussen), {NEU12: sha(self.aussen + "/" + NEU12)})
+        self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
+
+    def test_boese_namen_und_orte(self):
+        self.bestand()
+        os.mkdir(self.fc + "/sub", 0o700)
+        os.mkdir(self.daten + "/zk-write/cache", 0o700)
+        n = HASH + "-le64.cache-9"
+        # .NEW, .LCK und .TMP-* beschreibt fontconfig: dort nie eine Verknuepfung durchlassen
+        namen = [NEU12 + ".NEW", NEU12 + ".LCK", NEU12 + ".TMP-abc123", "CACHEDIR.TAG.x", "x" + n, n + "x",
+                 n + "\n", HASH[1:] + "-le64.cache-9", HASH.upper() + "-le64.cache-9", HASH + "-le64.cache-"]
+        orte = [self.fc + "/" + x for x in namen]
+        orte += [d + "/" + n for d in (self.daten, self.daten + "/zk-write", self.daten + "/zk-write/cache",
+                                       self.fc + "/sub")]
+        for link in orte:
+            with self.subTest(link=link):
+                self.abgelehnt(link, NEU12)
+
+    def test_fontcache_ist_verknuepfung(self):
+        os.makedirs(self.daten + "/zk-write", mode=0o700)
+        os.symlink(self.aussen, self.fc)
+        self.refused("Verknuepfungen")
+
+    def test_erlaubte_verdeckt_boese_nicht(self):
+        self.bestand()
+        os.symlink(NEU12, self.fc + "/" + HASH + "-le64.cache-9")
+        os.symlink(self.aussen + "/" + NEU12, self.fc + "/" + HASH + "-le64.cache-10")
+        out = self.refused("cache-10")
+        self.assertNotIn("cache-9", out)
+
+    def test_fremder_eigentuemer(self):
+        self.bestand()
+        link = self.fc + "/" + HASH + "-le64.cache-9"
+        os.symlink(NEU12, link)
+        for p in (link, self.fc + "/" + NEU12):
+            with self.subTest(p=p):
+                self.fake("find_fremd", p)
+                self.refused(os.path.basename(p))
 
 
 class Ende(Base):
