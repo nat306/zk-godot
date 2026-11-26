@@ -1,28 +1,25 @@
 extends RefCounted
-# Verbindung und Protokoll (protocol/PROTOCOL.md v0): lauscht auf 127.0.0.1:47800,
-# liest Zeilen-JSON, meldet es als Signale und sendet move-Befehle. Kennt weder Szene noch Zustand.
+# Verbindung (protocol/PROTOCOL.md v0): lauscht auf 127.0.0.1:47800, rahmt Zeilen, liefert JSON-Objekte
+# und sendet fertige Nachrichten. Deutet keine Nachricht; kennt weder Szene noch Zustand.
 
 signal connected
 signal disconnected
-signal hello(info: Dictionary)
-signal frame_received(frame: int)
-signal snapshot(units: Array)
-signal unit_created(unit: Dictionary)
-signal unit_removed(id: int)
-signal command_accepted(command: String)
-signal command_failed(command: String, code: String)  # command "-": ohne Bezug
+signal message(msg: Dictionary)
 
 const HOST := "127.0.0.1"
 const PORT := 47800
 const MAX_BUFFER := 4 * 1024 * 1024
+const MAX_LINE_OUT := 4096  # Vertrag: Client-Zeile hoechstens 4096 Byte
 
 var server := TCPServer.new()
 var peer: StreamPeerTCP = null
 var buffer := PackedByteArray()
-var command_seq := 0
 
 func listen() -> Error:
 	return server.listen(PORT, HOST)
+
+func is_open() -> bool:
+	return peer != null and peer.get_status() == StreamPeerTCP.STATUS_CONNECTED
 
 func poll() -> void:
 	if peer == null:
@@ -42,31 +39,29 @@ func poll() -> void:
 		if res[0] == OK:
 			buffer.append_array(res[1])
 	var start := 0
-	while true:
+	while peer != null:
 		var i := buffer.find(10, start)
 		if i < 0:
 			break
 		_handle(buffer.slice(start, i).get_string_from_utf8())
 		start = i + 1
+	if peer == null:
+		return
 	if start > 0:
 		buffer = buffer.slice(start)
 	if buffer.size() > MAX_BUFFER:
 		push_warning("Zeile zu lang, trenne")
 		_disconnect()
 
-# Liefert die Befehls-id, leer wenn nicht gesendet.
-func send_move(unit: int, target: Vector3) -> String:
-	if peer == null or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
-		return ""
-	command_seq += 1
-	# Zeitanteil haelt die id ueber Neustarts des Clients eindeutig.
-	var id := "g%d-%d" % [int(Time.get_unix_time_from_system()), command_seq]
-	var line := JSON.stringify({"protocol_version": 0, "msg": "command", "id": id, "seq": command_seq,
-		"type": "move", "unit": unit, "target": [target.x, target.y, target.z]}) + "\n"
-	if peer.put_data(line.to_utf8_buffer()) != OK:
-		return ""
-	print("move gesendet: id=%s unit=%d target=(%.1f, %.1f, %.1f)" % [id, unit, target.x, target.y, target.z])
-	return id
+# Sendet ein Objekt als eine Zeile; false, wenn nicht verbunden, zu lang oder nicht gesendet.
+func send(msg: Dictionary) -> bool:
+	if not is_open():
+		return false
+	var line := (JSON.stringify(msg) + "\n").to_utf8_buffer()
+	if line.size() > MAX_LINE_OUT:
+		push_warning("Ausgehende Zeile zu lang (%d Byte)" % line.size())
+		return false
+	return peer.put_data(line) == OK
 
 func _disconnect() -> void:
 	print("Bridge getrennt")
@@ -81,34 +76,4 @@ func _handle(line: String) -> void:
 	if typeof(msg) != TYPE_DICTIONARY:
 		push_warning("Ungueltige Zeile")
 		return
-	if int(msg.get("protocol_version", -1)) != 0:
-		push_warning("Andere protocol_version")
-		return
-	match msg.get("msg", ""):
-		"hello":
-			print("hello: %s / %s / %s" % [msg.get("engine", "?"), msg.get("game", "?"), msg.get("map", "?")])
-			hello.emit(msg)
-		"status":
-			if msg.has("command_id"):
-				print("status: %s: %s" % [msg.get("command_id"), msg.get("text", "")])
-				command_accepted.emit(str(msg.get("command_id")))
-			else:
-				frame_received.emit(int(msg.get("frame", 0)))
-		"error":
-			var command := str(msg.get("command_id", "-"))
-			var code := str(msg.get("code", "?"))
-			print("error: Fehler %s: %s command_id=%s" % [code, msg.get("text", ""), command])
-			command_failed.emit(command, code)
-		"snapshot":
-			frame_received.emit(int(msg.get("frame", 0)))
-			var units = msg.get("units", [])
-			if units is Array:
-				snapshot.emit(units.filter(_is_unit))
-		"unit_created":
-			if _is_unit(msg.get("unit")):
-				unit_created.emit(msg.get("unit"))
-		"unit_removed":
-			unit_removed.emit(int(msg.get("id", -1)))
-
-func _is_unit(u) -> bool:
-	return u is Dictionary and u.has("id") and u.get("pos") is Array and u["pos"].size() == 3
+	message.emit(msg)

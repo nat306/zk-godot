@@ -7,7 +7,6 @@ const ARRIVED := 80.0
 const TIMEOUT := 90.0
 
 var state: WorldState
-var send_move: Callable  # (unit, target) -> Befehls-id
 var unit := -1
 var target := Vector3.ZERO
 var command := ""
@@ -16,16 +15,16 @@ var time := 0.0
 var report := 0.0
 var done := false
 
-func setup(world: WorldState, send: Callable) -> void:
+func setup(world: WorldState) -> void:
 	state = world
-	send_move = send
+	state.command_answered.connect(_on_answer)
 
-func on_accepted(id: String) -> void:
-	if id == command:
+func _on_answer(id: String, ok: bool, code: String) -> void:
+	if id != command:
+		return
+	if ok:
 		accepted = true
-
-func on_failed(id: String, code: String) -> void:
-	if id == command:
+	else:
 		finish(false, "Fehler " + code)
 
 func finish(ok: bool, text: String) -> void:
@@ -70,8 +69,8 @@ func _start() -> void:
 	toward = toward.normalized() if toward.length() > 1.0 else Vector3.RIGHT
 	target = start + toward * DISTANCE
 	state.select(unit)
-	print("TEST start: unit=%d defid=%s frame=%d pos=%s" % [unit, state.units[unit].get("defid"), state.frame, _fmt(start)])
-	command = send_move.call(unit, target)
+	print("TEST start: unit=%d defid=%s frame=%d pos=%s" % [unit, state.units[unit]["defid"], state.frame, _fmt(start)])
+	command = state.request_move(unit, target)
 	if command == "":
 		finish(false, "Senden fehlgeschlagen")
 		return

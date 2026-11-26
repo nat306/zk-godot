@@ -2,12 +2,16 @@ extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/) und Eingabe (input/).
 # Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v0).
 # Testmodus: godot --headless --path client -- --test-move
+# Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
+# Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
 const BridgeLink := preload("res://net/bridge_link.gd")
 const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
+const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const MoveTest := preload("res://move_test.gd")
+const Shots := preload("res://shots.gd")
 
 var link := BridgeLink.new()
 var state := WorldState.new()
@@ -18,19 +22,28 @@ var test: MoveTest = null
 @onready var hud = $UI
 
 func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	view.assets = ExternalAssets.open(_arg(args, "--assets=", OS.get_environment("ZKG_ASSETS")), "--no-assets" in args)
 	add_child(view)
 	view.setup(state)
 	add_child(controls)
 	controls.setup(state, view)
 	controls.move_requested.connect(_on_move_requested)
-	_connect_link()
+	state.send = link.send
+	link.connected.connect(_on_connected)
+	link.disconnected.connect(_on_disconnected)
+	link.message.connect(state.handle)
 	state.frame_changed.connect(hud.show_frame)
-	if "--test-move" in OS.get_cmdline_user_args():
+	state.command_answered.connect(_on_command_answered)
+	if "--test-move" in args:
 		test = MoveTest.new()
 		add_child(test)
-		test.setup(state, send_move)
-		link.command_accepted.connect(test.on_accepted)
-		link.command_failed.connect(test.on_failed)
+		test.setup(state)
+	var shots := _arg(args, "--shots=", "")
+	if shots != "":
+		var run := Shots.new()
+		add_child(run)
+		run.setup(state, view, controls, hud, shots)
 	var err := link.listen()
 	if err != OK:
 		hud.show_failure("Port %d belegt (%d)" % [BridgeLink.PORT, err])
@@ -39,31 +52,21 @@ func _ready() -> void:
 		return
 	hud.show_waiting()
 
-func _connect_link() -> void:
-	link.connected.connect(_on_connected)
-	link.disconnected.connect(_on_disconnected)
-	link.hello.connect(_on_hello)
-	link.frame_received.connect(state.set_frame)
-	link.snapshot.connect(state.apply_snapshot)
-	link.unit_created.connect(state.apply_unit)
-	link.unit_removed.connect(state.remove_unit)
-	link.command_failed.connect(_on_command_failed)
+static func _arg(args: PackedStringArray, prefix: String, fallback: String) -> String:
+	for a in args:
+		if a.begins_with(prefix):
+			return a.substr(prefix.length())
+	return fallback
 
 func _process(delta: float) -> void:
 	link.poll()
 	state.tick(delta)
 	view.update(delta)
 
-# Ziel in Protokollkoordinaten; liefert die Befehls-id, leer wenn nicht gesendet.
-func send_move(unit: int, target: Vector3) -> String:
-	var command := link.send_move(unit, target)
-	if command != "":
-		state.add_order(unit, command, target)
-	return command
-
-# Gelaende unbekannt: Hoehe der Einheit, die Bridge setzt die Zielhoehe.
+# Ziel-y: Gelaendehoehe, sonst Hoehe der Einheit; die Bridge setzt die Zielhoehe ohnehin.
 func _on_move_requested(unit: int, point: Vector3) -> void:
-	send_move(unit, Vector3(point.x, state.position_of(unit).y, point.z))
+	var y := point.y if view.has_terrain() else state.position_of(unit).y
+	state.request_move(unit, Vector3(point.x, y, point.z))
 
 func _on_connected() -> void:
 	controls.reset()
@@ -73,11 +76,6 @@ func _on_disconnected() -> void:
 	state.clear()
 	hud.show_waiting()
 
-func _on_hello(info: Dictionary) -> void:
-	var size = info.get("map_size")
-	if size is Array and size.size() == 2:
-		state.set_map(Vector2(size[0], size[1]))
-
-func _on_command_failed(command: String, code: String) -> void:
-	state.fail_command(command)
-	hud.notify(code)
+func _on_command_answered(_command: String, accepted: bool, code: String) -> void:
+	if not accepted:
+		hud.notify(code)

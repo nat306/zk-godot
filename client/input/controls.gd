@@ -1,5 +1,6 @@
 extends Node
 # Eingabe (Maus, Trackpad, Tastatur): steuert Kamera und Auswahl, meldet Bewegungswuensche.
+# Q/E drehen die Kamera.
 
 signal move_requested(unit: int, point: Vector3)  # point auf der Anzeigeebene
 
@@ -7,6 +8,7 @@ const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
 const ZOOM_STEP := 1.15
 const PAN_SPEED := 0.9  # Anteil des Kameraabstands je Sekunde
+const TURN_SPEED := 1.6  # Bogenmass je Sekunde (Q/E)
 
 var state: WorldState
 var view: WorldView
@@ -31,6 +33,10 @@ func _process(delta: float) -> void:
 		_axis(KEY_S, KEY_DOWN) - _axis(KEY_W, KEY_UP))
 	if pan != Vector2.ZERO:
 		_pan(pan.normalized() * view.camera.distance_goal * PAN_SPEED * delta)
+	var spin := _axis(KEY_E, KEY_PAGEDOWN) - _axis(KEY_Q, KEY_PAGEUP)
+	if spin != 0.0:
+		follow_start = false
+		view.camera.turn(spin * TURN_SPEED * delta)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:

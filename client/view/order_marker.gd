@@ -1,22 +1,28 @@
 extends Node3D
-# Zielmarker mit Linie von der Einheit zum Ziel.
+# Zielmarker mit Pfadband ueber dem Gelaende von der Einheit zum Ziel.
 
 const Shapes := preload("res://view/shapes.gd")
-const SIZE := preload("res://view/unit_model.gd").SIZE
 
+var terrain: Node3D = null  # height_at(x, z); ohne: Ebene y = 0
 var ring: Node3D
 var arrow: Node3D
-var path: Node3D
+var path: MeshInstance3D
+var ribbon := ImmediateMesh.new()
+var size := 18.0
 var age := 0.0
 
-func setup(point: Vector3) -> void:
+func setup(point: Vector3, unit_radius: float) -> void:
 	position = point
-	var amber := Shapes.glow(Color(1.0, 0.76, 0.2))
-	ring = Shapes.instance(Shapes.ring(SIZE * 0.5, SIZE * 0.68), amber)
+	size = unit_radius
+	var amber := Shapes.glow(Color(1.0, 0.76, 0.2) * 1.8)
+	ring = Shapes.instance(Shapes.ring(size * 0.9, size * 1.15), amber)
 	ring.position.y = 2.0
-	ring.add_child(Shapes.instance(Shapes.ring(0.0, SIZE * 0.16), amber))
-	arrow = Shapes.instance(Shapes.cylinder(0.0, 28.0, 15.0, 4), amber)
-	path = Shapes.instance(Shapes.box(3.0, 0.5, 1.0), Shapes.glow(Color(1.0, 0.76, 0.2), 0.45))
+	ring.add_child(Shapes.instance(Shapes.ring(0.0, size * 0.28), amber))
+	arrow = Shapes.instance(Shapes.cylinder(0.0, 12.0, 6.5, 4), amber)
+	path = MeshInstance3D.new()
+	path.mesh = ribbon
+	path.material_override = Shapes.glow(Color(1.0, 0.76, 0.2) * 1.3, 0.5)
+	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for child in [ring, arrow, path]:
 		add_child(child)
 
@@ -24,15 +30,29 @@ func animate(delta: float, unit_at: Vector3, mark_scale: float) -> void:
 	age += delta
 	var spread := mark_scale * (1.0 + maxf(0.0, 0.35 - age) * 4.0)
 	ring.scale = Vector3(spread, 1, spread)
-	arrow.position.y = (38.0 + sin(age * 4.0) * 7.0) * mark_scale
+	arrow.position.y = (size * 1.6 + sin(age * 4.0) * 3.0) * mark_scale
 	arrow.scale = Vector3.ONE * mark_scale
 	arrow.rotation.y = age * 1.5
-	var rest := unit_at.distance_to(position)
-	var trim := SIZE * 1.2 * mark_scale
-	var length := rest - trim - SIZE * 0.75 * mark_scale
-	path.visible = length > 1.0
-	if path.visible:
-		var along := (position - unit_at) / rest
-		path.position = unit_at + along * (trim + length / 2.0) - position + Vector3(0, 1.0, 0)
-		path.rotation.y = atan2(along.x, along.z)
-		path.scale = Vector3(mark_scale, 1, length)
+	_draw_path(unit_at, mark_scale)
+
+func _draw_path(unit_at: Vector3, mark_scale: float) -> void:
+	ribbon.clear_surfaces()
+	var flat := Vector2(position.x - unit_at.x, position.z - unit_at.z)
+	var rest := flat.length()
+	var start := size * 1.6 * mark_scale
+	var stop := rest - size * 1.3 * mark_scale
+	if stop - start < 2.0 or not visible:
+		return
+	var along := flat / rest
+	var side := Vector3(-along.y, 0, along.x) * 1.6 * mark_scale
+	var count := clampi(int((stop - start) / 12.0), 1, 200)
+	ribbon.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in count + 1:
+		var d := lerpf(start, stop, float(i) / count)
+		var x := unit_at.x + along.x * d
+		var z := unit_at.z + along.y * d
+		var y: float = (terrain.height_at(x, z) if terrain != null else 0.0) + 1.5
+		var p := Vector3(x, y, z) - position
+		ribbon.surface_add_vertex(p - side)
+		ribbon.surface_add_vertex(p + side)
+	ribbon.surface_end()

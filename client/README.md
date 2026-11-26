@@ -1,4 +1,8 @@
-Godot-Client (Projekt 4.7.2), der den Zustand nur darstellt. Linksklick waehlt eine eigene Einheit, Linksklick auf den Boden sendet `move`, Esc hebt die Auswahl auf. Kamera: WASD/Pfeile oder Ziehen mit rechter/mittlerer Taste (Trackpad: zwei Finger), Zoom mit Mausrad oder Pinch, Leertaste faehrt die Auswahl an. Das Gelaende ist flach, die Einheitenhoehe wird nicht dargestellt.
+Godot-Client (Projekt 4.7.2), der den Zustand nur darstellt. Linksklick wählt eine eigene Einheit, Linksklick auf den Boden sendet `move`, Esc hebt die Auswahl auf. Kamera: WASD/Pfeile oder Ziehen mit rechter/mittlerer Taste (Trackpad: zwei Finger), Q/E drehen, Zoom mit Mausrad oder Pinch, Leertaste fährt die Auswahl an.
+
+Mit `../assets-extern/` (oder `--assets=<Ordner>`, `ZKG_ASSETS`) zeigt er die Karte als Höhenfeld mit Originaltextur, Licht und Himmel nach der SMD und konvertierte Modelle (Bandit, Aspis, Shieldbot-Fabrik) mit Teamfarbe, PBR, Kantenabnutzung, Schatten und Gangbild. Ohne den Ordner oder mit `--no-assets` gelten die eigenen Platzhalter (flacher Boden, Läufer, Gebäude). Einheiten stehen auf der Geländehöhe des Clients; `pos.y` aus dem Vertrag wird für die Anzeige nicht genutzt.
+
+Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
 
 ## Aufbau
 
@@ -6,9 +10,11 @@ Godot-Client (Projekt 4.7.2), der den Zustand nur darstellt. Linksklick waehlt e
 
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
-| `net/` | TCP, Zeilen-JSON, Befehle; meldet Signale | nur das Protokoll |
-| `state/` | Karte, Einheiten, Auswahl, offene Ziele; ohne Szenenknoten | nichts weiter |
-| `view/` | Gelaende, Kamera, Einheit, Zielmarker, Anzeige; liest den Zustand | `state/` |
+| `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
+| `state/` | deutet alle Nachrichten (mit Typprüfung), Karte, Einheiten, Auswahl, offene Ziele, erzeugt `command`; ohne Szenenknoten | nichts weiter |
+| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Anzeige; liest den Zustand | `state/` |
 | `input/` | Maus, Trackpad, Tastatur; meldet `move_requested` | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 
-`move_test.gd` ist der Testmodus. Ein anderes Aussehen der Einheit ersetzt `view/unit_model.gd`. Testmodus: `godot --headless --path client -- --test-move`.
+Signale des Zustands: `map_changed`, `frame_changed`, `unit_added`, `unit_changed`, `unit_removed`, `selection_changed`, `order_added`, `order_removed`, `command_answered`.
+
+`move_test.gd` ist der Testmodus (`godot --headless --path client -- --test-move`). `shots.gd` speichert eine feste Kamerafahrt als PNG mit Kameraangaben (`godot --resolution 1920x1080 --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`).

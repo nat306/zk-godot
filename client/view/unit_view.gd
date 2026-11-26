@@ -1,14 +1,19 @@
 extends Node3D
-# Eine dargestellte Einheit: Modell, Teamring, weiche Bewegung zwischen Snapshots.
+# Eine dargestellte Einheit: Modell, Teamring, Schild, Staub beim Laufen, weiche Bewegung zwischen Snapshots.
 
 const Shapes := preload("res://view/shapes.gd")
 const UnitModel := preload("res://view/unit_model.gd")
+const SHIELD_SHADER := preload("res://view/shield.gdshader")
 const SNAPSHOT_INTERVAL := 0.1
 const TELEPORT_DISTANCE := 600.0
 
 var model: Node3D
+var rig
 var base: Node3D
-var legs: Array
+var shield: MeshInstance3D = null
+var dust: CPUParticles3D = null
+var radius := 18.0
+var building := false
 var from := Vector3.ZERO
 var to := Vector3.ZERO
 var t := 1.0
@@ -18,21 +23,85 @@ var stride := 0.0
 var still := 0.0
 var clock := 0.0
 
-func setup(unit: Dictionary, start: Vector3) -> void:
-	var built := UnitModel.build(unit)
+func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector3) -> void:
+	var built := UnitModel.build(unit, look, assets)
 	model = built["node"]
-	legs = built["legs"]
+	rig = built["rig"]
+	radius = float(look["radius"])
+	building = look["kind"] == "building" or look.get("building", false)
 	add_child(model)
-	var size := UnitModel.SIZE
-	base = Shapes.instance(Shapes.ring(size * 0.74, size * 0.84),
-		Shapes.glow(UnitModel.team_color(unit).lightened(0.2), 0.85))
+	var color := UnitModel.team_color(unit)
+	var ring := radius * (0.85 if building else 1.25)
+	base = Shapes.instance(Shapes.ring(ring, ring * 1.08), Shapes.glow(color.lightened(0.25) * 1.3, 0.55))
 	base.position.y = 1.5
 	add_child(base)
+	if float(look.get("shield", 0.0)) > 0.0:
+		_add_shield(float(look["shield"]), color)
+	if not building and look["kind"] != "radar":
+		_add_dust(color)
+	clock = randf() * 10.0
 	position = start
 	from = start
 	to = start
 	heading = float(unit.get("dir", 0.0))
 	model.rotation.y = heading
+
+func _add_shield(size: float, color: Color) -> void:
+	var sphere := SphereMesh.new()
+	sphere.radius = size
+	sphere.height = size
+	sphere.is_hemisphere = true
+	sphere.radial_segments = 48
+	sphere.rings = 16
+	var m := ShaderMaterial.new()
+	m.shader = SHIELD_SHADER
+	m.set_shader_parameter("tint", color.lerp(Color(0.5, 0.85, 1.0), 0.5))
+	shield = Shapes.instance(sphere, m)
+	add_child(shield)
+
+func _add_dust(color: Color) -> void:
+	dust = CPUParticles3D.new()
+	dust.amount = 14
+	dust.lifetime = 1.1
+	dust.emitting = false
+	dust.local_coords = false
+	dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	dust.emission_sphere_radius = radius * 0.5
+	dust.direction = Vector3.UP
+	dust.spread = 70.0
+	dust.initial_velocity_min = 4.0
+	dust.initial_velocity_max = 12.0
+	dust.gravity = Vector3(0, -6, 0)
+	dust.scale_amount_min = radius * 0.35
+	dust.scale_amount_max = radius * 0.7
+	var curve := Curve.new()
+	curve.add_point(Vector2(0, 0.4))
+	curve.add_point(Vector2(1, 1.4))
+	dust.scale_amount_curve = curve
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(0.55, 0.36, 0.26, 0.32))
+	ramp.set_color(1, Color(0.55, 0.36, 0.26, 0.0))
+	dust.color_ramp = ramp
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	m.vertex_color_use_as_albedo = true
+	var soft := GradientTexture2D.new()
+	soft.fill = GradientTexture2D.FILL_RADIAL
+	soft.fill_from = Vector2(0.5, 0.5)
+	soft.fill_to = Vector2(1.0, 0.5)
+	var fall := Gradient.new()
+	fall.set_color(0, Color(1, 1, 1, 1))
+	fall.set_color(1, Color(1, 1, 1, 0))
+	soft.gradient = fall
+	m.albedo_texture = soft
+	quad.material = m
+	dust.mesh = quad
+	dust.position.y = 2.0
+	add_child(dust)
 
 func move_to(target: Vector3, dir: float) -> void:
 	if position.distance_to(target) > TELEPORT_DISTANCE:
@@ -48,16 +117,13 @@ func animate(delta: float, mark_scale: float) -> void:
 	t = minf(1.0, t + delta / SNAPSHOT_INTERVAL)
 	var before := position
 	position = from.lerp(to, t)
-	var speed := before.distance_to(position) / maxf(delta, 0.001)
+	var speed := Vector2(position.x - before.x, position.z - before.z).length() / maxf(delta, 0.001)
 	still = 0.0 if speed > 5.0 else still + delta
 	stride = move_toward(stride, 1.0 if still < 0.2 else 0.0, delta * 5.0)
-	phase += delta * 11.0 * stride
-	for i in legs.size():
-		(legs[i] as Node3D).rotation.x = sin(phase + PI * i) * 0.5 * stride
-	if legs.is_empty():
-		model.position.y = sin(clock * 3.0) * 4.0
-		model.rotation.y = clock
-	else:
-		model.position.y = absf(sin(phase)) * 2.5 * stride
+	phase += delta * rig.cadence * stride
+	rig.animate(stride, phase, clock)
+	if not building:
 		model.rotation.y = lerp_angle(model.rotation.y, heading, 1.0 - exp(-14.0 * delta))
+	if dust != null:
+		dust.emitting = stride > 0.5
 	base.scale = Vector3(mark_scale, 1, mark_scale)
