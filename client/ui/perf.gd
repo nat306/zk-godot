@@ -1,7 +1,7 @@
 extends Control
 # Leistung: je Sekunde eine Log-Zeile; die kleine Anzeige oben links schaltet die Taste B (Bildrate) ein.
 
-const Style := preload("res://ui/style.gd")
+const Style := preload("res://widgets/shared/style.gd")
 const WorldState := preload("res://state/world_state.gd")
 
 var state: WorldState

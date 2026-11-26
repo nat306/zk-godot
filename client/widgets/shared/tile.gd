@@ -3,8 +3,8 @@ extends Control
 
 signal clicked(button: int, event: InputEventMouseButton)
 
-const Style := preload("res://ui/style.gd")
-const HealthBars := preload("res://view/health_bars.gd")
+const Style := preload("res://widgets/shared/style.gd")
+const Health := preload("res://widgets/shared/health.gd")
 
 var icon := ""
 var picture: Texture2D = null
@@ -52,7 +52,7 @@ func _draw() -> void:
 		draw_rect(Rect2(4, size.y - 6, (size.x - 8) * progress, 3), Style.ACCENT)
 	if health >= 0.0:
 		draw_rect(Rect2(4, size.y - 7, size.x - 8, 4), Color(0, 0, 0, 0.75))
-		draw_rect(Rect2(4, size.y - 7, (size.x - 8) * health, 4), HealthBars.health_color(health))
+		draw_rect(Rect2(4, size.y - 7, (size.x - 8) * health, 4), Health.color(health))
 	if cost > 0:
 		Style.text(self, Vector2(3, size.y - 4), str(cost), 11, Style.METAL)
 	if count > 0:

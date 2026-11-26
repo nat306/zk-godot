@@ -1,7 +1,7 @@
 extends Control
 # Auswahlrahmen beim Ziehen.
 
-const Style := preload("res://ui/style.gd")
+const Style := preload("res://widgets/shared/style.gd")
 var rect := Rect2()
 
 func _init() -> void:

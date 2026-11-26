@@ -1,7 +1,7 @@
 extends Control
 # Spielende: abgedunkeltes Bild mit Zeichen und Ergebnis. Befehle sind dann ohne Wirkung.
 
-const Style := preload("res://ui/style.gd")
+const Style := preload("res://widgets/shared/style.gd")
 const WorldState := preload("res://state/world_state.gd")
 const TITLES := {"won": "Sieg", "lost": "Niederlage", "draw": "Unentschieden", "": "Spielende"}
 const COLORS := {"won": Color(0.38, 0.92, 0.55), "lost": Color(1.0, 0.4, 0.34), "draw": Color(1.0, 0.82, 0.3),

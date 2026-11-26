@@ -2,10 +2,10 @@ extends Control
 # Auswahl unten neben dem Befehlsmenue: eine Einheit mit Bild, Leben und Warteschlange, mehrere nach Typ
 # gruppiert (Klick: nur dieser Typ, Shift-Klick: Typ abwaehlen).
 
-const Style := preload("res://ui/style.gd")
-const Tile := preload("res://ui/tile.gd")
-const Portraits := preload("res://ui/portraits.gd")
-const HealthBars := preload("res://view/health_bars.gd")
+const Style := preload("res://widgets/shared/style.gd")
+const Tile := preload("res://widgets/shared/tile.gd")
+const Portraits := preload("res://widgets/shared/portraits.gd")
+const Health := preload("res://widgets/shared/health.gd")
 const WorldState := preload("res://state/world_state.gd")
 const MAX_TILES := 10
 const CELL := Vector2(56, 56)
@@ -116,7 +116,7 @@ func _draw() -> void:
 	if single.has("hp"):
 		var hp: float = single["hp"]
 		draw_rect(Rect2(94, 42, 156, 9), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(94, 42, 156 * hp, 9), HealthBars.health_color(hp))
+		draw_rect(Rect2(94, 42, 156 * hp, 9), Health.color(hp))
 		if type.get("health", 0.0) > 0.0:
 			Style.text(self, Vector2(94, 70), "%d / %d" % [roundi(hp * type["health"]), type["health"]], 12, Style.DIM)
 	if single.has("build"):

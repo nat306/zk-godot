@@ -2,6 +2,8 @@ extends Control
 # Bildschirmanzeige ueber den Einheiten: Lebensbalken (beschaedigt oder ausgewaehlt), Baufortschritt,
 # Radarkontakte als Marke in fester Groesse. Rein darstellend.
 
+const Health := preload("res://widgets/shared/health.gd")
+
 var world: Node3D = null  # world_view.gd
 var clock := 0.0
 
@@ -12,10 +14,6 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	clock += delta
 	queue_redraw()
-
-static func health_color(hp: float) -> Color:
-	return Color(0.95, 0.25, 0.2).lerp(Color(1.0, 0.8, 0.2), clampf(hp * 2.0, 0, 1)) if hp < 0.5 \
-		else Color(1.0, 0.8, 0.2).lerp(Color(0.3, 0.92, 0.4), clampf(hp * 2.0 - 1.0, 0, 1))
 
 func _draw() -> void:
 	if world == null:
@@ -46,7 +44,7 @@ func _draw() -> void:
 		var width := clampf(at.distance_to(side) * 1.6, 22.0, 84.0)
 		var y := at.y
 		if hp >= 0.0:
-			_bar(Vector2(at.x - width / 2.0, y), width, hp, health_color(hp))
+			_bar(Vector2(at.x - width / 2.0, y), width, hp, Health.color(hp))
 			y += 6.0
 		if making:
 			_bar(Vector2(at.x - width / 2.0, y), width, unit["build"], Color(0.35, 0.8, 1.0))
