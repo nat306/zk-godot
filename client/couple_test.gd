@@ -119,7 +119,8 @@ func _run() -> void:
 		"%.1f Frame-Meldungen/s, %.1f Spielframes/s, Abstand %.3f s" % [rate, (state.frame - first) / 5.0,
 		state.snapshot_interval])
 	var eco: Dictionary = state.economy.duplicate(true)
-	_verdict("ressourcen_anzeige", eco.has("metal") and eco.has("energy") and main.resources.visible, str(eco))
+	var bar: Control = main.host.widget("economy").panel
+	_verdict("ressourcen_anzeige", eco.has("metal") and eco.has("energy") and bar.visible, str(eco))
 	await _move()
 	await _ground_attack()
 	var factory := await _build(FACTORY_DEF, "factory", _ring(start + Vector3(0, 0, 160 if start.z < 2048 else -160)))
@@ -326,8 +327,9 @@ func _game_end() -> void:
 	if not _verdict("spielende", await _wait(func(): return state.phase == "over", 60.0), "ausgeloest durch Selbstzerstoerung"):
 		return
 	await _frames(10)
-	_verdict("spielende_anzeige", main.game_end.visible and not panel.visible,
-		"result=%s Titel=%s" % [state.result, main.game_end.title])
+	var ending: Control = main.host.widget("game_end").panel
+	_verdict("spielende_anzeige", ending.visible and not panel.visible,
+		"result=%s Titel=%s" % [state.result, ending.title])
 	var before := sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
 	await _key(KEY_S)

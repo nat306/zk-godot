@@ -281,8 +281,10 @@ func _run() -> void:
 	if failed:
 		return
 	await _frames(10)
+	_check(main.host.errors.is_empty(), "Widgets geladen: %s" % [main.host.errors])
 	_check(state.map_size == Vector2(6144, 4096) and state.map_name == "Red Comet", "Karte aus hello")
-	_check(state.economy["metal"]["storage"] == 500 and main.resources.visible, "Ressourcenleiste")
+	_check(state.economy["metal"]["storage"] == 500 and main.host.widget("economy").panel.visible,
+		"Ressourcenleiste")
 	_check(state.units[RADAR]["defid"] == "" and not state.units[RADAR].has("hp"), "Radarkontakt ohne Typ und Leben")
 	_check(state.units[COMMANDER]["hp"] > 0.8 and state.units[MEX].has("build"), "Leben und Bauzustand")
 	_check(not panel.visible and not main.selection_panel.visible, "ohne Auswahl keine Menues")
@@ -463,8 +465,9 @@ func _run() -> void:
 	# Spielende
 	await _until(func(): return state.phase == "over", "Spielende", 400.0 if folder != "" else 120.0)
 	await _frames(5)
-	_check(state.result == "won" and main.game_end.visible and main.game_end.title == "Sieg", "Sieg angezeigt")
-	_check(main.game_end.size == get_viewport().get_visible_rect().size, "Spielende fuellt das Bild: %s" % [main.game_end.size])
+	var ending: Control = main.host.widget("game_end").panel
+	_check(state.result == "won" and ending.visible and ending.title == "Sieg", "Sieg angezeigt")
+	_check(ending.size == get_viewport().get_visible_rect().size, "Spielende fuellt das Bild: %s" % [ending.size])
 	_check(not panel.visible, "Befehlsmenue geschlossen")
 	before = sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
@@ -494,12 +497,13 @@ func _unknown_type() -> void:
 
 # Bildraten-Anzeige (Taste B) und weiche Bewegung ueber einen ganzen Snapshot-Abstand, auch bei 5 Hz.
 func _smoothness() -> void:
-	_check(not main.perf.visible, "Bildraten-Anzeige zunaechst aus")
+	var perf: Control = main.host.widget("debug_perf").panel
+	_check(not perf.visible, "Bildraten-Anzeige zunaechst aus")
 	await _key(KEY_B)
-	await _until(func(): return main.perf.text.contains("FPS  ·  max"), "FPS und laengstes Bild je Sekunde")
-	_check(main.perf.visible, "Taste B zeigt die Anzeige")
+	await _until(func(): return perf.text.contains("FPS  ·  max"), "FPS und laengstes Bild je Sekunde")
+	_check(perf.visible, "Taste B zeigt die Anzeige")
 	await _key(KEY_B)
-	_check(not main.perf.visible, "Taste B blendet sie aus")
+	_check(not perf.visible, "Taste B blendet sie aus")
 
 	var clock := WorldState.new()
 	for i in 30:
