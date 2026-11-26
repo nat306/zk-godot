@@ -34,6 +34,10 @@ def lines(name):
         return []
 def table(name):
     return dict(l.split("\t", 1) for l in lines(name))
+def gesperrt(p, eintrag=False):
+    # uchg wie auf dem Mac: Pfad selbst nicht aenderbar; im gesperrten Ordner nichts anlegen oder loeschen
+    cur = lines("uchg")
+    return p in cur or (eintrag and os.path.dirname(p) in cur)
 '''
 
 FAKES = {
@@ -71,15 +75,16 @@ for i in range(len(args) - 1):
 os.execv("/usr/bin/find", ["find"] + args)
 ''',
     "ps": r'''
-if sys.argv[1:] == ["-axo", "pid=,user=,comm="]:
+if sys.argv[1].startswith("-ax"):
     if lines("psfail"):
         sys.exit(1)
-    print("    1 root /sbin/launchd")
-    for l in lines("ps"):
-        print(l)
-    for l in lines("ps_godot"):
-        if os.path.exists("/proc/" + l.split()[0]):
-            print(l)
+    if sys.argv[-1] != "pid=,user=,comm=":
+        sys.exit(1)
+    rows = ["    1 root /sbin/launchd"] + lines("ps")
+    rows += [l for l in lines("ps_godot") if os.path.exists("/proc/" + l.split()[0])]
+    for l in rows:
+        # wie macOS: ohne -ww wird die Zeile auf die Fensterbreite gekuerzt
+        print(l if "ww" in sys.argv[1] else l[:79])
     sys.exit(0)
 os.execv("/usr/bin/ps", ["ps"] + sys.argv[1:])
 ''',
@@ -106,6 +111,13 @@ else:
 ''',
     "chflags": r'''
 flag, paths = sys.argv[1], sys.argv[2:]
+if flag == "-R":
+    flag, paths = paths[0], paths[1:]
+    for p in list(paths):
+        if not os.path.exists(p):
+            sys.exit(1)
+        for d, dirs, files in os.walk(p):
+            paths += [os.path.join(d, n) for n in dirs + files]
 cur = set(lines("uchg"))
 for p in paths:
     if not os.path.exists(p):
@@ -114,6 +126,8 @@ for p in paths:
 open(T + "/fake/uchg", "w").write("".join(p + "\n" for p in sorted(cur)))
 ''',
     "chmod": r'''
+if any(gesperrt(p) for p in sys.argv[2:]):
+    sys.exit(1)
 if sys.argv[1] == "-N":
     rest = [l for l in lines("acl") if l.split("\t", 1)[0] not in sys.argv[2:]]
     open(T + "/fake/acl", "w").write("".join(l + "\n" for l in rest))
@@ -121,7 +135,20 @@ else:
     os.execv("/usr/bin/chmod", ["chmod"] + sys.argv[1:])
 ''',
     "cp": r'''
-os.execv("/usr/bin/cp", ["cp"] + [a for a in sys.argv[1:] if a != "-X"])
+import subprocess
+dest = sys.argv[-1]
+if gesperrt(dest, eintrag=True):
+    sys.exit(1)
+rc = subprocess.call(["/usr/bin/cp"] + [a for a in sys.argv[1:] if a != "-X"])
+if rc == 0 and "-X" in sys.argv:
+    # unguenstigster Fall: die neue Kopie traegt eine geerbte ACL
+    open(T + "/fake/acl", "a").write(dest + "\tuser:teambuild inherited allow write\n")
+sys.exit(rc)
+''',
+    "rm": r'''
+if any(gesperrt(p, eintrag=True) for p in sys.argv[1:] if not p.startswith("-") and os.path.lexists(p)):
+    sys.exit(1)
+os.execv("/usr/bin/rm", ["rm"] + sys.argv[1:])
 ''',
     "open": "",
 }
@@ -144,9 +171,13 @@ s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 if mode != "nolisten":
     s.bind(("127.0.0.1", %(PORT)d))
     s.listen(4)
-end = time.time() + (2.5 if mode == "closes" else 60)
+end = time.time() + (2.5 if mode in ("closes", "fails", "killed") else 60)
 while time.time() < end:
     time.sleep(0.1)
+if mode == "fails":
+    sys.exit(7)
+if mode == "killed":
+    os.kill(os.getpid(), signal.SIGKILL)
 '''
 
 SPRING = r'''
@@ -165,6 +196,17 @@ if mode == "crash":
 socket.create_connection(("127.0.0.1", %(PORT)d)).close()
 log.write("ZKG Bridge: verbunden mit 127.0.0.1\n")
 log.flush()
+if mode == "with_godot":
+    # beide enden zwischen zwei Abfragen der Startdatei
+    time.sleep(0.5)
+    g = json.load(open(T + "/fake/godot.json"))["pid"]
+    os.kill(g, signal.SIGKILL)
+    try:
+        while open("/proc/%%d/stat" %% g).read().rsplit(")", 1)[1].split()[0] != "Z":
+            time.sleep(0.01)
+    except (FileNotFoundError, ProcessLookupError):
+        pass
+    sys.exit(0)
 if mode == "touches":
     open(os.path.join(a[a.index("--isolation-dir") + 1], "neu.txt"), "w").write("x")
 time.sleep(2.5 if mode in ("quit", "touches") else 60)
@@ -325,6 +367,7 @@ class Normalfall(Base):
         for text in ("Gegner: CircuitAI", "Spiel und 3D-Fenster sind verbunden", "in diesem Lauf: ja",
                      "geaenderte Eintraege: 0", "Fertig."):
             self.assertIn(text, out)
+        self.assertNotIn("FEHLER", out)
         self.assertEqual(tree(self.zk), before)
         self.assertEqual(tree(self.share), share_before)
         s, g = self.json("spring.json"), self.json("godot.json")
@@ -441,6 +484,9 @@ class Ablehnung(Base):
 
     def test_testlauf_godot(self):
         self.running("stefafn " + self.godot)
+
+    def test_langer_pfad_wird_nicht_gekuerzt(self):
+        self.running("teambuild /Users/teambuild/zk-godot-test/branch/engine/recoil-2026.07.04/macos/spring-headless")
 
     def test_aehnlicher_name_ist_kein_treffer(self):
         self.fake("ps", "5 x /usr/libexec/springboard", "6 x /Applications/Godot.app/Contents/MacOS/Godot")
@@ -608,8 +654,31 @@ class Ende(Base):
         self.fake("spring_mode", "wait")
         rc, out = self.run_start()
         self.assertEqual(rc, 0, out)
-        self.assertIn("3D-Fenster wurde geschlossen (Code 0)", out)
+        self.assertIn("3D-Fenster wurde geschlossen.", out)
+        self.assertNotIn("FEHLER", out)
         self.finished()
+
+    def godot_crash(self, godot, spring, code):
+        self.fake("godot_mode", godot)
+        self.fake("spring_mode", spring)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FEHLER: Das 3D-Fenster ist abgestuerzt", out)
+        self.assertIn("(Code %d)" % code, out)
+        self.assertIn("godot.log", out)
+        self.assertNotIn("wurde geschlossen", out)
+        self.assertIn("Fertig.", out)
+        self.finished()
+        return out
+
+    def test_3d_fenster_fehlercode(self):
+        self.godot_crash("fails", "wait", 7)
+
+    def test_3d_fenster_absturz_durch_signal(self):
+        self.godot_crash("killed", "wait", 137)
+
+    def test_beide_enden_gleichzeitig(self):
+        self.assertIn("Zero-K wurde beendet (Code 0)", self.godot_crash("run", "with_godot", 137))
 
     def has_text(self, path, text):
         if not os.path.exists(path):
@@ -697,12 +766,35 @@ class Einrichtung(Base):
             out = self.block(sha(self.source))
             self.assertIn("FERTIG", out)
             self.assertNotIn("ABBRUCH", out)
+        with open(self.T + "/fake/acl") as f:
+            self.assertEqual(f.read(), "")
         self.assertEqual(os.stat(self.script).st_mode & 0o777, 0o500)
         self.assertEqual(os.stat(self.daten).st_mode & 0o777, 0o700)
         with open(self.T + "/fake/uchg") as f:
             self.assertEqual(set(f.read().split("\n")) - {""}, {self.hier, self.script})
         rc, out = self.run_start()
         self.assertEqual(rc, 0, out)
+
+    def entfernen(self):
+        with open(README) as f:
+            cmd = re.search(r"## Entfernen\n\n```bash\n(.*?)\n```", f.read(), re.S).group(1)
+        env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin")
+        del env["BASH_ENV"]
+        r = subprocess.run([BASH, "-c", cmd], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(os.path.exists(self.hier))
+
+    def test_entfernen_nach_einrichtung(self):
+        self.assertIn("FERTIG", self.block(sha(self.source)))
+        self.entfernen()
+
+    def test_entfernen_ohne_startdatei(self):
+        digest = sha(self.source)
+        os.remove(self.source)
+        self.assertIn("ABBRUCH", self.block(digest))
+        self.assertTrue(os.path.isdir(self.hier))
+        self.assertFalse(os.path.exists(self.script))
+        self.entfernen()
 
     def test_falsche_pruefsumme(self):
         out = self.block("0" * 64)
@@ -725,6 +817,22 @@ class Einrichtung(Base):
 
 
 class Datei(unittest.TestCase):
+    def test_lebt_nur_fuer_eigene_kinder(self):
+        # Eine wiederverwendete PID gehoert zu einem fremden Elternprozess und darf nie als eigene gelten.
+        with open(START) as f:
+            func = re.search(r"(?ms)^lebt\(\) \{.*?^\}$", f.read()).group(0)
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        code = func + """
+sleep 30 & k=$!
+lebt "$k"; echo "kind $?"
+lebt "$1"; echo "fremd $?"
+kill "$k"
+"""
+        out = subprocess.run([BASH, "-c", code, "x", str(other.pid)], capture_output=True, text=True, timeout=30).stdout
+        self.assertEqual(out.split("\n")[:2], ["kind 0", "fremd 1"])
+
     def test_syntax_und_feste_werte(self):
         subprocess.run([BASH, "-n", START], check=True)
         self.assertTrue(os.stat(START).st_mode & 0o100)

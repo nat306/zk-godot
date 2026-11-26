@@ -33,6 +33,7 @@ GPID=
 EPID=
 BERICHT=nein
 rc=0
+grc=0
 verbunden=nein
 
 # Fremde Namen und Logzeilen koennen Terminal-Steuerzeichen enthalten.
@@ -76,6 +77,10 @@ berichten() {
   if [ "$rc" -ne 0 ]; then
     say "Letzte Fehlerzeile der Engine:"
     say "$(grep -E 'Fatal|Error' "$LOG/infolog.txt" 2>/dev/null | tail -n 1 | cut -c1-300)"
+  fi
+  if [ "$grc" -ne 0 ]; then
+    say "FEHLER: Das 3D-Fenster ist abgestuerzt oder mit einem Fehler beendet worden (Code $grc)."
+    say "Bitte dem Team melden. Siehe $LOG/godot.log und $LOG/godot-engine.log"
   fi
   # Kontrolle, ob die Engine trotz eigenem Schreibordner etwas im Zero-K-Ordner veraendert hat (nur lesen).
   if find "$ZKDATA" -newer "$LOG/marke" -print > "$LOG/zero-k-ordner-geaendert.txt" 2>/dev/null; then
@@ -133,7 +138,8 @@ fi
 # Laeuft schon etwas? Alle Konten. Es wird nichts beendet.
 laeuft() {
   local liste pid user cmd
-  liste=$(ps -axo pid=,user=,comm=) || return 1
+  # -ww: sonst kuerzt macOS den Programmpfad auf die Fensterbreite und Treffer fehlen.
+  liste=$(ps -axww -o pid=,user=,comm=) || return 1
   while read -r pid user cmd; do
     case "$cmd" in
       "$APP"/*|"$GODOT") ;;
@@ -187,6 +193,8 @@ sig=$(codesign -dv "$SHARE/Godot.app" 2>&1) || die "$NEU (Godot-Signatur nicht l
 grep -qx "TeamIdentifier=$GODOT_TEAM" <<< "$sig" || die "$NEU (Godot-Signatur von anderem Herausgeber)"
 
 # --- ab hier wird geschrieben, nur unter $OWN ---
+# Bekannte Luecke: Starten zwei Laeufe fast gleichzeitig, kann der zweite die noch leere Sperre des ersten
+# fuer einen Rest halten und entfernen.
 if ! mkdir "$OWN/lauf.lock" 2>/dev/null; then
   alt=$(cat "$OWN/lauf.lock/pid" 2>/dev/null)
   case "$alt" in ''|*[!0-9]*) alt= ;; esac
@@ -336,17 +344,23 @@ done
 
 if lebt "$EPID"; then
   wait "$GPID" 2>/dev/null
-  say "Das 3D-Fenster wurde geschlossen (Code $?)."
+  grc=$?
+  [ "$grc" -ne 0 ] || say "Das 3D-Fenster wurde geschlossen."
   beende "$EPID" "Zero-K"
   wait "$EPID" 2>/dev/null
 else
   wait "$EPID" 2>/dev/null
   rc=$?
   say "Zero-K wurde beendet (Code $rc)."
+  # Hat sich das 3D-Fenster selbst beendet, zaehlt sein Code; ein laufendes beenden wir gleich selbst.
+  if ! lebt "$GPID"; then
+    wait "$GPID" 2>/dev/null
+    grc=$?
+  fi
 fi
 EPID=
 beende "$GPID" "das 3D-Fenster"
 GPID=
 berichten
-[ "$rc" -eq 0 ] || exit 1
+[ "$rc" -eq 0 ] && [ "$grc" -eq 0 ] || exit 1
 exit 0
