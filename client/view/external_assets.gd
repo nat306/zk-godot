@@ -12,6 +12,15 @@ var manifest := {}
 var scenes := {}    # defid -> Node3D (Vorlage, wird dupliziert)
 var textures := {}  # Pfad -> Texture2D
 
+# Die Modellvorlagen sind Knoten ausserhalb des Baums: ohne free() blieben sie samt Netzen im Speicher.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for template in scenes.values():
+			if is_instance_valid(template):
+				template.free()
+		scenes.clear()
+		textures.clear()
+
 static func open(path: String, disabled: bool) -> RefCounted:
 	var a = load("res://view/external_assets.gd").new()
 	if disabled:

@@ -4,6 +4,7 @@ extends Node
 # Ansichten beziehen sich auf Einheiten nach defid (Mock-Szene: tests/mock_bridge.py --scene showcase).
 
 const WorldState := preload("res://state/world_state.gd")
+const IMAGE_SIZE := Vector2i(1920, 1080)  # unabhaengig von Fenster und Bildschirm
 const SETTLE := 1.6  # Sekunden je Ansicht (Schatten, Gangbild)
 const TIMEOUT := 60.0
 
@@ -49,6 +50,11 @@ func setup(world: WorldState, world_view: Node3D, input: Node, ui: CanvasLayer, 
 	controls = input
 	hud = ui
 	folder = out
+	# Das Bild wird in fester Groesse berechnet und nur fuer die Anzeige ins Fenster skaliert.
+	var window := get_window()
+	window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+	window.content_scale_size = IMAGE_SIZE
 	DirAccess.make_dir_recursive_absolute(folder)
 
 func _process(delta: float) -> void:

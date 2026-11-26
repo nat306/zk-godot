@@ -5,7 +5,7 @@ import csv, gzip, hashlib, json, os, struct, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
-import dae, images, rapid, s3o, smf  # noqa: E402
+import dae, images, rapid, s3o, smf, spots  # noqa: E402
 
 EXTERN = os.path.join(ROOT, "assets-extern")
 
@@ -198,6 +198,27 @@ def test_rapid_reads_and_checks():
         r = rapid.Rapid(d, sdp)
         assert r.read("A.TXT") == ("a.txt", body)
         assert raises(r.read, "b.txt")  # Groesse passt nicht
+
+
+def test_spots_finds_bright_patch_only():
+    # 128x128 DXT1 (32x32 Bloecke) auf 256x256 Elmos: ein heller Fleck 4x4 Bloecke, ein Einzelkorn, Rest rotbraun.
+    ground, pale = images._to565(120, 60, 40), images._to565(210, 200, 185)
+    blocks = [pale if (4 <= x < 8 and 20 <= y < 24) or (x, y) == (25, 5) else ground
+              for y in range(32) for x in range(32)]
+    dds = b"DDS " + struct.pack("<III", 124, 0, 128) + struct.pack("<I", 128) + bytes(64) + b"DXT1" + bytes(40)
+    dds += b"".join(struct.pack("<HHI", c, c, 0) for c in blocks)
+    assert spots.find_spots(dds, [256, 256]) == [[48.0, 176.0, 16.0]], spots.find_spots(dds, [256, 256])
+    assert raises(spots.find_spots, dds[:200], [256, 256])
+    assert raises(spots.find_spots, b"PNG " + dds[4:], [256, 256])
+
+
+def test_extern_spots_match_texture():
+    if not os.path.isdir(EXTERN):
+        print("SKIP test_extern_spots_match_texture: kein assets-extern"); return False
+    m = json.load(open(os.path.join(EXTERN, "manifest.json")))["maps"]["Red Comet"]
+    with open(os.path.join(EXTERN, m["dir"], m["color"]), "rb") as f:
+        assert m["spots"] == spots.find_spots(f.read(), m["size"])
+    assert 20 <= len(m["spots"]) <= spots.MAX_SPOTS
 
 
 def test_extern_has_origin_for_every_file():

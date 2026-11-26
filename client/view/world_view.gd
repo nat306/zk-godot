@@ -8,8 +8,11 @@ const UnitView := preload("res://view/unit_view.gd")
 const OrderMarker := preload("res://view/order_marker.gd")
 const Terrain := preload("res://view/terrain.gd")
 const CameraRig := preload("res://view/camera_rig.gd")
+const UnitIcons := preload("res://view/unit_icons.gd")
 const WorldState := preload("res://state/world_state.gd")
 const PICK_RADIUS_PX := 24.0
+const ICONS_FROM := 1900.0  # Kameraabstand: ab hier blenden Symbole ein und Teamringe aus
+const ICONS_FULL := 3200.0
 
 var assets: RefCounted = null
 var state: WorldState
@@ -18,6 +21,7 @@ var camera: CameraRig
 var views := {}    # id -> UnitView
 var markers := {}  # id -> OrderMarker
 var selection: Node3D
+var icons: UnitIcons
 var clock := 0.0
 
 func setup(world: WorldState) -> void:
@@ -28,11 +32,18 @@ func setup(world: WorldState) -> void:
 	camera = CameraRig.new()
 	camera.terrain = terrain
 	add_child(camera)
+	_add_unit_light()
 	selection = Node3D.new()
-	selection.add_child(Shapes.instance(Shapes.ring(1.0, 1.2, 4, 0.7), Shapes.glow(Color(0.55, 0.95, 1.0) * 1.6)))
+	selection.add_child(Shapes.instance(Shapes.ring(1.0, 1.09, 4, 0.62), Shapes.glow(Color(0.55, 0.95, 1.0) * 1.5, 0.85)))
 	selection.visible = false
 	add_child(selection)
 	_add_vignette()
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	icons = UnitIcons.new()
+	icons.world = self
+	layer.add_child(icons)
+	add_child(layer)
 	state.map_changed.connect(_on_map)
 	state.unit_added.connect(_on_unit)
 	state.unit_changed.connect(_on_unit)
@@ -41,6 +52,18 @@ func setup(world: WorldState) -> void:
 	state.order_added.connect(_on_order)
 	state.order_removed.connect(_on_order_removed)
 	_on_map()
+
+# Fuehrungslicht schraeg von der Kamera, nur fuer Einheiten (Ebene 2): hellt sie auf, ohne den Boden.
+func _add_unit_light() -> void:
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-12.0, 28.0, 0.0)
+	light.light_color = Color(0.86, 0.9, 1.0)
+	light.light_energy = 0.35
+	light.light_specular = 0.35
+	light.light_cull_mask = 2
+	light.shadow_enabled = false
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	camera.add_child(light)
 
 # Leichte Randabdunklung (wie ein Objektiv): lenkt den Blick zur Bildmitte; liegt unter dem HUD.
 func _add_vignette() -> void:
@@ -62,13 +85,17 @@ func update(delta: float) -> void:
 	clock += delta
 	camera.update(delta)
 	terrain.set_view_distance(camera.distance)
-	var mark_scale := maxf(1.0, camera.distance / 1600.0)
+	var far := smoothstep(ICONS_FROM, ICONS_FULL, camera.distance)
+	# Befehlsmarken wachsen nur massvoll mit dem Abstand.
+	var mark_scale := clampf(camera.distance / 1600.0, 1.0, 2.0)
 	for id in views:
-		views[id].animate(delta, mark_scale)
+		views[id].animate(delta, far)
+	icons.strength = far
+	icons.queue_redraw()
 	if views.has(state.selected):
 		var v: Node3D = views[state.selected]
 		selection.position = v.position + Vector3(0, 2.5, 0)
-		var pulse: float = v.radius * 1.6 * mark_scale * (1.0 + 0.04 * sin(clock * 5.0))
+		var pulse: float = v.radius * 1.2 * mark_scale * (1.0 + 0.03 * sin(clock * 5.0))
 		selection.scale = Vector3(pulse, 1, pulse)
 		selection.rotation.y = clock * 0.9
 	for id in markers:

@@ -10,19 +10,44 @@ uniform bool has_normal = false;
 uniform bool has_detail = false;
 uniform vec3 team : source_color = vec3(0.1, 0.42, 0.95);
 uniform float bump = 0.45;
-uniform float rim = 0.12;
+uniform float rim = 0.16;
 uniform float glow = 3.0;
+uniform float lift = 0.025;  // Grundhelligkeit, damit Schattenseiten vor dem Boden lesbar bleiben
+uniform sampler2D wear_h : filter_linear_mipmap_anisotropic;    // Abrieb und Staub (ground_detail.gd)
+uniform sampler2D plate_h : filter_linear_mipmap_anisotropic;   // Kratzer und Plattenstoesse
+varying vec3 local;
+varying vec3 local_normal;
+
+void vertex() {
+	local = VERTEX;
+	local_normal = NORMAL;
+}
+// Muster im Modellraum aus drei Richtungen: haftet an den Teilen, unabhaengig von der Texturbelegung.
+float triplanar(sampler2D map, vec3 p, vec3 w) {
+	return texture(map, p.zy).r * w.x + texture(map, p.xz).r * w.y + texture(map, p.xy).r * w.z;
+}
 
 void fragment() {
 	vec4 c = texture(color_tex, UV);
 	vec4 o = texture(other_tex, UV);
 	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
 	// Teamfarbe wie in Recoil (mix nach Maske), dazu etwas Schattierung des Originals (Fugen, Verlauf).
-	vec3 paint = team * (0.72 + 0.6 * lum);
-	vec3 albedo = mix(c.rgb, paint, c.a);
-	float metal = clamp(o.g * 1.2, 0.0, 1.0);
+	vec3 paint = team * (0.68 + 0.6 * lum);
+	// Dunkle Originaltexturen anheben (Mitteltoene), Teamfarbe unveraendert kraeftig.
+	vec3 albedo = mix(pow(c.rgb, vec3(0.92)), paint, c.a);
+	vec3 w = pow(abs(normalize(local_normal)), vec3(4.0));
+	w /= w.x + w.y + w.z;
+	float wear = triplanar(wear_h, local / 26.0, w) - 0.5;
+	float seam = 1.0 - smoothstep(0.02, 0.1, triplanar(plate_h, local / 64.0, w));
+	float near = clamp(1.8 - length(fwidth(local)) * 1.6, 0.0, 1.0);
+	albedo *= 1.0 + wear * 0.35 * near - seam * 0.16 * near;
+	// Roter Staub an den Fuessen und Sockeln.
+	float dirt = (1.0 - smoothstep(0.0, 9.0, local.y)) * clamp(0.45 + wear, 0.0, 1.0) * 0.25;
+	albedo = mix(albedo, vec3(0.42, 0.2, 0.11), dirt);
+	// Ohne helle Umgebung wirkt Metall schwarz: gedaempft.
+	float metal = clamp(o.g * 0.75, 0.0, 1.0);
 	float rough = clamp(0.28 + o.b * 0.8 - o.g * 0.2, 0.18, 0.95);
-	rough = mix(rough, rough * 0.75, c.a);
+	rough = clamp(mix(rough, rough * 0.75, c.a) + wear * 0.3 * near, 0.15, 1.0);
 	// Fugen und Vertiefungen der Textur dunkeln etwas nach (Hohlraumverdeckung aus der Helligkeit).
 	float cavity = mix(smoothstep(0.02, 0.22, lum), 1.0, c.a);
 	ALBEDO = albedo;
@@ -47,5 +72,6 @@ void fragment() {
 		NORMAL = normalize(abs(det) * NORMAL - grad);
 	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
-	EMISSION = c.rgb * o.r * glow + team * fres * rim;
+	vec3 edge = mix(team, vec3(0.55, 0.68, 1.0), 0.2);
+	EMISSION = c.rgb * o.r * glow + edge * fres * rim + albedo * lift;
 }

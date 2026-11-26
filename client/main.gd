@@ -13,6 +13,8 @@ const Controls := preload("res://input/controls.gd")
 const MoveTest := preload("res://move_test.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
+const Shapes := preload("res://view/shapes.gd")
+const UnitModel := preload("res://view/unit_model.gd")
 
 var link := BridgeLink.new()
 var state := WorldState.new()
@@ -53,6 +55,12 @@ func _ready() -> void:
 			test.finish(false, "Listen fehlgeschlagen")
 		return
 	hud.show_waiting()
+
+# Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.
+func _exit_tree() -> void:
+	view.assets = null
+	Shapes.cache.clear()
+	UnitModel.release()
 
 static func _arg(args: PackedStringArray, prefix: String, fallback: String) -> String:
 	for a in args:
