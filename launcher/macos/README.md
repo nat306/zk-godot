@@ -120,6 +120,7 @@ Das Terminalfenster nennt den Grund hinter `ABBRUCH:`. Stuerzt das 3D-Fenster wa
 ## Was die Datei anfasst
 
 - Schreibt in `~/ZKG-Spiel/daten`. Godot legt zusaetzlich seine ueblichen Dateien unter `~/Library/Application Support/Godot` an.
+- Bricht ab, wenn in `daten` Eintraege anderer Konten oder Verknuepfungen liegen. Einzige Ausnahme: die Versions-Verknuepfungen, die die Schriftverwaltung der Engine (fontconfig) in `daten/zk-write/fontcache` anlegt und die auf eine Datei im selben Ordner zeigen.
 - Legt bei jedem Start die Grafikdaten (etwa 80 MB) neu nach `~/ZKG-Spiel/daten/stand`.
 - Liest Zero-K, deinen Zero-K-Ordner, `~/ZKG-Spiel/programm` und `/usr/local/share/zkg-gui`. Nach jedem Lauf steht in `zero-k-ordner-geaendert.txt`, ob sich im Zero-K-Ordner waehrenddessen etwas geaendert hat (soll leer sein).
 - Diese Liste beschreibt, was die Datei tun soll. Was sie duerfte, steht oben unter "Bevor du es benutzt" (Einzelheiten: ADR-Entwurf 0009 in der Ablage des Teams).

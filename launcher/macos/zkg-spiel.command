@@ -135,7 +135,19 @@ done
 for p in "$HIER" "$SELBST" "$PROG"; do
   case ",$(stat -f %Sf "$p")," in *,uchg,*) ;; *) die "$p ist nicht gesperrt. $EINRICHTEN" ;; esac
 done
-fremd=$(find "$OWN" \( ! -user "$ICH" -o -type l \) -print 2>/dev/null) || die "$OWN nicht vollstaendig pruefbar."
+# Einzige erlaubte Verknuepfungen (ZKG-75): fontconfig der Engine (belegt mit 2.18.3) legt in zk-write/fontcache
+# <hash>-le64.cache-<alt> an, die auf <hash>-le64.cache-<neu> im selben Ordner zeigen. $1 Verknuepfung, $2 Ordner.
+# Das Ziel muss ein blosser Dateiname mit demselben <hash> sein (kein "/"): so fuehrt auch eine Kette nie hinaus.
+FC_LINK='
+[ "${1%/*}" = "$2" ] && [[ ${1##*/} =~ ^([0-9a-f]{32}-le64\.cache-)[0-9]+$ ]] || exit 1
+vorn=${BASH_REMATCH[1]}
+ziel=$(readlink -n "$1" && echo .) || exit 1
+ziel=${ziel%.}
+[[ $ziel == "$vorn"* && ${ziel#"$vorn"} =~ ^[0-9]+$ ]]
+'
+# Der Eigentuemer wird fuer jeden Eintrag geprueft, auch fuer diese Verknuepfungen.
+fremd=$(find "$OWN" \( ! -user "$ICH" -o \( -type l ! -exec /bin/bash -p -c "$FC_LINK" fc-link {} "$OWN/zk-write/fontcache" \; \) \) \
+  -print 2>/dev/null) || die "$OWN nicht vollstaendig pruefbar."
 [ -z "$fremd" ] || die "Im Spielordner liegen fremde Dateien oder Verknuepfungen: $(printf '%s\n' "$fremd" | head -n 3)"
 acls=$(find "$OWN" -acl -exec ls -lde {} + 2>/dev/null) || die "$OWN nicht vollstaendig pruefbar."
 if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
