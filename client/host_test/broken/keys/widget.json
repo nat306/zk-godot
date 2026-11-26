@@ -1,0 +1,16 @@
+{
+	"id": "keys",
+	"api": 1,
+	"platz": "keys",
+	"ebene": 1,
+	"default": true,
+	"rechte": [],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

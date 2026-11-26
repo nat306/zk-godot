@@ -1,0 +1,16 @@
+{
+	"id": "minimap",
+	"api": 1,
+	"platz": "minimap",
+	"ebene": 1,
+	"default": true,
+	"rechte": [],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

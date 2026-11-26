@@ -160,8 +160,8 @@ func _move() -> void:
 	var arrived := await _wait(func(): return _near(com, goal, 90.0), 40.0)
 	_verdict("bewegen", ok and arrived, "angenommen=%s Abstand=%.0f" % [ok, _dist(state.position_of(com), goal)])
 	before = sent.size()
-	await _key(KEY_X)
-	_verdict("halt", await _answered(_sent_since(before, "stop")), "Taste X")
+	await _key(KEY_S)
+	_verdict("halt", await _answered(_sent_since(before, "stop")), "Taste S")
 
 func _ground_attack() -> void:
 	if panel.order_tiles.is_empty():
@@ -182,7 +182,7 @@ func _ground_attack() -> void:
 		_point("effekt_einschlag", "PASS", str(view.effects.spawned))
 	else:
 		_point("effekt_einschlag", "UNGEPRUEFT", "kein Einschlag gemeldet (Waffe ohne Einschlageffekt moeglich)")
-	await _key(KEY_X)
+	await _key(KEY_S)
 
 func _ring(center: Vector3) -> Array:
 	var out := [center]
@@ -330,6 +330,6 @@ func _game_end() -> void:
 		"result=%s Titel=%s" % [state.result, main.game_end.title])
 	var before := sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
-	await _key(KEY_X)
+	await _key(KEY_S)
 	_verdict("nach_spielende_keine_befehle", sent.size() == before, "")
 	await _sleep(3.0)

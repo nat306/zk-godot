@@ -1,0 +1,26 @@
+{
+	"id": "orders",
+	"api": 1,
+	"platz": "orders",
+	"ebene": 5,
+	"default": "an",
+	"rechte": [
+		"zustand"
+	],
+	"tasten": {
+		"orders.next": {
+			"standard": [
+				"Ctrl+N",
+				"Alt+N"
+			],
+			"kontext": "zielwahl"
+		}
+	},
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}
