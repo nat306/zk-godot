@@ -12,6 +12,7 @@ function widget:GetInfo()
     license = "see repository",
     layer   = 0,
     enabled = true,
+    handler = true,  -- echter widgetHandler fuer CommandNotify (ADR 0011 W12)
   }
 end
 
@@ -831,16 +832,39 @@ local function capable(unitID, kind, buildDefID)
   return contains(ordersOf(ud), kind)
 end
 
--- Zerlegt count in 20er (Ctrl), 5er (Shift) und einzelne Aufrufe.
-local function factoryOrder(unitID, buildDefID, count, base)
-  local accepted = false
+-- Optionen je Aufruf: count zerlegt in 20er (Ctrl), 5er (Shift) und einzelne.
+local function factorySteps(count, base)
+  local steps = {}
   for _, step in ipairs({ { 20, CMD.OPT_CTRL }, { 5, CMD.OPT_SHIFT }, { 1, 0 } }) do
     while count >= step[1] do
       count = count - step[1]
-      if Spring.GiveOrderToUnit(unitID, -buildDefID, {}, base + step[2]) then accepted = true end
+      steps[#steps + 1] = base + step[2]
     end
   end
-  return accepted
+  return steps
+end
+
+-- Optionstabelle, wie ZK-Widgets sie bekommen (cmd_customformations2.lua, GetCmdOpts).
+local function commandOptions(coded)
+  local function has(bit) return coded % (2 * bit) >= bit end
+  return {
+    alt = has(CMD.OPT_ALT), ctrl = has(CMD.OPT_CTRL), meta = has(CMD.OPT_META),
+    shift = has(CMD.OPT_SHIFT), right = has(CMD.OPT_RIGHT), internal = false, coded = coded,
+  }
+end
+
+-- Wie ZK (GiveNotifyingOrder): erst alle Widgets fragen; selbst ausgeben nur, wenn keines
+-- den Befehl uebernimmt. Die Widgets lesen die Einheiten aus der Engine-Auswahl.
+-- Rueckgabe: uebernommen, Optionen fuer die eigene Ausgabe. Ein Fehler zaehlt als nicht uebernommen.
+local function notifyWidgets(cmdID, params, coded)
+  if not widgetHandler.CommandNotify then return false, coded end
+  local options = commandOptions(coded)
+  local ok, taken = pcall(widgetHandler.CommandNotify, widgetHandler, cmdID, params, options)
+  if not ok then
+    Spring.Echo("ZKG Bridge: CommandNotify-Fehler: " .. tostring(taken))
+    return false, coded
+  end
+  return taken and true or false, options.coded
 end
 
 local function handleCommand(msg)
@@ -932,19 +956,27 @@ local function handleCommand(msg)
     params = { x, Spring.GetGroundHeight(x, z), z }
   end
 
-  local options = msg.queue and CMD.OPT_SHIFT or 0
+  local engineID = buildDef and -buildDef.id or CMD[ENGINE_CMD[kind]]
+  local steps = { msg.queue and CMD.OPT_SHIFT or 0 }
+  if kind == "factory" then
+    steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
+  end
+  -- Auswahl spiegeln (W12): die Engine-Auswahl sind danach genau die Einheiten dieses Befehls.
+  Spring.SelectUnitArray(able)
+  local reached = {}
+  for _, coded in ipairs(steps) do
+    local taken, options = notifyWidgets(engineID, params, coded)
+    if taken then
+      Spring.Echo("ZKG Bridge: Befehl " .. id .. " von einem Widget uebernommen")
+    end
+    for _, unitID in ipairs(able) do
+      -- Uebernommen heisst: nicht noch einmal ausgeben (sonst Doppelwirkung).
+      if taken or Spring.GiveOrderToUnit(unitID, engineID, params, options) then reached[unitID] = true end
+    end
+  end
   local done = 0
   for _, unitID in ipairs(able) do
-    local ok
-    if kind == "factory" then
-      ok = factoryOrder(unitID, buildDef.id, count,
-        (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
-    elseif kind == "build" then
-      ok = Spring.GiveOrderToUnit(unitID, -buildDef.id, params, options)
-    else
-      ok = Spring.GiveOrderToUnit(unitID, CMD[ENGINE_CMD[kind]], params, options)
-    end
-    if ok then done = done + 1 else skipped[#skipped + 1] = unitID end
+    if reached[unitID] then done = done + 1 else skipped[#skipped + 1] = unitID end
   end
   if done == 0 then return sendError("order_rejected", "Engine lehnt den Befehl ab", id) end
 
@@ -1089,6 +1121,11 @@ end
 ---------------------------------------------------------------------------
 -- Call-ins der Engine
 ---------------------------------------------------------------------------
+
+function widget:Initialize()
+  Spring.Echo("ZKG Bridge: Befehlsweg ueber widgetHandler:CommandNotify "
+    .. (widgetHandler.CommandNotify and "aktiv" or "FEHLT, Befehle gehen an den Widgets vorbei"))
+end
 
 function widget:GameOver(winningAllyTeams)
   if connected then winners = winningAllyTeams or {} end

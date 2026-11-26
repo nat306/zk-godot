@@ -9,12 +9,13 @@ Tests für Protokoll, Bridge, Client und Asset-Konverter:
 
 Beide Läufe brauchen `spring-headless` samt Datenordner mit Zero-K und Karte Red Comet; die Engine belegt etwa 5 GB RAM. Nur ein Lauf gleichzeitig (Port 47800).
 
-`python3 -B tests/couple_run.py client|driver --engine <Engine-Ordner> --data <Datenordner> --out <neuer Ordner> [--godot <Pfad>] [--libs <Ordner>] [--ai CircuitAI|CAI] [--timeout 900]`
+`python3 -B tests/couple_run.py client|driver|widgets --engine <Engine-Ordner> --data <Datenordner> --out <neuer Ordner> [--godot <Pfad>] [--libs <Ordner>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <Datei>] [--port <n>]`
 
 Der Starter braucht Linux (`/proc`) und mindestens 4500 MB verfügbaren Speicher. Er baut in `<out>/wd` einen eigenen Schreibordner (Bridge, `zkg_testende.lua`, Freischaltung lokaler Widgets, Startskript mit Gegner-KI), startet Prüfprogramm und Engine, schreibt `test.log`, `engine.log`, `infolog.txt` und `ram.txt` (Speicherverlauf) und beendet nur seine eigenen Prozesse. Sein Exit-Code ist der des Prüfprogramms.
 
 - `client`: echter Godot-Client mit `client/couple_test.gd` (`--couple-test=<Flaggendatei>`). Bedient die Oberfläche mit Maus- und Tastenereignissen (Bewegen, Angriff, Bauen, Fabrik, Spielende) und meldet je Punkt `KOPPLUNG PASS|FAIL|UNGEPRUEFT`; Exit 1 bei jedem FAIL. Headless: Darstellung am Bildschirm ist damit nicht geprüft.
 - `driver`: `e2e_driver.py` (Protokoll v1) spielt den Client und prüft jede Nachricht der Bridge gegen Vertrag und Sichtregeln, dazu Negativfälle, Befehlstypen und Reconnect. Allein aufrufbar: `python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]`; Engine dann selbst starten.
+- `widgets`: `e2e_driver.py --widgets` prüft den Befehlsweg über `widgetHandler:CommandNotify` (ADR 0011 W12): das ZK-Widget Keep Target wirkt auf Bridge-Befehle, 300 Einzelbefehle kommen mit ihrem Ziel an, Befehl während der Pause. Dafür lädt der Starter zusätzlich `zkg_probe.lua` (schaltet Cheats ein, stellt Gegner und Einheiten auf; nie in eine Spielinstallation). Gegenprobe: `--bridge` mit der Bridge ohne diesen Weg, dann müssen «W12 Keep Target wirkt: Bewegung läuft …», die Zählung bei CommandNotify, die gespiegelte Auswahl und die Meldung der geladenen Bridge FAIL ergeben.
 
 Das Spielende wird von außen ausgelöst: Prüfprogramm oder Starter legen `zkg_ende.flag` an, das Test-Widget zerstört daraufhin alle eigenen Einheiten. Geprüft ist damit nur die Niederlage; das Widget gehört nicht in eine Spielinstallation.
 

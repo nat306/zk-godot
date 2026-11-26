@@ -5,6 +5,10 @@ geprueft; dazu Negativfaelle, jeder Befehlstyp, Bauen (Fabrik, Solar, Mex), Prod
 Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
 
   python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]
+  python3 -B tests/e2e_driver.py --widgets <infolog.txt der Engine>
+
+--widgets: nur der Befehlsweg ueber die ZK-Widgets (Keep Target, Formationslast). Braucht das Test-Widget
+tests/zkg_probe.lua in der Engine (schaltet Cheats ein), also nur ueber couple_run.py widgets.
 
 --end-wait: so viele Sekunden am Ende auf das Spielende warten (es muss von aussen eintreten).
 Die Sichtpruefung kennt nur, was die Bridge meldet; die wahre Sichtlage der Engine kennt sie nicht."""
@@ -372,6 +376,158 @@ def first_messages(b, name):
     ok = kinds[0] == "hello" and "game" in kinds and "catalog" in kinds[:kinds.index("snapshot")]
     verdict(name, ok, str(kinds[:6]))
 
+RAIDERS = 300
+# Entfernt Zero-K in jedem Headless-Lauf selbst, auch mit der Bridge ohne W12 (ZKG-66, ZKG-78).
+KNOWN_REMOVED = ("Distortion GL4", "Deferred rendering GL4", "Stop Self-D")
+CMD_ATTACK = "20"
+MOVING = ("10", "31109")  # CMD.MOVE; Zero-K macht daraus CMD_RAW_MOVE (cmd_raw_move.lua)
+
+def probe(path):
+    """Letzter Stand aus den ZKGP-Zeilen des Test-Widgets zkg_probe.lua."""
+    state = {"com": {}, "units": {}, "count": {"notify": "0", "selection": "0"}, "log": ""}
+    with open(path, errors="replace") as f:
+        state["log"] = f.read()
+    for line in state["log"].split("\n")[:-1]:  # die letzte Zeile kann noch unvollstaendig sein
+        words = line.partition("ZKGP ")[2].split()
+        if not words:
+            continue
+        if words[0] == "com":
+            state["com"] = dict(w.split("=") for w in words[1:])
+        elif words[0] == "u":
+            for w in words[1:]:
+                unit, cmd, x, z = w.split(":")
+                state["units"].setdefault(int(unit), set()).add((cmd, int(x), int(z)))
+        elif words[0] == "count":
+            state["count"] = dict(w.split("=") for w in words[1:])
+    return state
+
+def keep_target(b, log, com, enemy):
+    """Keep Target (cmd_keep_target.lua) merkt sich bei einem Bewegungsbefehl das laufende Angriffsziel."""
+    show = lambda: json.dumps(probe(log)["com"])
+    has_target = lambda: probe(log)["com"].get("tid") == str(enemy)
+    untargeted = lambda c: c.get("tid") == "none"  # ohne Daten des Test-Widgets kein PASS
+    verdict("W12 Ausgang: Commander ohne gesetztes Ziel", untargeted(probe(log)["com"]), show())
+    # Mit queue setzt Keep Target beim Angriff selbst kein Ziel: so bleibt nur der Weg ueber die Bewegung.
+    accepted("W12 attack (queue) angenommen", b.command("attack", [com], target_unit=enemy, queue=True), 1)
+    b.sleep(2)
+    c = probe(log)["com"]
+    verdict("W12 Angriff laeuft, noch kein Ziel gesetzt", c.get("cmd") == CMD_ATTACK and untargeted(c), show())
+    here = b.units[com]["pos"]
+    size = b.hello["map_size"]
+    away = [here[0] + (-250 if here[0] > size[0] / 2 else 250), 0, here[2]]
+    accepted("W12 move angenommen", b.command("move", [com], target=away), 1)
+    b.sleep(2)
+    c = probe(log)["com"]
+    verdict("W12 Keep Target wirkt: Bewegung laeuft, Angriffsziel bleibt gesetzt",
+            c.get("cmd") in MOVING and has_target(), show() + " Gegner=%d" % enemy)
+    accepted("W12 stop angenommen", b.command("stop", [com]), 1)
+    b.sleep(2)
+    # Nur mit Bridge-Weg aussagekraeftig: ohne ihn wurde nie ein Ziel gesetzt.
+    verdict("W12 Keep Target wirkt: stop loescht das Ziel", untargeted(probe(log)["com"]), show())
+
+def formation_load(b, log, units):
+    """Ein Befehl je Einheit im Sendetakt des Clients (state/commands.gd: 32 Zeilen, 8000 Bytes, 50 ms)."""
+    size = b.hello["map_size"]
+    first = b.units[units[0]]["pos"]
+    cx = int(first[0] + (-1200 if first[0] > size[0] / 2 else 1200))
+    cz = int(min(max(first[2], 600), size[1] - 600))
+    targets = {u: (cx + 32 * (i % 20) - 320, cz + 32 * (i // 20) - 240) for i, u in enumerate(units)}
+    lines, ids = [], set()
+    for u in units:
+        lines.append(b.line("move", [u], target=[targets[u][0], 0, targets[u][1]]))
+        ids.add(json.loads(lines[-1])["id"])
+    replies = {}
+    def collect(m):
+        if m.get("command_id") in ids:
+            replies[m["command_id"]] = m
+        return False
+    bursts, rest, began = 0, list(lines), time.monotonic()
+    while rest:
+        burst, size_bytes = [], 0
+        while rest and len(burst) < 32 and size_bytes + len(rest[0]) + 1 <= 8000:
+            size_bytes += len(rest[0]) + 1
+            burst.append(rest.pop(0))
+        b.conn.sendall(b"".join(line + b"\n" for line in burst))
+        bursts += 1
+        end = time.monotonic() + 0.05
+        b.until(lambda m: collect(m) or time.monotonic() >= end, 5)
+    b.until(lambda m: collect(m) or len(replies) == len(ids), 30)
+    ok = sum(r.get("text") == "accepted" and r.get("units") == 1 for r in replies.values())
+    verdict("W12 Formationslast: alle Befehle angenommen", ok == len(units),
+            "%d von %d in %d Paketen, %.1f s, %d Bytes" % (ok, len(units), bursts, time.monotonic() - began,
+                                                          sum(len(line) + 1 for line in lines)))
+    def arrived():
+        seen = probe(log)["units"]
+        return [u for u in units if any((x, z) == targets[u] for _, x, z in seen.get(u, ()))]
+    end = time.monotonic() + 15
+    while len(arrived()) < len(units) and time.monotonic() < end:
+        b.sleep(1)
+    got, seen = arrived(), probe(log)["units"]
+    kinds = collections.Counter(c for u in got for c, x, z in seen[u] if (x, z) == targets[u])
+    verdict("W12 Formationslast: jede Einheit hat ihr Ziel in der Engine", len(got) == len(units),
+            "%d von %d, Befehls-IDs %s" % (len(got), len(units), dict(kinds)))
+
+def paused_command(b, log, com):
+    """Befehl waehrend der Pause: ohne ZK-Fenster muss die Bridge weiter senden und annehmen."""
+    flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_pause.flag")
+    open(flag, "w").close()
+    ok = b.until(lambda m: m["msg"] == "game" and m["paused"], 20) is not None
+    if verdict("headless: Pause kommt als game an", ok, json.dumps(b.game)):
+        frame, before = b.frame, b.count["snapshot"]
+        b.sleep(3)
+        verdict("headless: Bridge sendet in der Pause weiter", b.count["snapshot"] - before >= 5,
+                "%d Snapshots in 3 s, Frame %d -> %d" % (b.count["snapshot"] - before, frame, b.frame))
+        here = b.units[com]["pos"]
+        size = b.hello["map_size"]
+        goal = [here[0], 0, here[2] + (-300 if here[2] > size[1] / 2 else 300)]
+        accepted("headless: Befehl in der Pause angenommen", b.command("move", [com], target=goal), 1)
+    os.remove(flag)
+    ok = b.until(lambda m: m["msg"] == "game" and not m["paused"], 20) is not None
+    verdict("headless: Pause endet", ok, json.dumps(b.game))
+    start = list(b.units[com]["pos"])
+    verdict("headless: Befehl aus der Pause wirkt", b.wait(lambda: dist(b.units[com]["pos"], start) > 40, 15),
+            "%s -> %s" % (start, b.units[com]["pos"]))
+
+def widgets(args, srv):
+    print("warte auf Bridge", flush=True)
+    b = Bridge(srv)
+    first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
+    b.until(lambda m: b.game and b.game["phase"] == "running", 150)
+    verdict("game running", bool(b.game) and b.game["phase"] == "running", json.dumps(b.game))
+    ready = lambda: (bool(b.of("enemy", "energyfusion")) and len(b.of("own", "cloakraid", True)) >= RAIDERS
+                     and any(u["defid"].startswith("dyn") for u in b.of("own")))
+    if not verdict("Testaufbau: Commander, sichtbarer Gegner, %d Einheiten" % RAIDERS, b.wait(ready, 120),
+                   "Gegner=%d Raider=%d" % (len(b.of("enemy", "energyfusion")), len(b.of("own", "cloakraid")))):
+        return
+    com = next(u["id"] for u in b.of("own") if u["defid"].startswith("dyn"))
+    b.sleep(2)
+    state = probe(args.widgets)
+    for text in ("ZKG Bridge: Befehlsweg ueber widgetHandler:CommandNotify aktiv",):
+        verdict("geladene Bridge meldet den Befehlsweg", text in state["log"], text)
+    selections = int(state["count"]["selection"])
+    keep_target(b, args.widgets, com, b.of("enemy", "energyfusion")[0]["id"])
+    army = [u["id"] for u in b.of("own", "cloakraid", True)][:RAIDERS]
+    formation_load(b, args.widgets, army)
+    b.sleep(2)
+    count = probe(args.widgets)["count"]
+    verdict("W12 CommandNotify erreicht andere Widgets", int(count["notify"]) >= len(army) + 3,
+            "%s Aufrufe beim Test-Widget" % count["notify"])
+    verdict("W12 gespiegelte Auswahl erreicht SelectionChanged", int(count["selection"]) > selections,
+            "%d Aufrufe vor den Befehlen, %s danach" % (selections, count["selection"]))
+    paused_command(b, args.widgets, com)
+    b.sleep(1)
+    state = probe(args.widgets)
+    print("headless: Zaehler im Test-Widget:", json.dumps(state["count"]))
+    removed = [line.partition("Removed widget: ")[2].strip() for line in state["log"].split("\n")
+               if "Removed widget: " in line]
+    print("von ZK entfernte Widgets:", removed)
+    errors = [name for name in removed if name not in KNOWN_REMOVED] + [
+        line for line in state["log"].split("\n")
+        if "CommandNotify-Fehler" in line or "Befehlsfehler" in line or "Error in CommandNotify" in line]
+    verdict("keine Widget- oder Befehlsfehler im infolog", not errors, "; ".join(errors[:5]))
+    print("Uebernahmen durch Widgets:", state["log"].count("von einem Widget uebernommen"))
+    b.file.close(); b.conn.close()
+
 def run(args, srv):
     print("warte auf Bridge", flush=True)
     b = Bridge(srv)
@@ -474,14 +630,16 @@ def main():
     p.add_argument("--factory", default="factoryshield")
     p.add_argument("--end-wait", type=int, default=0)
     p.add_argument("--enemy-wait", type=int, default=240)
+    p.add_argument("--widgets", default="", help="infolog.txt der Engine")
+    p.add_argument("--port", type=int, default=47800)
     args = p.parse_args()
     srv = socket.socket()
     srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", 47800))
+    srv.bind(("127.0.0.1", args.port))
     srv.listen(1)
     srv.settimeout(300)
     try:
-        run(args, srv)
+        (widgets if args.widgets else run)(args, srv)
     except Exception as e:  # Abbruch zaehlt als Fehler, die bisherigen Ergebnisse bleiben sichtbar
         verdict("Ablauf", False, "%s: %s" % (type(e).__name__, e))
     finally:

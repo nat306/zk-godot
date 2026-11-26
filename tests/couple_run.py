@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
-  python3 -B tests/couple_run.py client|driver --engine <Ordner mit spring-headless> --data <Datenordner mit
+  python3 -B tests/couple_run.py client|driver|widgets --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
+widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
+--bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
+--port <n>: anderer Port als 47800 (nur driver und widgets; die Kopie der Bridge wird umgeschrieben).
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
 import argparse, os, shutil, socket, subprocess, sys, time
 
@@ -34,7 +37,7 @@ def rss(pid):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("mode", choices=("client", "driver"))
+    p.add_argument("mode", choices=("client", "driver", "widgets"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -42,18 +45,31 @@ def main():
     p.add_argument("--libs", default="")
     p.add_argument("--ai", choices=sorted(AIS), default="CircuitAI")
     p.add_argument("--timeout", type=int, default=900)
+    p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
+    p.add_argument("--port", type=int, default=47800)
     a = p.parse_args()
+    if a.mode == "client" and a.port != 47800:
+        sys.exit("--port geht nur mit driver und widgets")
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("127.0.0.1", 47800))  # belegt: Abbruch vor dem Start
+        s.bind(("127.0.0.1", a.port))  # belegt: Abbruch vor dem Start
     if meminfo("MemAvailable") < 4500:
         sys.exit("zu wenig RAM: %d MB verfuegbar" % meminfo("MemAvailable"))
     out = os.path.abspath(a.out)
     w = os.path.join(out, "wd")
     os.makedirs(os.path.join(w, "LuaUI", "Widgets"))
     os.makedirs(os.path.join(w, "LuaUI", "Config"))
-    shutil.copy(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    with open(a.bridge, encoding="utf-8") as f:
+        bridge = f.read()
+    if a.port != 47800:
+        if bridge.count("local PORT = 47800") != 1:
+            sys.exit("Portzeile in der Bridge nicht gefunden")
+        bridge = bridge.replace("local PORT = 47800", "local PORT = %d" % a.port)
+    with open(os.path.join(w, "LuaUI", "Widgets", "zkg_bridge.lua"), "w", encoding="utf-8") as f:
+        f.write(bridge)
     shutil.copy(os.path.join(ROOT, "tests", "zkg_testende.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    if a.mode == "widgets":
+        shutil.copy(os.path.join(ROOT, "tests", "zkg_probe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
@@ -64,7 +80,9 @@ def main():
     if a.mode == "client":
         test_cmd = [a.godot, "--headless", "--path", os.path.join(ROOT, "client"), "--", "--couple-test=" + flag]
     else:
-        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"), "--end-wait", "90"]
+        extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),
+                    "--port", str(a.port)] + extra
     env = dict(os.environ, SPRING_DATADIR=w + ":" + os.path.abspath(a.data) + ":" + os.path.abspath(a.engine))
     if a.libs:
         env["LD_LIBRARY_PATH"] = a.libs
