@@ -1,7 +1,7 @@
 extends Control
 # Ressourcenleiste oben Mitte: Metall und Energie mit Vorrat, Speicher, Einnahmen und Ausgaben.
 
-const Style := preload("res://ui/style.gd")
+const Style := preload("res://widgets/shared/style.gd")
 const WorldState := preload("res://state/world_state.gd")
 const PART := 270.0
 

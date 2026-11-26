@@ -1,17 +1,19 @@
 extends RefCounted
-# Gemeinsames Aussehen der Oberflaeche: Farben, Flaechen und gezeichnete Symbole (keine Bilddateien).
+# Gemeinsame Bausteine der Oberflaeche: Flaechen, Text und gezeichnete Symbole (keine Bilddateien).
+# Die Farben stehen in theme.gd.
 
-const PANEL := Color(0.045, 0.062, 0.095, 0.86)
-const EDGE := Color(0.45, 0.65, 0.85, 0.22)
-const TILE := Color(0.1, 0.135, 0.19, 0.95)
-const TILE_HOVER := Color(0.17, 0.24, 0.34, 0.98)
-const ACCENT := Color(0.35, 0.8, 1.0)
-const TEXT := Color(0.9, 0.94, 0.98)
-const DIM := Color(0.62, 0.69, 0.78)
-const METAL := Color(0.72, 0.82, 0.92)
-const ENERGY := Color(1.0, 0.82, 0.22)
-const GOOD := Color(0.38, 0.92, 0.5)
-const BAD := Color(1.0, 0.42, 0.36)
+const UiTheme := preload("res://widgets/shared/theme.gd")
+const PANEL := UiTheme.PANEL
+const EDGE := UiTheme.EDGE
+const TILE := UiTheme.TILE
+const TILE_HOVER := UiTheme.TILE_HOVER
+const ACCENT := UiTheme.ACCENT
+const TEXT := UiTheme.TEXT
+const DIM := UiTheme.DIM
+const METAL := UiTheme.METAL
+const ENERGY := UiTheme.ENERGY
+const GOOD := UiTheme.GOOD
+const BAD := UiTheme.BAD
 
 static var boxes := {}
 

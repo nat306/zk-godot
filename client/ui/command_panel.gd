@@ -2,9 +2,9 @@ extends Control
 # Befehls- und Baumenue unten links nach dem Chili-Integral-Menue: Befehle, Reiter, Raster 6 x 3.
 # Fabrik: Klick +1, Shift +5, Ctrl/Cmd +20, Alt vorn einreihen, Rechtsklick entfernt.
 
-const Style := preload("res://ui/style.gd")
-const Tile := preload("res://ui/tile.gd")
-const Portraits := preload("res://ui/portraits.gd")
+const Style := preload("res://widgets/shared/style.gd")
+const Tile := preload("res://widgets/shared/tile.gd")
+const Portraits := preload("res://widgets/shared/portraits.gd")
 const WorldState := preload("res://state/world_state.gd")
 const Controls := preload("res://input/controls.gd")
 const CELL := Vector2(54, 54)
