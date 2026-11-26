@@ -44,7 +44,9 @@ func map_for(name: String, size: Vector2) -> Dictionary:
 	var m = maps().get(name)
 	if not m is Dictionary or not m.get("size") is Array or m["size"].size() != 2:
 		return {}
-	if Vector2(float(m["size"][0]), float(m["size"][1])) != size:
+	if not (_num(m["size"][0]) and _num(m["size"][1])):
+		return {}
+	if Vector2(m["size"][0], m["size"][1]) != size:
 		push_warning("Assets: Karte %s hat andere Groesse" % name)
 		return {}
 	var h = m.get("heights")

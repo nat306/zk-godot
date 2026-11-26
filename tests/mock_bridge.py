@@ -143,11 +143,21 @@ class Showcase(Bridge):
             if x["visibility"] != "radar":
                 x["pos"][1] = self.y(x["pos"][0], x["pos"][2])
 
-def run(port, frames, interval, speed=20.0, scene=None, assets=None):
+def connect(port, wait):
+    """Verbindet zum lauschenden Client; versucht es bis zu wait Sekunden erneut."""
+    deadline = time.monotonic() + wait
+    while True:
+        try:
+            return socket.create_connection(("127.0.0.1", port), timeout=5)
+        except ConnectionRefusedError:
+            if time.monotonic() >= deadline: raise
+            time.sleep(0.1)
+
+def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0):
     """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt."""
     bridge, buf = (Showcase(assets) if scene == "showcase" else Bridge()), b""
     mapname = "Red Comet" if scene == "showcase" else "Mock Map"
-    with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
+    with connect(port, wait) as s:
         try:
             s.sendall(line(msg("hello", protocol=0, engine="Recoil-mock", game="Zero-K",
                                map=mapname, map_size=list(bridge.MAP))))
@@ -184,5 +194,6 @@ if __name__ == "__main__":
     ap.add_argument("--scene", choices=["showcase"], help="Bildszene auf Red Comet statt der Testszene")
     ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
+    ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")
     a = ap.parse_args()
-    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets)
+    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait)

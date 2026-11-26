@@ -12,6 +12,7 @@ const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const MoveTest := preload("res://move_test.gd")
 const Shots := preload("res://shots.gd")
+const WindowFit := preload("res://view/window_fit.gd")
 
 var link := BridgeLink.new()
 var state := WorldState.new()
@@ -22,6 +23,7 @@ var test: MoveTest = null
 @onready var hud = $UI
 
 func _ready() -> void:
+	WindowFit.apply(get_window())
 	var args := OS.get_cmdline_user_args()
 	view.assets = ExternalAssets.open(_arg(args, "--assets=", OS.get_environment("ZKG_ASSETS")), "--no-assets" in args)
 	add_child(view)

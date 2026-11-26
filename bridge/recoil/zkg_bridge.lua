@@ -43,6 +43,14 @@ local known = {}                      -- unitID -> true: dem Client gemeldet
 local lastSeq = 0
 local seenIds, idRing, idPos = {}, {}, 0
 
+-- Verbindungszustand ins infolog, je Wechsel genau einmal: die Wiederholung alle 2 s bleibt still.
+local logState = nil
+local function logOnce(state, text)
+  if state == logState then return end
+  logState = state
+  Spring.Echo("ZKG Bridge: " .. text)
+end
+
 local function resetSession()
   inbuf, outbuf = "", ""
   known = {}
@@ -159,6 +167,7 @@ end
 ---------------------------------------------------------------------------
 
 local function closeClient()
+  if connected then logOnce("offline", "Verbindung getrennt, neuer Versuch alle " .. RECONNECT_INTERVAL .. " s") end
   if client then pcall(function() client:close() end) end
   client, connecting, connected = nil, false, false
   resetSession()
@@ -389,27 +398,39 @@ end
 -- Verbindung und Takt
 ---------------------------------------------------------------------------
 
+-- Fehlgeschlagener Verbindungsaufbau (Client nicht gestartet, TCPAllowConnect, ...).
+local function connectFailed(reason)
+  logOnce("offline", string.format("keine Verbindung zu %s:%d (%s), neuer Versuch alle %d s",
+    HOST, PORT, tostring(reason), RECONNECT_INTERVAL))
+  closeClient()
+end
+
 local function onConnected()
   resetSession()
   connecting, connected = false, true
+  logOnce("connected", string.format("verbunden mit %s:%d", HOST, PORT))
   sendHello()
 end
 
 local function tryConnect()
-  if not (socket and socket.tcp) then return end
+  if not (socket and socket.tcp) then
+    logOnce("nosocket", "kein socket.tcp in LuaUI, keine Verbindung moeglich")
+    return
+  end
   if not client then
-    local c = socket.tcp()
-    if not c then return end
+    local c, cerr = socket.tcp()
+    if not c then return connectFailed(cerr) end
     c:settimeout(0)
     client = c
     connecting = true
+    -- Nur beim ersten Versuch: so ist auch ein haengender Aufbau sichtbar.
+    if not logState then logOnce("connecting", string.format("verbinde mit %s:%d", HOST, PORT)) end
     local ok, err = c:connect(HOST, PORT)
     if ok == 1 then
       onConnected()
       return
     elseif err ~= "timeout" and err ~= "Operation already in progress" then
-      closeClient()
-      return
+      return connectFailed(err)
     end
   end
   if connecting then
@@ -419,7 +440,7 @@ local function tryConnect()
       if ok == 1 or err == "already connected" then
         onConnected()
       else
-        closeClient()
+        connectFailed(err)
       end
     end
   end
@@ -445,8 +466,8 @@ function widget:Update(dt)
     sinceTry = sinceTry + dt
     if connecting or sinceTry >= RECONNECT_INTERVAL then
       if not connecting then sinceTry = 0 end
-      local ok = pcall(tryConnect)
-      if not ok then closeClient() end
+      local ok, err = pcall(tryConnect)
+      if not ok then connectFailed(err) end
     end
   end
 end

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prueft protocol/examples gegen die Pflichtfelder aus protocol/PROTOCOL.md und den Mock gegen einen TCP-Server."""
-import json, os, shutil, socket, subprocess, sys, time
+import json, os, shutil, socket, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
@@ -130,12 +130,9 @@ def test_godot_move_against_mock():
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     m = None
     try:
-        # Der Mock startet erst, wenn Godot lauscht.
-        for _ in range(100):
-            with open("/proc/net/tcp") as f:
-                if any(":BAB8 " in l and l.split()[3] == "0A" for l in f): break
-            time.sleep(0.1)
-        m = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_bridge.py"), "--frames", "300"])
+        # Der Mock wiederholt den Verbindungsaufbau, bis Godot lauscht (laeuft auch ohne /proc, etwa macOS).
+        m = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_bridge.py"), "--frames", "300",
+                              "--wait", "30"])
         out = g.communicate(timeout=60)[0]
     finally:
         for p in (g, m):
