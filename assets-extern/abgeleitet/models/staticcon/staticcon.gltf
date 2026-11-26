@@ -1,0 +1,292 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "zk-godot tools/zk_assets"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "body",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mesh": 0,
+   "children": [
+    1
+   ]
+  },
+  {
+   "name": "aim",
+   "translation": [
+    -0.0,
+    32.48332977294922,
+    -1.421537717760657e-06
+   ],
+   "mesh": 1,
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "emitnano",
+   "translation": [
+    -0.0,
+    0.0,
+    12.0
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "aim",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 5,
+      "NORMAL": 6,
+      "TANGENT": 7,
+      "TEXCOORD_0": 8
+     },
+     "indices": 9,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "staticcon",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "emissiveTexture": {
+    "index": 2
+   },
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "color.png"
+  },
+  {
+   "uri": "metal_rough.png"
+  },
+  {
+   "uri": "emissive.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "staticcon.bin",
+   "byteLength": 34824
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 6252,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 6252,
+   "byteLength": 6252,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12504,
+   "byteLength": 8336,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 20840,
+   "byteLength": 4168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 25008,
+   "byteLength": 4080,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 29088,
+   "byteLength": 1248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 30336,
+   "byteLength": 1248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 31584,
+   "byteLength": 1664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 33248,
+   "byteLength": 832,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 34080,
+   "byteLength": 744,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC3",
+   "min": [
+    -25.398515701293945,
+    -5.322225570678711,
+    -23.877086639404297
+   ],
+   "max": [
+    25.398515701293945,
+    30.678922653198242,
+    23.877086639404297
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 521,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 1020,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 104,
+   "type": "VEC3",
+   "min": [
+    -7.471167087554932,
+    -3.2483317852020264,
+    -9.290227890014648
+   ],
+   "max": [
+    7.471167087554932,
+    5.522168159484863,
+    16.018117904663086
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 104,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 104,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 104,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5125,
+   "count": 186,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "radius": 20.0,
+  "height": 27.0,
+  "mid": [
+   -0.0,
+   8.0,
+   0.0
+  ],
+  "teamcolor": "color.png alpha (Zero-K tex1.a)"
+ }
+}
