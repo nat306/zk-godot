@@ -6,3 +6,5 @@ build/
 .env
 *.key
 .DS_Store
+__pycache__/
+*.pyc

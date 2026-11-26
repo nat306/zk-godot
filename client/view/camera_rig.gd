@@ -14,6 +14,7 @@ var yaw := 0.0        # 0: Blick nach Norden (-z)
 var yaw_goal := 0.0
 var pitch_fixed := -1.0  # Grad; < 0: nach Abstand
 var lift := 0.0  # Blickpunkt ueber dem Boden (Bilder)
+var fixed := false  # Bilder: Kamera steht fest (set_view), update() aendert nichts
 
 func _ready() -> void:
 	fov = 45.0
@@ -39,8 +40,12 @@ func pitch_deg() -> float:
 	return lerpf(24.0, 66.0, clampf(inverse_lerp(ZOOM_MIN, 4000.0, distance), 0.0, 1.0))
 
 func update(delta: float) -> void:
+	if fixed:
+		return
 	var weight := 1.0 - exp(-12.0 * delta) if delta > 0.0 else 1.0
-	focus = focus.lerp(focus_goal, weight)
+	# Nur waagerecht zum Ziel; die Hoehe folgt dem Boden (vorher zog focus_goal.y = 0 den Blick unter den Boden).
+	var flat := Vector3(focus.x, 0.0, focus.z).lerp(focus_goal, weight)
+	focus = Vector3(flat.x, focus.y, flat.z)
 	distance = lerpf(distance, distance_goal, weight)
 	yaw = lerp_angle(yaw, yaw_goal, weight)
 	var ground := _height(focus.x, focus.z) + lift
@@ -62,7 +67,18 @@ func place(at: Vector3, dist: float, turn_deg: float, pitch: float) -> void:
 	yaw_goal = deg_to_rad(turn_deg)
 	yaw = yaw_goal
 	pitch_fixed = pitch
+	fixed = false
 	update(0.0)
+
+# Feste Kamera aus Augpunkt und Ziel (Bildvergleiche mit aufgezeichneten Kameras).
+func set_view(eye: Vector3, target: Vector3) -> void:
+	fixed = true
+	focus = target
+	focus_goal = Vector3(target.x, 0, target.z)
+	distance = eye.distance_to(target)
+	distance_goal = distance
+	near = clampf(distance * 0.02, 1.0, 40.0)
+	look_at_from_position(eye, target, Vector3.UP)
 
 # Kameraangaben in Recoil-Koordinaten (Elmos, x Ost, y oben, z Sued).
 func describe() -> Dictionary:

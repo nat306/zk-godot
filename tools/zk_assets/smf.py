@@ -107,6 +107,36 @@ def normal_map(hs, sx, sz, square=8.0):
     return rows
 
 
+def _box(vals, w, h, r):
+    """Mittelwert im Quadrat (2r+1)^2 mit Randwiederholung, ueber Praefixsummen je Achse."""
+    def line(a, n):
+        pre = [0.0]
+        for v in a:
+            pre.append(pre[-1] + v)
+        out = []
+        for i in range(n):
+            lo, hi = i - r, i + r
+            s = pre[min(n, hi + 1)] - pre[max(0, lo)]
+            s += a[0] * max(0, -lo) + a[-1] * max(0, hi - n + 1)
+            out.append(s / (2 * r + 1))
+        return out
+    rows = [line(vals[z * w:(z + 1) * w], w) for z in range(h)]
+    cols = [line([rows[z][x] for z in range(h)], h) for x in range(w)]
+    return [cols[x][z] for z in range(h) for x in range(w)]
+
+
+def occlusion(hs, sx, sz, square=8.0):
+    """Grauwert je Hoehenpunkt (255 frei, dunkler in Mulden und am Fuss von Haengen), Zeile 0 = z 0."""
+    dark = [0.0] * (sx * sz)
+    for r, weight in ((2, 0.9), (6, 0.6), (16, 0.35)):
+        mean = _box(hs, sx, sz, r)
+        scale = weight / (r * square)
+        for i in range(sx * sz):
+            dark[i] += max(0.0, mean[i] - hs[i]) * scale
+    return [bytes(max(40, min(255, int(255 * (1.0 - min(1.0, d * 1.6))))) for d in dark[z * sx:(z + 1) * sx])
+            for z in range(sz)]
+
+
 def parse_smd(text):
     """Licht, Nebel, Himmel und Startpunkte aus der SMD (Schluessel=Werte;)."""
     def floats(key):

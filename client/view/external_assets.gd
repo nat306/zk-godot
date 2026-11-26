@@ -5,6 +5,7 @@ extends RefCounted
 
 const MAX_MANIFEST := 1024 * 1024
 const MAX_HEIGHTS_SIDE := 4097
+const MAX_GLTF := 4 * 1024 * 1024
 
 var root := ""
 var manifest := {}
@@ -107,9 +108,26 @@ func _load_model(defid: String) -> Node3D:
 	var path := _path(m, m.get("gltf"))
 	if path == "":
 		return null
+	# Materialien und Bilder des glTF entfallen: der Client setzt eigene (team_unit.gdshader) und laedt
+	# die Texturen selbst; so liegen sie nicht doppelt im Speicher.
+	var data = JSON.parse_string(_read_text(path, MAX_GLTF))
+	if not data is Dictionary:
+		push_warning("Assets: glTF nicht lesbar: " + path)
+		return null
+	var buffers = data.get("buffers")
+	if not buffers is Array or buffers.size() != 1 or not buffers[0] is Dictionary or not buffers[0].get("uri") is String \
+			or not (buffers[0]["uri"] as String).is_valid_filename() or (buffers[0]["uri"] as String).begins_with("."):
+		push_warning("Assets: glTF-Puffer abgelehnt: " + path)
+		return null
+	for key in ["materials", "textures", "images", "samplers"]:
+		data.erase(key)
+	for mesh in data.get("meshes", []) if data.get("meshes") is Array else []:
+		for prim in mesh.get("primitives", []) if mesh is Dictionary and mesh.get("primitives") is Array else []:
+			if prim is Dictionary:
+				prim.erase("material")
 	var doc := GLTFDocument.new()
 	var gstate := GLTFState.new()
-	if doc.append_from_file(path, gstate, 0, path.get_base_dir()) != OK:
+	if doc.append_from_buffer(JSON.stringify(data).to_utf8_buffer(), path.get_base_dir() + "/", gstate) != OK:
 		push_warning("Assets: glTF nicht lesbar: " + path)
 		return null
 	var scene = doc.generate_scene(gstate)

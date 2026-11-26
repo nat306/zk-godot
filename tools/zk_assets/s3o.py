@@ -74,10 +74,53 @@ def _pad(b, fill=b"\0"):
     return b + fill * (-len(b) % 4)
 
 
-def to_gltf(model, images, name, flip_winding=False):
-    """glTF mit externer .bin; images: {"color": uri, "metal_rough": uri, "emissive": uri}.
+def tangents(verts, tris, uvs):
+    """Tangenten je Vertex (xyz, w Vorzeichen der Bitangente) aus Dreiecken und UV (glTF-Ausrichtung, v nach unten)."""
+    acc = [[0.0] * 6 for _ in verts]
+    for t in tris:
+        (a, b, c) = t
+        p0, p1, p2 = verts[a][:3], verts[b][:3], verts[c][:3]
+        (u0, v0), (u1, v1), (u2, v2) = uvs[a], uvs[b], uvs[c]
+        e1 = [p1[i] - p0[i] for i in range(3)]
+        e2 = [p2[i] - p0[i] for i in range(3)]
+        du1, dv1, du2, dv2 = u1 - u0, v1 - v0, u2 - u0, v2 - v0
+        det = du1 * dv2 - du2 * dv1
+        if abs(det) < 1e-12:
+            continue
+        r = 1.0 / det
+        sd = [(e1[i] * dv2 - e2[i] * dv1) * r for i in range(3)]
+        td = [(e2[i] * du1 - e1[i] * du2) * r for i in range(3)]
+        for k in t:
+            for i in range(3):
+                acc[k][i] += sd[i]
+                acc[k][3 + i] += td[i]
+    out = []
+    for v, a in zip(verts, acc):
+        n = v[3:6]
+        ln = math.sqrt(sum(c * c for c in n)) or 1.0
+        n = [c / ln for c in n]
+        t = a[:3]
+        d = sum(t[i] * n[i] for i in range(3))
+        t = [t[i] - n[i] * d for i in range(3)]
+        lt = math.sqrt(sum(c * c for c in t))
+        if lt < 1e-9:  # ohne brauchbare UV: beliebige Senkrechte
+            t = [1.0, 0.0, 0.0] if abs(n[0]) < 0.9 else [0.0, 1.0, 0.0]
+            d = sum(t[i] * n[i] for i in range(3))
+            t = [t[i] - n[i] * d for i in range(3)]
+            lt = math.sqrt(sum(c * c for c in t)) or 1.0
+        t = [c / lt for c in t]
+        cr = (n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0])
+        # glTF: Bitangente = cross(N, T) * w zeigt im Bild nach oben (Richtung abnehmendes glTF-v).
+        w = 1.0 if sum(cr[i] * a[3 + i] for i in range(3)) < 0.0 else -1.0
+        out.append((t[0], t[1], t[2], w))
+    return out
+
+
+def to_gltf(model, images, name, flip_winding=False, flip_v=True):
+    """glTF mit externer .bin; images: {"color": uri, "metal_rough": uri, "emissive": uri[, "normal": uri]}.
     Je Teil ein Knoten (Name, Versatz) mit eigener Flaeche; Hierarchie bleibt fuer Posen erhalten.
-    UV: S3O-v zeigt nach oben (Engine dreht DDS), glTF nach unten, also v' = 1 - v."""
+    UV: S3O-v zeigt nach oben (Engine dreht DDS), glTF nach unten, also v' = 1 - v (flip_v).
+    Tangenten werden immer geschrieben (Normalkarten im Client)."""
     blob, views, accessors, meshes, nodes = bytearray(), [], [], [], []
 
     def view(data, target):
@@ -104,13 +147,16 @@ def to_gltf(model, images, name, flip_winding=False):
                 n = v[3:6]
                 ln = math.sqrt(sum(c * c for c in n)) or 1.0
                 nrm.append(struct.pack("<3f", *(c / ln for c in n)) if ln > 1e-6 else struct.pack("<3f", 0, 1, 0))
-            uv = b"".join(struct.pack("<2f", v[6], 1.0 - v[7]) for v in vs)
+            uvs = [(v[6], 1.0 - v[7] if flip_v else v[7]) for v in vs]
+            uv = b"".join(struct.pack("<2f", *t) for t in uvs)
             tris = [(a, c, b) for a, b, c in p["tris"]] if flip_winding else p["tris"]
+            tan = b"".join(struct.pack("<4f", *t) for t in tangents(vs, tris, uvs))
             ind = b"".join(struct.pack("<3I", *t) for t in tris)
             lo = [min(v[i] for v in vs) for i in range(3)]
             hi = [max(v[i] for v in vs) for i in range(3)]
             attrs = {"POSITION": accessor(view(pos, 34962), 5126, len(vs), "VEC3", lo, hi),
                      "NORMAL": accessor(view(b"".join(nrm), 34962), 5126, len(vs), "VEC3"),
+                     "TANGENT": accessor(view(tan, 34962), 5126, len(vs), "VEC4"),
                      "TEXCOORD_0": accessor(view(uv, 34962), 5126, len(vs), "VEC2")}
             meshes.append({"name": node["name"], "primitives": [{
                 "attributes": attrs, "indices": accessor(view(ind, 34963), 5125, len(tris) * 3, "SCALAR"),
@@ -122,14 +168,19 @@ def to_gltf(model, images, name, flip_winding=False):
         return me
 
     root = add(model["root"])
+    material = {"name": name, "pbrMetallicRoughness": {
+        "baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 1}},
+        "emissiveTexture": {"index": 2}, "emissiveFactor": [1, 1, 1]}
+    textures = [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}, {"source": 2, "sampler": 0}]
+    uris = [{"uri": images["color"]}, {"uri": images["metal_rough"]}, {"uri": images["emissive"]}]
+    if images.get("normal"):
+        material["normalTexture"] = {"index": 3}
+        textures.append({"source": 3, "sampler": 0})
+        uris.append({"uri": images["normal"]})
     gltf = {
         "asset": {"version": "2.0", "generator": "zk-godot tools/zk_assets"},
         "scene": 0, "scenes": [{"nodes": [root]}], "nodes": nodes, "meshes": meshes,
-        "materials": [{"name": name, "pbrMetallicRoughness": {
-            "baseColorTexture": {"index": 0}, "metallicRoughnessTexture": {"index": 1}},
-            "emissiveTexture": {"index": 2}, "emissiveFactor": [1, 1, 1]}],
-        "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}, {"source": 2, "sampler": 0}],
-        "images": [{"uri": images["color"]}, {"uri": images["metal_rough"]}, {"uri": images["emissive"]}],
+        "materials": [material], "textures": textures, "images": uris,
         "samplers": [{"magFilter": 9729, "minFilter": 9987}],
         "buffers": [{"uri": name + ".bin", "byteLength": len(blob)}],
         "bufferViews": views, "accessors": accessors,
@@ -137,51 +188,3 @@ def to_gltf(model, images, name, flip_winding=False):
                    "teamcolor": "color.png alpha (Zero-K tex1.a)"},
     }
     return json.dumps(gltf, indent=1).encode(), bytes(blob)
-
-
-def edge_mask(model, size, angle_deg=35.0, width=2.5):
-    """Maske scharfer Modellkanten im UV-Raum (glTF-Ausrichtung, Zeile 0 oben), 0..255 je Pixel.
-    Eine Kante gilt als scharf, wenn die Flaechennormalen der Nachbarn mehr als angle_deg abweichen oder
-    sie nur an einer Flaeche liegt."""
-    limit = math.cos(math.radians(angle_deg))
-    img = [bytearray(size) for _ in range(size)]
-    for p in model["pieces"]:
-        vs = p["verts"]
-        edges = {}
-        for t in p["tris"]:
-            A, B, C = (vs[i][:3] for i in t)
-            u = [B[i] - A[i] for i in range(3)]
-            w = [C[i] - A[i] for i in range(3)]
-            n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
-            ln = math.sqrt(sum(c * c for c in n))
-            if ln < 1e-9:
-                continue
-            n = tuple(c / ln for c in n)
-            for a, b in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
-                ka, kb = tuple(round(c, 3) for c in vs[a][:3]), tuple(round(c, 3) for c in vs[b][:3])
-                key = (ka, kb) if ka < kb else (kb, ka)
-                edges.setdefault(key, []).append((n, (vs[a][6], 1.0 - vs[a][7]), (vs[b][6], 1.0 - vs[b][7])))
-        for faces in edges.values():
-            sharp = len(faces) == 1 or any(sum(x * y for x, y in zip(faces[0][0], f[0])) < limit for f in faces[1:])
-            if sharp:
-                for _, ua, ub in faces:
-                    _line(img, size, ua, ub, width)
-    return [bytes(r) for r in img]
-
-
-def _line(img, size, a, b, width):
-    ax, ay, bx, by = a[0] * size, a[1] * size, b[0] * size, b[1] * size
-    x0, x1 = int(max(0, min(ax, bx) - width - 1)), int(min(size - 1, max(ax, bx) + width + 1))
-    y0, y1 = int(max(0, min(ay, by) - width - 1)), int(min(size - 1, max(ay, by) + width + 1))
-    dx, dy = bx - ax, by - ay
-    ll = dx * dx + dy * dy
-    for y in range(y0, y1 + 1):
-        row = img[y]
-        for x in range(x0, x1 + 1):
-            px, py = x + 0.5, y + 0.5
-            t = 0.0 if ll == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ll))
-            d = math.hypot(px - (ax + t * dx), py - (ay + t * dy))
-            if d < width:
-                v = int(255 * (1.0 - d / width))
-                if v > row[x]:
-                    row[x] = v
