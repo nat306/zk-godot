@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
+  python3 -B tests/couple_run.py client|driver --engine <Ordner mit spring-headless> --data <Datenordner mit
+      maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
+client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
+Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
+import argparse, os, shutil, socket, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;"}
+SCRIPT = """[GAME]
+{
+ MapName=Red Comet; GameType=zk:stable; StartPosType=3; MyPlayerName=Dev; IsHost=1;
+ NumPlayers=1; NumTeams=2; NumAllyTeams=2;
+ [PLAYER0] { Name=Dev; Spectator=0; Team=0; }
+ [TEAM0] { TeamLeader=0; AllyTeam=0; RgbColor=0 0 1; Side=Cybernetic; }
+ [TEAM1] { TeamLeader=0; AllyTeam=1; RgbColor=1 0 0; Side=Cybernetic; }
+ [AI0] { Name=Gegner; %s Team=1; Host=0; }
+ [ALLYTEAM0] { NumAllies=0; }
+ [ALLYTEAM1] { NumAllies=0; }
+}
+"""
+
+def meminfo(key):
+    with open("/proc/meminfo") as f:
+        return next(int(line.split()[1]) // 1024 for line in f if line.startswith(key + ":"))
+
+def rss(pid):
+    try:
+        with open("/proc/%d/status" % pid) as f:
+            return next((int(line.split()[1]) // 1024 for line in f if line.startswith("VmRSS:")), 0)
+    except OSError:
+        return 0
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("mode", choices=("client", "driver"))
+    p.add_argument("--engine", required=True)
+    p.add_argument("--data", required=True)
+    p.add_argument("--out", required=True)
+    p.add_argument("--godot", default=os.environ.get("GODOT", "godot"))
+    p.add_argument("--libs", default="")
+    p.add_argument("--ai", choices=sorted(AIS), default="CircuitAI")
+    p.add_argument("--timeout", type=int, default=900)
+    a = p.parse_args()
+    with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind(("127.0.0.1", 47800))  # belegt: Abbruch vor dem Start
+    if meminfo("MemAvailable") < 4500:
+        sys.exit("zu wenig RAM: %d MB verfuegbar" % meminfo("MemAvailable"))
+    out = os.path.abspath(a.out)
+    w = os.path.join(out, "wd")
+    os.makedirs(os.path.join(w, "LuaUI", "Widgets"))
+    os.makedirs(os.path.join(w, "LuaUI", "Config"))
+    shutil.copy(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    shutil.copy(os.path.join(ROOT, "tests", "zkg_testende.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
+        f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
+    with open(os.path.join(w, "springsettings.cfg"), "w") as f:
+        f.write("LogFlushLevel = 0\n")
+    with open(os.path.join(w, "script.txt"), "w") as f:
+        f.write(SCRIPT % AIS[a.ai])
+    flag = os.path.join(w, "zkg_ende.flag")
+    if a.mode == "client":
+        test_cmd = [a.godot, "--headless", "--path", os.path.join(ROOT, "client"), "--", "--couple-test=" + flag]
+    else:
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"), "--end-wait", "90"]
+    env = dict(os.environ, SPRING_DATADIR=w + ":" + os.path.abspath(a.data) + ":" + os.path.abspath(a.engine))
+    if a.libs:
+        env["LD_LIBRARY_PATH"] = a.libs
+    test_log, engine_log = os.path.join(out, "test.log"), os.path.join(out, "engine.log")
+    test = engine = None
+    peak = {"engine": 0, "test": 0}
+    low = meminfo("MemAvailable")
+    start = time.monotonic()
+    with open(test_log, "w") as tl, open(engine_log, "w") as el, open(os.path.join(out, "ram.txt"), "w") as ram:
+        ram.write("vorher MemAvailable_MB=%d SwapFree_MB=%d\n" % (low, meminfo("SwapFree")))
+        try:
+            test = subprocess.Popen(test_cmd, stdout=tl, stderr=subprocess.STDOUT)
+            time.sleep(3)
+            engine = subprocess.Popen(["nice", "-n", "5", os.path.join(os.path.abspath(a.engine), "spring-headless"),
+                                       "--write-dir", w, "--config", os.path.join(w, "springsettings.cfg"),
+                                       os.path.join(w, "script.txt")], cwd=w, env=env, stdout=el,
+                                      stderr=subprocess.STDOUT)
+            while test.poll() is None and time.monotonic() - start < a.timeout:
+                if engine.poll() is not None:
+                    time.sleep(10)
+                    break
+                now = {"engine": rss(engine.pid), "test": rss(test.pid)}
+                free = meminfo("MemAvailable")
+                low = min(low, free)
+                peak = {k: max(peak[k], now[k]) for k in peak}
+                ram.write("t=%d engine_MB=%d test_MB=%d MemAvailable_MB=%d SwapFree_MB=%d\n" % (
+                    time.monotonic() - start, now["engine"], now["test"], free, meminfo("SwapFree")))
+                ram.flush()
+                if a.mode == "driver" and not os.path.exists(flag):
+                    with open(test_log, errors="replace") as f:
+                        if "warte auf Spielende" in f.read():
+                            open(flag, "w").close()
+                time.sleep(5)
+        finally:
+            for process in (test, engine):  # nur die eigenen Prozesse
+                if process and process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(20)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+            ram.write("Spitze engine_MB=%d test_MB=%d, MemAvailable minimal %d MB\n" % (peak["engine"], peak["test"], low))
+    info = os.path.join(w, "infolog.txt")
+    if os.path.exists(info):
+        shutil.copy(info, out)
+    code = test.returncode if test else 1
+    print("Test-Exit %s, Engine-Exit %s, Dauer %d s, Logs in %s" % (code, engine and engine.returncode,
+          time.monotonic() - start, out))
+    return 0 if code == 0 else 1
+
+if __name__ == "__main__":
+    sys.exit(main())

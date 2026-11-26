@@ -10,7 +10,7 @@ Eingaben sind fremde Daten: mit `python3 -I` starten, Ausgabe in einen eigenen O
 import argparse, csv, datetime, hashlib, io, json, os, re, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dae, images, rapid, s3o, smf  # noqa: E402
+import dae, images, rapid, s3o, smf, spots  # noqa: E402
 
 TOOL = "tools/zk_assets/convert.py"
 # defid -> Modell (Objektname aus der UnitDef), Art und Lizenzangabe laut Recherche ZKG-28 (Objects3d/origin.txt).
@@ -230,7 +230,8 @@ def convert_map(out, map_dir, archive, key):
             "occlusion": "occlusion.png",
             "preview": "preview.png",
             "heights": {"file": "heights.u16", "width": sx, "height": sz, "min": m["min"], "max": m["max"],
-                        "step": 8}, "light": light, "source": src}
+                        "step": 8}, "light": light, "source": src,
+            "spots": spots.find_spots(dds, [m["mapx"] * 8, m["mapy"] * 8])}
 
 
 def main(argv=None):

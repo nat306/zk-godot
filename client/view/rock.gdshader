@@ -18,7 +18,8 @@ void vertex() {
 void fragment() {
 	float tint = hash(floor(origin * 0.37));
 	vec3 ground = space ? vec3(0.2, 0.13, 0.11) : texture(color_tex, origin.xz / map_size).rgb;
-	vec3 col = ground * mix(0.62, 0.92, tint);
+	// Entsaettigt und dunkler als der Boden: Steine lesen sich als Gestein, nicht als orange Klumpen.
+	vec3 col = mix(ground, vec3(dot(ground, vec3(0.299, 0.587, 0.114))) * vec3(1.15, 1.0, 0.95), 0.35) * mix(0.45, 0.72, tint);
 	// Oben vom Staub heller, unten dunkler.
 	col *= mix(0.65, 1.2, smoothstep(-0.4, 0.8, local.y));
 	ALBEDO = col;

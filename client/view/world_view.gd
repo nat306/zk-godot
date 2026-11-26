@@ -1,6 +1,6 @@
 extends Node3D
 # Darstellung des Zustandsmodells: liest den Zustand und folgt seinen Signalen, aendert ihn nie.
-# Nach aussen: setup, update, pick_own, has_terrain, die Kamera und assets (vor setup zu setzen).
+# Nach aussen: setup, update, pick, pick_own, own_in_rect, has_terrain, Kamera, ghost, overlay und assets.
 
 const Shapes := preload("res://view/shapes.gd")
 const UnitCatalog := preload("res://view/unit_catalog.gd")
@@ -8,16 +8,28 @@ const UnitView := preload("res://view/unit_view.gd")
 const OrderMarker := preload("res://view/order_marker.gd")
 const Terrain := preload("res://view/terrain.gd")
 const CameraRig := preload("res://view/camera_rig.gd")
+const UnitIcons := preload("res://view/unit_icons.gd")
+const HealthBars := preload("res://view/health_bars.gd")
+const Effects := preload("res://view/effects.gd")
+const BuildGhost := preload("res://view/build_ghost.gd")
+const Placement := preload("res://input/placement.gd")
 const WorldState := preload("res://state/world_state.gd")
 const PICK_RADIUS_PX := 24.0
+const ICONS_FROM := 1900.0  # Kameraabstand: ab hier blenden Symbole ein und Teamringe aus
+const ICONS_FULL := 3200.0
 
 var assets: RefCounted = null
 var state: WorldState
 var terrain: Terrain
 var camera: CameraRig
 var views := {}    # id -> UnitView
-var markers := {}  # id -> OrderMarker
-var selection: Node3D
+var markers := {}  # id -> [OrderMarker]
+var rings := {}    # ausgewaehlte id -> Ring
+var effects: Effects
+var ghost: BuildGhost
+var planner: Placement
+var overlay: CanvasLayer  # Symbole und Balken ueber der Welt
+var icons: UnitIcons
 var clock := 0.0
 
 func setup(world: WorldState) -> void:
@@ -28,19 +40,46 @@ func setup(world: WorldState) -> void:
 	camera = CameraRig.new()
 	camera.terrain = terrain
 	add_child(camera)
-	selection = Node3D.new()
-	selection.add_child(Shapes.instance(Shapes.ring(1.0, 1.2, 4, 0.7), Shapes.glow(Color(0.55, 0.95, 1.0) * 1.6)))
-	selection.visible = false
-	add_child(selection)
+	_add_unit_light()
+	effects = Effects.new()
+	add_child(effects)
+	ghost = BuildGhost.new()
+	ghost.world = self
+	add_child(ghost)
+	planner = Placement.new(state)
 	_add_vignette()
+	overlay = CanvasLayer.new()
+	overlay.layer = -1
+	icons = UnitIcons.new()
+	icons.world = self
+	overlay.add_child(icons)
+	var bars := HealthBars.new()
+	bars.world = self
+	overlay.add_child(bars)
+	add_child(overlay)
 	state.map_changed.connect(_on_map)
 	state.unit_added.connect(_on_unit)
 	state.unit_changed.connect(_on_unit)
 	state.unit_removed.connect(_on_unit_removed)
 	state.selection_changed.connect(_on_selection)
-	state.order_added.connect(_on_order)
-	state.order_removed.connect(_on_order_removed)
+	state.orders_changed.connect(_on_orders)
+	state.catalog_changed.connect(_on_catalog)
+	state.spots_changed.connect(ghost.reset_spots)
+	state.events_received.connect(_on_events)
+	state.unit_destroyed.connect(func(p): effects.destroyed(ground(p), _far_scale()))
 	_on_map()
+
+# Fuehrungslicht schraeg von der Kamera, nur fuer Einheiten (Ebene 2): hellt sie auf, ohne den Boden.
+func _add_unit_light() -> void:
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-12.0, 28.0, 0.0)
+	light.light_color = Color(0.86, 0.9, 1.0)
+	light.light_energy = 0.35
+	light.light_specular = 0.35
+	light.light_cull_mask = 2
+	light.shadow_enabled = false
+	light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
+	camera.add_child(light)
 
 # Leichte Randabdunklung (wie ein Objektiv): lenkt den Blick zur Bildmitte; liegt unter dem HUD.
 func _add_vignette() -> void:
@@ -62,25 +101,61 @@ func update(delta: float) -> void:
 	clock += delta
 	camera.update(delta)
 	terrain.set_view_distance(camera.distance)
-	var mark_scale := maxf(1.0, camera.distance / 1600.0)
+	var far := smoothstep(ICONS_FROM, ICONS_FULL, camera.distance)
+	# Befehlsmarken wachsen nur massvoll mit dem Abstand.
+	var mark_scale := clampf(camera.distance / 1600.0, 1.0, 2.0)
 	for id in views:
-		views[id].animate(delta, mark_scale)
-	if views.has(state.selected):
-		var v: Node3D = views[state.selected]
-		selection.position = v.position + Vector3(0, 2.5, 0)
-		var pulse: float = v.radius * 1.6 * mark_scale * (1.0 + 0.04 * sin(clock * 5.0))
-		selection.scale = Vector3(pulse, 1, pulse)
-		selection.rotation.y = clock * 0.9
+		views[id].animate(delta, far)
+	icons.strength = far
+	icons.queue_redraw()
+	for id in rings:
+		if not views.has(id):
+			continue
+		var v: Node3D = views[id]
+		var ring: Node3D = rings[id]
+		ring.position = v.position + Vector3(0, 2.5, 0)
+		var pulse: float = v.radius * 1.2 * mark_scale * (1.0 + 0.03 * sin(clock * 5.0))
+		ring.scale = Vector3(pulse, 1, pulse)
+		ring.rotation.y = clock * 0.9
+	var heads := {}  # ein Zielring je Befehl
 	for id in markers:
-		markers[id].visible = id == state.selected
-		markers[id].animate(delta, views[id].position, mark_scale)
+		var chosen: bool = id in state.selected
+		var list: Array = state.orders.get(id, [])
+		for i in mini(markers[id].size(), list.size()):
+			var marker: Node3D = markers[id][i]
+			var order: Dictionary = list[i]
+			marker.visible = chosen
+			marker.position = ground(order["target"])
+			marker.origin = ground(list[i - 1]["target"]) if i > 0 else null
+			marker.head = chosen and not heads.has(order["command"])
+			if chosen:
+				heads[order["command"]] = true
+			marker.animate(delta, views[id].position, mark_scale)
+	effects.animate(delta)
+	ghost.update_plans(planner)
+	ghost.animate(clock, state.selected.any(func(id):
+		return state.catalog.info(state.units[id]["defid"]).get("builder", false) \
+			and not state.catalog.info(state.units[id]["defid"]).get("factory", false)))
 
-# Eigene Einheit unter dem Bildschirmpunkt oder -1.
-func pick_own(screen: Vector2) -> int:
+# Effekte wachsen in der Uebersicht, damit Gefechte sichtbar bleiben.
+func _far_scale() -> float:
+	return clampf(camera.distance / 1400.0, 1.0, 2.5)
+
+func _on_events(list: Array) -> void:
+	for e in list:
+		var weapon: Dictionary = state.catalog.weapons.get(e["weapon"], {})
+		var color: Color = weapon.get("color", Color(1.0, 0.75, 0.35))
+		if e["k"] == "muzzle":
+			effects.muzzle(ground(e["pos"]) + Vector3(0, 22, 0), color, _far_scale())
+		else:
+			effects.impact(ground(e["pos"]) + Vector3(0, 9, 0), color, weapon.get("aoe", 8.0), _far_scale())
+
+# Einheit unter dem Bildschirmpunkt oder -1.
+func pick(screen: Vector2, filter := Callable()) -> int:
 	var best := -1
 	var best_distance := INF
 	for id in views:
-		if not state.is_own(id):
+		if filter.is_valid() and not filter.call(id):
 			continue
 		var r: float = views[id].radius
 		var foot: Vector3 = views[id].position
@@ -97,6 +172,21 @@ func pick_own(screen: Vector2) -> int:
 			best_distance = d
 	return best
 
+func pick_own(screen: Vector2) -> int:
+	return pick(screen, state.is_own)
+
+# Eigene Einheiten im Bildschirmrechteck; bewegliche haben Vorrang vor Gebaeuden (wie Zero-K).
+func own_in_rect(rect: Rect2, prefer_mobile := true) -> Array:
+	var inside := []
+	for id in views:
+		if not state.is_own(id):
+			continue
+		var middle: Vector3 = views[id].position + Vector3(0, views[id].radius * 0.5, 0)
+		if not camera.is_position_behind(middle) and rect.has_point(camera.unproject_position(middle)):
+			inside.append(id)
+	var mobile := inside.filter(func(id): return not views[id].building)
+	return mobile if prefer_mobile and not mobile.is_empty() else inside
+
 # Anzeigeposition: auf dem Gelaende, ohne Gelaende auf der Ebene y = 0.
 func ground(p: Vector3) -> Vector3:
 	return Vector3(p.x, terrain.height_at(p.x, p.z), p.z)
@@ -104,41 +194,62 @@ func ground(p: Vector3) -> Vector3:
 func _on_map() -> void:
 	terrain.set_map(state.map_name, state.map_size)
 	camera.frame_map(state.map_size)
+	ghost.reset_spots()
+
+# Neuer Katalog: Aussehen der Einheiten neu bestimmen.
+func _on_catalog() -> void:
+	for id in state.units:
+		_on_unit(id)
 
 func _on_unit(id: int) -> void:
 	var unit: Dictionary = state.units[id]
 	var target := ground(unit["pos"])
-	var look := "%s %s %s" % [unit["visibility"], unit["team"], unit["defid"]]
+	var type: Dictionary = state.catalog.info(unit["defid"])
+	var look := "%s %s %s %s" % [unit["visibility"], unit["team"], unit["defid"], not type.is_empty()]
 	var view: Node3D = views.get(id)
 	if view == null or view.get_meta("look") != look:
 		var fresh := UnitView.new()
-		fresh.setup(unit, UnitCatalog.look(unit, assets), assets, view.position if view != null else target)
+		fresh.setup(unit, UnitCatalog.look(unit, assets, type), assets, view.position if view != null else target)
 		fresh.set_meta("look", look)
 		add_child(fresh)
 		if view != null:
 			view.queue_free()
 		views[id] = fresh
-	views[id].move_to(target, unit["dir"])
+	views[id].move_to(target, unit["dir"], state.snapshot_interval)
+	views[id].set_unfinished(unit.has("build"))
 
 func _on_unit_removed(id: int) -> void:
 	if views.has(id):
 		views[id].queue_free()
 		views.erase(id)
+	_on_selection()
 
-func _on_selection(id: int) -> void:
-	selection.visible = id >= 0
-	if views.has(id):
-		selection.position = views[id].position
+func _on_selection() -> void:
+	for id in rings.keys():
+		if not id in state.selected:
+			rings[id].queue_free()
+			rings.erase(id)
+	for id in state.selected:
+		if not rings.has(id) and views.has(id):
+			var ring := Node3D.new()
+			ring.add_child(Shapes.instance(Shapes.ring(1.0, 1.09, 4, 0.62), Shapes.glow(Color(0.55, 0.95, 1.0) * 1.5, 0.85)))
+			ring.position = views[id].position
+			ring.scale = Vector3(views[id].radius, 1, views[id].radius)
+			add_child(ring)
+			rings[id] = ring
 
-func _on_order(unit: int) -> void:
-	var marker := OrderMarker.new()
-	marker.terrain = terrain
-	marker.setup(ground(state.orders[unit]["target"]), views[unit].radius if views.has(unit) else 18.0)
-	marker.visible = false
-	add_child(marker)
-	markers[unit] = marker
-
-func _on_order_removed(unit: int) -> void:
-	if markers.has(unit):
-		markers[unit].queue_free()
-		markers.erase(unit)
+func _on_orders(unit: int) -> void:
+	for marker in markers.get(unit, []):
+		marker.queue_free()
+	markers.erase(unit)
+	if not state.orders.has(unit) or not views.has(unit):
+		return
+	var list := []
+	for order in state.orders[unit]:
+		var marker := OrderMarker.new()
+		marker.terrain = terrain
+		marker.setup(ground(order["target"]), views[unit].radius, order["type"])
+		marker.visible = false
+		add_child(marker)
+		list.append(marker)
+	markers[unit] = list

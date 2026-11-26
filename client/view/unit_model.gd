@@ -3,7 +3,9 @@ extends RefCounted
 # Blickrichtung +Z, Boden bei y = 0, Masse in Elmos. Liefert {"node": Node3D, "rig": Rig}.
 
 const Shapes := preload("res://view/shapes.gd")
+const GroundDetail := preload("res://view/ground_detail.gd")
 const TEAM_SHADER := preload("res://view/team_unit.gdshader")
+const LAYERS := 1 | 2  # Ebene 2: eigenes Fuehrungslicht nur fuer Einheiten (world_view.gd)
 const SIZE := 48.0  # Masse des eigenen Laeufers aus Primitiven (vor Skalierung)
 
 static var meshes := {}     # Teamfarbe -> {"body": Mesh, "leg": Mesh}
@@ -18,9 +20,23 @@ static func team_color(unit: Dictionary) -> Color:
 		"enemy":
 			# Gegnerteams bleiben unterscheidbar (Rottoene).
 			return Color.from_hsv(fposmod(int(unit.get("team", 0)) * 0.07 - 0.07, 1.0), 0.85, 0.95)
+		"radar":
+			return Color(0.95, 0.42, 0.32)  # unbekannter Gegner
 	return Color(0.65, 0.68, 0.72)
 
+# Zwischengespeicherte Netze, Materialien und Texturen freigeben (vor dem Beenden).
+static func release() -> void:
+	meshes.clear()
+	materials.clear()
+	GroundDetail.cache.clear()
+
 static func build(unit: Dictionary, look: Dictionary, assets: RefCounted) -> Dictionary:
+	var built := _build(unit, look, assets)
+	for n in (built["node"] as Node).find_children("*", "MeshInstance3D", true, false):
+		(n as MeshInstance3D).layers = LAYERS
+	return built
+
+static func _build(unit: Dictionary, look: Dictionary, assets: RefCounted) -> Dictionary:
 	var color := team_color(unit)
 	match look["kind"]:
 		"radar":
@@ -72,6 +88,9 @@ static func _paint(node: Node, defid: String, color: Color, assets: RefCounted) 
 		m.set_shader_parameter("detail_tex", detail)
 		m.set_shader_parameter("has_detail", detail != null)
 		m.set_shader_parameter("team", color)
+		var detail_maps := GroundDetail.textures()
+		m.set_shader_parameter("wear_h", detail_maps["grain_h"])
+		m.set_shader_parameter("plate_h", detail_maps["crack_h"])
 		materials[key] = m
 	for child in node.find_children("*", "MeshInstance3D", true, false):
 		(child as MeshInstance3D).material_override = materials[key]

@@ -1,7 +1,8 @@
 extends Node3D
-# Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/) und Eingabe (input/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v0).
-# Testmodus: godot --headless --path client -- --test-move
+# Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v1).
+# Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
+# Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)
 # Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
 # Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
@@ -10,15 +11,33 @@ const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
 const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
-const MoveTest := preload("res://move_test.gd")
+const PlayTest := preload("res://play_test.gd")
+const CoupleTest := preload("res://couple_test.gd")
+const Commands := preload("res://state/commands.gd")
+const ResourceBar := preload("res://ui/resource_bar.gd")
+const CommandPanel := preload("res://ui/command_panel.gd")
+const SelectionPanel := preload("res://ui/selection_panel.gd")
+const SelectionBox := preload("res://ui/selection_box.gd")
+const GameEnd := preload("res://ui/game_end.gd")
+const Portraits := preload("res://ui/portraits.gd")
+const Perf := preload("res://ui/perf.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
+const Shapes := preload("res://view/shapes.gd")
+const UnitModel := preload("res://view/unit_model.gd")
 
 var link := BridgeLink.new()
 var state := WorldState.new()
 var view := WorldView.new()
+var commands := Commands.new(state)
 var controls := Controls.new()
-var test: MoveTest = null
+var portraits := Portraits.new()
+var resources := ResourceBar.new()
+var command_panel := CommandPanel.new()
+var selection_panel := SelectionPanel.new()
+var game_end := GameEnd.new()
+var perf := Perf.new()
+var test: PlayTest = null
 
 @onready var hud = $UI
 
@@ -29,18 +48,24 @@ func _ready() -> void:
 	add_child(view)
 	view.setup(state)
 	add_child(controls)
-	controls.setup(state, view)
-	controls.move_requested.connect(_on_move_requested)
-	state.send = link.send
+	controls.setup(state, view, commands)
+	commands.send = link.send
+	_add_ui()
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)
 	link.message.connect(state.handle)
-	state.frame_changed.connect(hud.show_frame)
+	state.frame_changed.connect(func(frame): hud.show_frame(frame, state.paused))
+	state.game_changed.connect(_on_game)
 	state.command_answered.connect(_on_command_answered)
-	if "--test-move" in args:
-		test = MoveTest.new()
+	if "--play-test" in args:
+		test = PlayTest.new()
 		add_child(test)
-		test.setup(state)
+		test.setup(self, _arg(args, "--ui-shots=", ""))
+	var couple := _arg(args, "--couple-test=", "")
+	if couple != "":
+		test = CoupleTest.new()
+		add_child(test)
+		test.setup(self, couple)
 	var shots := _arg(args, "--shots=", "")
 	if shots != "":
 		var run := Shots.new()
@@ -54,6 +79,29 @@ func _ready() -> void:
 		return
 	hud.show_waiting()
 
+# Oberflaeche im Code aufbauen (unter dem HUD-Knoten, damit Bildlaeufe alles zusammen ausblenden).
+func _add_ui() -> void:
+	portraits.assets = view.assets
+	portraits.state = state
+	add_child(portraits)
+	var box := SelectionBox.new()
+	controls.box = box
+	for part in [box, resources, command_panel, selection_panel, perf, game_end]:
+		hud.add_child(part)
+	hud.move_child(game_end, -1)
+	resources.setup(state)
+	command_panel.setup(state, controls, portraits)
+	selection_panel.setup(state, portraits, command_panel)
+	game_end.setup(state)
+	perf.setup(state)
+	state.catalog_changed.connect(portraits.clear)
+
+# Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.
+func _exit_tree() -> void:
+	view.assets = null
+	Shapes.cache.clear()
+	UnitModel.release()
+
 static func _arg(args: PackedStringArray, prefix: String, fallback: String) -> String:
 	for a in args:
 		if a.begins_with(prefix):
@@ -65,18 +113,19 @@ func _process(delta: float) -> void:
 	state.tick(delta)
 	view.update(delta)
 
-# Ziel-y: Gelaendehoehe, sonst Hoehe der Einheit; die Bridge setzt die Zielhoehe ohnehin.
-func _on_move_requested(unit: int, point: Vector3) -> void:
-	var y := point.y if view.has_terrain() else state.position_of(unit).y
-	state.request_move(unit, Vector3(point.x, y, point.z))
-
 func _on_connected() -> void:
+	commands.seq = 0
 	controls.reset()
 	hud.show_frame(state.frame)
 
 func _on_disconnected() -> void:
+	controls.cancel_mode()
 	state.clear()
 	hud.show_waiting()
+
+func _on_game() -> void:
+	if state.phase != "":
+		hud.show_frame(state.frame, state.paused)
 
 func _on_command_answered(_command: String, accepted: bool, code: String) -> void:
 	if not accepted:

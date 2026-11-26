@@ -4,7 +4,7 @@ extends Node3D
 const Shapes := preload("res://view/shapes.gd")
 const UnitModel := preload("res://view/unit_model.gd")
 const SHIELD_SHADER := preload("res://view/shield.gdshader")
-const SNAPSHOT_INTERVAL := 0.1
+const SPAN_MARGIN := 1.1  # etwas laenger als der Snapshot-Abstand, damit Schwankungen nicht stocken
 const TELEPORT_DISTANCE := 600.0
 
 var model: Node3D
@@ -18,10 +18,21 @@ var from := Vector3.ZERO
 var to := Vector3.ZERO
 var t := 1.0
 var heading := 0.0
+var turn_from := 0.0
+var span := 0.1
 var phase := 0.0
 var stride := 0.0
 var still := 0.0
 var clock := 0.0
+var unfinished := false
+
+# Unfertige Einheiten halbtransparent.
+func set_unfinished(on: bool) -> void:
+	if on == unfinished:
+		return
+	unfinished = on
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).transparency = 0.55 if on else 0.0
 
 func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector3) -> void:
 	var built := UnitModel.build(unit, look, assets)
@@ -31,8 +42,10 @@ func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector
 	building = look["kind"] == "building" or look.get("building", false)
 	add_child(model)
 	var color := UnitModel.team_color(unit)
-	var ring := radius * (0.85 if building else 1.25)
-	base = Shapes.instance(Shapes.ring(ring, ring * 1.08), Shapes.glow(color.lightened(0.25) * 1.3, 0.55))
+	# Schmaler, durchscheinender Teamring dicht am Modell; in der Ferne uebernehmen die Symbole (unit_icons.gd).
+	var ring := radius * (0.7 if building else 0.9)
+	base = Shapes.instance(Shapes.ring(ring, ring + clampf(ring * 0.055, 0.9, 2.4)),
+		Shapes.glow(color.lightened(0.15) * 1.25, 0.55))
 	base.position.y = 1.5
 	add_child(base)
 	if float(look.get("shield", 0.0)) > 0.0:
@@ -106,18 +119,21 @@ func _add_dust(color: Color) -> void:
 	dust.position.y = 2.0
 	add_child(dust)
 
-func move_to(target: Vector3, dir: float) -> void:
+func move_to(target: Vector3, dir: float, interval := 0.1) -> void:
 	if position.distance_to(target) > TELEPORT_DISTANCE:
 		position = target
 	from = position
 	to = target
 	t = 0.0
+	span = interval * SPAN_MARGIN
+	turn_from = model.rotation.y
 	heading = dir
 
-# In etwa einem Snapshot-Abstand vom gezeigten zum gemeldeten Stand.
-func animate(delta: float, mark_scale: float) -> void:
+# Ort und Drehung laufen in einem Snapshot-Abstand vom gezeigten zum gemeldeten Stand.
+# far: 0 nah, 1 Uebersicht (Teamring blendet aus).
+func animate(delta: float, far: float) -> void:
 	clock += delta
-	t = minf(1.0, t + delta / SNAPSHOT_INTERVAL)
+	t = minf(1.0, t + delta / span)
 	var before := position
 	position = from.lerp(to, t)
 	var speed := Vector2(position.x - before.x, position.z - before.z).length() / maxf(delta, 0.001)
@@ -126,7 +142,8 @@ func animate(delta: float, mark_scale: float) -> void:
 	phase += delta * rig.cadence * stride
 	rig.animate(stride, phase, clock)
 	if not building:
-		model.rotation.y = lerp_angle(model.rotation.y, heading, 1.0 - exp(-14.0 * delta))
+		model.rotation.y = lerp_angle(turn_from, heading, t)
 	if dust != null:
 		dust.emitting = stride > 0.5
-	base.scale = Vector3(mark_scale, 1, mark_scale)
+	base.visible = far < 0.95
+	base.transparency = far

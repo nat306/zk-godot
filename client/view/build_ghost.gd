@@ -1,0 +1,108 @@
+extends Node3D
+# Bauvorschau: Geistkoerper mit Fussabdruck beim Platzieren, geplante Bauplaetze und Metallpunkte.
+
+const Shapes := preload("res://view/shapes.gd")
+const UnitCatalog := preload("res://view/unit_catalog.gd")
+const UnitModel := preload("res://view/unit_model.gd")
+const GOOD := Color(0.3, 1.0, 0.55)
+const BAD := Color(1.0, 0.25, 0.2)
+const PLAN := Color(0.4, 0.75, 1.0)
+
+var world: Node3D = null  # world_view.gd
+var cursor: Node3D = null
+var cursor_key := ""
+var plans := {}           # Schluessel -> Node3D
+var spot_root: Node3D = null
+var spot_nodes := []      # [Node3D, Vector4]
+var placing_extractor := false
+
+func show_placement(placement) -> void:
+	placing_extractor = false
+	if placement == null or not placement.active() or not placement.has_position:
+		if cursor != null:
+			cursor.visible = false
+		placing_extractor = placement != null and placement.active() \
+			and world.state.catalog.info(placement.def).get("extractor", false)
+		return
+	placing_extractor = world.state.catalog.info(placement.def).get("extractor", false)
+	var key := "%s %d %s" % [placement.def, placement.facing, placement.valid]
+	if key != cursor_key:
+		if cursor != null:
+			cursor.queue_free()
+		cursor = _ghost(placement.def, placement.facing, GOOD if placement.valid else BAD, placement, 0.5)
+		cursor_key = key
+		add_child(cursor)
+	cursor.visible = true
+	cursor.position = world.ground(placement.position)
+
+# Geplante Bauplaetze, solange dort noch keine Einheit steht.
+func update_plans(placement) -> void:
+	var wanted := {}
+	for unit in world.state.orders:
+		for o in world.state.orders[unit]:
+			if o["type"] == "build" and world.state.unit_at_site(o["def"], o["target"]) < 0:
+				wanted["%s %s %d" % [o["def"], o["target"], o["facing"]]] = o
+	for key in plans.keys():
+		if not wanted.has(key):
+			plans[key].queue_free()
+			plans.erase(key)
+	for key in wanted:
+		if not plans.has(key):
+			var o: Dictionary = wanted[key]
+			var node := _ghost(o["def"], o["facing"], PLAN, placement, 0.28)
+			node.position = world.ground(o["target"])
+			add_child(node)
+			plans[key] = node
+
+func reset_spots() -> void:
+	if spot_root != null:
+		spot_root.queue_free()
+	spot_root = Node3D.new()
+	add_child(spot_root)
+	spot_nodes.clear()
+	for s in world.state.catalog.spots:
+		var node := Node3D.new()
+		node.add_child(Shapes.instance(Shapes.ring(30.0, 36.0, 6, 0.7), Shapes.glow(Color(0.75, 0.9, 1.0) * 1.6, 0.85)))
+		node.add_child(Shapes.instance(Shapes.ring(0.0, 7.0), Shapes.glow(Color(0.85, 0.95, 1.0) * 1.8, 0.8)))
+		node.position = world.ground(Vector3(s.x, s.y, s.z)) + Vector3(0, 3.0, 0)
+		spot_root.add_child(node)
+		spot_nodes.append([node, s])
+
+# Metallpunkte: deutlich beim Setzen eines Extraktors, dezent bei ausgewaehltem Bauer, sonst aus.
+func animate(clock: float, builder_selected: bool) -> void:
+	if spot_root == null:
+		return
+	spot_root.visible = placing_extractor or builder_selected
+	if not spot_root.visible:
+		return
+	for entry in spot_nodes:
+		var s: Vector4 = entry[1]
+		var taken: bool = world.state.unit_at_site("staticmex", Vector3(s.x, s.y, s.z)) >= 0
+		var node: Node3D = entry[0]
+		node.visible = not taken
+		node.rotation.y = clock * 0.6
+		var scale_now := (1.25 + 0.08 * sin(clock * 4.0)) if placing_extractor else 0.8
+		node.scale = Vector3(scale_now, 1.0, scale_now)
+
+func _ghost(def: String, facing: int, color: Color, placement, alpha: float) -> Node3D:
+	var node := Node3D.new()
+	var unit := {"defid": def, "visibility": "own", "team": 0}
+	var look: Dictionary = UnitCatalog.look(unit, world.assets, world.state.catalog.info(def))
+	var built := UnitModel.build(unit, look, world.assets)
+	var model: Node3D = built["node"]
+	model.rotation.y = facing * PI / 2.0
+	var material := Shapes.glow(color, alpha * 0.8)
+	for m in model.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).material_override = material
+		(m as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.add_child(model)
+	var size: Vector2 = placement.size_of(def, facing)
+	var plate := Shapes.instance(Shapes.box(size.x, 1.0, size.y), Shapes.glow(color, alpha * 0.55))
+	plate.position.y = 2.0
+	node.add_child(plate)
+	for edge in [[size.x, 2.5, Vector3(0, 3, size.y / 2)], [size.x, 2.5, Vector3(0, 3, -size.y / 2)],
+			[2.5, size.y, Vector3(size.x / 2, 3, 0)], [2.5, size.y, Vector3(-size.x / 2, 3, 0)]]:
+		var bar := Shapes.instance(Shapes.box(edge[0], 1.5, edge[1]), Shapes.glow(color * 1.5, 0.9))
+		bar.position = edge[2]
+		node.add_child(bar)
+	return node

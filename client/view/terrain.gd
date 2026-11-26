@@ -1,13 +1,18 @@
 extends Node3D
 # Gelaende, Himmel und Licht. Mit Kartendaten aus assets-extern: Hoehenfeld in Bloecken, Farbtextur,
-# Verdeckung, Licht und Himmel nach SMD, gerundeter Kometenrand statt Kante, Gestein und Brocken im All.
+# Verdeckung, Licht und Himmel nach SMD, Felskante rund um den Kometen, Metallvorkommen, Gestein und
+# Brocken im All; Detailtexturen kommen aus ground_detail.gd.
 # Ohne: flache Flaeche wie bisher (Rueckfall).
 
 const Decor := preload("res://view/decor.gd")
+const GroundDetail := preload("res://view/ground_detail.gd")
 const CHUNK := 64        # Felder je Block und Achse
-const RIM_WIDTH := 1700.0  # Breite des abfallenden Kometenrands ausserhalb der Karte
-const RIM_DROP := 1300.0
-const RIM_RINGS := 16
+const MAX_SPOTS := 64    # wie terrain.gdshader
+# Profil der Felskante vom Kartenrand nach unten: [Versatz nach aussen, Tiefe, Zerklueftung] in Elmos.
+const RIM_PROFILE := [[0.0, 0.0, 0.0], [20.0, 4.0, 3.0], [46.0, 18.0, 8.0], [58.0, 52.0, 14.0], [96.0, 68.0, 18.0],
+	[108.0, 120.0, 22.0], [150.0, 140.0, 24.0], [156.0, 215.0, 34.0], [118.0, 262.0, 30.0], [126.0, 330.0, 36.0],
+	[60.0, 430.0, 52.0], [-80.0, 550.0, 70.0], [-340.0, 690.0, 90.0], [-720.0, 790.0, 90.0]]
+const RIM_BOTTOM := 1000.0
 
 var assets: RefCounted
 var environment: Environment
@@ -139,6 +144,13 @@ func _build(m: Dictionary) -> bool:
 	var occlusion: Texture2D = assets.texture(m, "occlusion", false) if m.has("occlusion") else null
 	material.set_shader_parameter("occlusion_tex", occlusion)
 	material.set_shader_parameter("has_occlusion", occlusion != null)
+	var spots := _spots(m.get("spots"))
+	material.set_shader_parameter("spot_count", spots.size())
+	if not spots.is_empty():
+		material.set_shader_parameter("spots", spots)
+	var detail := GroundDetail.textures()
+	for key in detail:
+		material.set_shader_parameter(key, detail[key])
 	relief = Node3D.new()
 	add_child(relief)
 	var cells := Vector2i(grid.x - 1, grid.y - 1)
@@ -150,7 +162,9 @@ func _build(m: Dictionary) -> bool:
 			relief.add_child(node)
 	var rim := MeshInstance3D.new()
 	rim.mesh = _rim()
-	rim.material_override = material
+	var rock: ShaderMaterial = material.duplicate()
+	rock.set_shader_parameter("rim", true)
+	rim.material_override = rock
 	relief.add_child(rim)
 	var decor := Decor.new()
 	relief.add_child(decor)
@@ -188,8 +202,8 @@ func _chunk(cx: int, cz: int, w: int, d: int) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-# Rand des Kometen: Ringe um die Karte (Ecken gerundet), die nach aussen gekruemmt abfallen und
-# unregelmaessig ausfransen, unten zu einer Spitze geschlossen. Ring 0 liegt genau auf dem Kartenrand.
+# Rand des Kometen: Felskante entlang des Kartenrands (Ecken gerundet) mit Simsen, die nach unten
+# zerklueftet einzieht und unten geschlossen ist. Ring 0 liegt genau auf dem Kartenrand. UV.x = Anteil im Profil.
 func _rim() -> ArrayMesh:
 	var loop := []  # [Gitterpunkt, Normale nach aussen]
 	var sides := [[Vector2i(0, 0), Vector2i(1, 0), grid.x - 1, Vector2(0, -1)],
@@ -220,57 +234,71 @@ func _rim() -> ArrayMesh:
 		for j in range(-24, 25):
 			sum += edge_h[(i + j + n) % n]
 		smooth_h[i] = sum / 49.0
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 4711
-	var phases := []
-	for _k in 6:
-		phases.append(rng.randf() * TAU)
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for r in RIM_RINGS + 1:
-		var f := float(r) / RIM_RINGS
+	var noise := FastNoiseLite.new()
+	noise.seed = 4711
+	noise.frequency = 1.0 / 150.0
+	noise.fractal_octaves = 4
+	var rings := []
+	for r in RIM_PROFILE.size():
+		var step_of: Array = RIM_PROFILE[r]
+		var ring := PackedVector3Array()
+		ring.resize(n)
 		for i in n:
 			var g: Vector2i = loop[i][0]
 			var normal: Vector2 = loop[i][1]
-			var s := float(i) / n * TAU
-			var wobble := 0.0
-			for k in phases.size():
-				wobble += sin(s * (3 + k * 5) + phases[k]) / (1.0 + k)
-			var reach := RIM_WIDTH * pow(f, 1.4) * (1.0 + 0.28 * wobble)
-			var drop := RIM_DROP * pow(f, 2.2) * (1.0 + 0.2 * wobble)
-			var rough := (sin(s * 61.0 + r * 1.7) + sin(s * 23.0 - r * 2.3)) * 22.0 * f
-			var h := lerpf(edge_h[i], smooth_h[i], minf(1.0, f * 4.0)) - drop + rough
-			var p := Vector2(g.x * step, g.y * step) + normal * reach
-			st.set_uv(Vector2(f, 0))
-			st.add_vertex(Vector3(p.x, h, p.y))
-	var bottom := (RIM_RINGS + 1) * n
-	st.set_uv(Vector2(1, 1))
-	st.add_vertex(Vector3(map_size.x / 2.0, -RIM_DROP * 2.6, map_size.y / 2.0))
-	for r in RIM_RINGS:
+			var p := Vector2(g.x * step, g.y * step) + normal * float(step_of[0])
+			var h := lerpf(edge_h[i], smooth_h[i], minf(1.0, r / 4.0)) - float(step_of[1])
+			var jag: float = step_of[2]
+			# Grobe Pfeiler und Rinnen (senkrecht gestreckt) und feine Bruchstuecke.
+			var big := noise.get_noise_3d(p.x, h * 0.35, p.y)
+			var small := noise.get_noise_3d(p.x * 3.7 + 900.0, h * 3.0, p.y * 3.7)
+			p += normal * (big * 1.8 + small * 0.8) * jag
+			h += noise.get_noise_3d(p.x * 1.9, h + 500.0, p.y * 1.9) * jag * 0.6
+			ring[i] = Vector3(p.x, h, p.y)
+		rings.append(ring)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)  # kantige Bruchflaechen
+	var bottom := Vector3(map_size.x / 2.0, -RIM_BOTTOM, map_size.y / 2.0)
+	var last := RIM_PROFILE.size() - 1
+	for r in last:
+		var top: PackedVector3Array = rings[r]
+		var low: PackedVector3Array = rings[r + 1]
+		var f0 := Vector2(float(r) / last, 0.0)
+		var f1 := Vector2(float(r + 1) / last, 0.0)
 		for i in n:
-			var a := r * n + i
-			var b := r * n + (i + 1) % n
-			var c := a + n
-			var d := b + n
-			for v in [a, c, b, b, c, d]:
-				st.add_index(v)
-	var last := RIM_RINGS * n
+			var j := (i + 1) % n
+			for v in [[top[i], f0], [low[i], f1], [top[j], f0], [top[j], f0], [low[i], f1], [low[j], f1]]:
+				st.set_uv(v[1])
+				st.add_vertex(v[0])
 	for i in n:
-		for v in [last + i, bottom, last + (i + 1) % n]:
-			st.add_index(v)
+		for v in [rings[last][i], bottom, rings[last][(i + 1) % n]]:
+			st.set_uv(Vector2(1, 0))
+			st.add_vertex(v)
 	st.generate_normals()
 	return st.commit()
+
+# Metallvorkommen aus dem Manifest (tools/zk_assets/spots.py) als (x, z, Radius, 0); Unpassendes entfaellt.
+func _spots(v) -> PackedVector4Array:
+	var out := PackedVector4Array()
+	if v is Array:
+		for s in v:
+			if out.size() < MAX_SPOTS and s is Array and s.size() == 3 \
+					and s.all(func(c): return (c is float or c is int) and is_finite(c)) \
+					and s[0] >= 0 and s[0] <= map_size.x and s[1] >= 0 and s[1] <= map_size.y and s[2] >= 4 and s[2] <= 128:
+				out.append(Vector4(s[0], s[1], s[2], 0.0))
+	return out
 
 # Licht und Himmel nach SMD; Karten mit VoidWater liegen im All.
 func _map_look(light: Dictionary) -> void:
 	var dir := _vec(light.get("SunDir"), Vector3(1, 0.7, 2)).normalized()
 	sun.look_at_from_position(Vector3.ZERO, -dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	sun.light_color = _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lightened(0.15)
-	sun.light_energy = 1.6
+	sun.light_energy = 1.95
 	var nebula := _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6))
 	fill.look_at_from_position(Vector3.ZERO, Vector3(dir.x, -0.35, dir.z).normalized(), Vector3.UP)
 	fill.light_color = nebula.lerp(Color(0.55, 0.7, 1.0), 0.55)
-	fill.light_energy = 0.35
+	fill.light_energy = 0.55
 	fill.light_specular = 0.6
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = preload("res://view/space_sky.gdshader")
@@ -283,8 +311,10 @@ func _map_look(light: Dictionary) -> void:
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = _color(light.get("GroundAmbientColor"), Color(0.75, 0.75, 0.75)).darkened(0.1)
-	environment.ambient_light_energy = 0.45
+	# Aufhellung etwas neutraler als die SMD-Werte: Schattenseiten bleiben lesbar statt rotbraun zu versinken.
+	environment.ambient_light_color = _color(light.get("GroundAmbientColor"), Color(0.75, 0.75, 0.75)).lerp(
+		Color(0.62, 0.64, 0.80), 0.5)
+	environment.ambient_light_energy = 0.65
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	var fog := _color(light.get("FogColor"), Color(0.7, 0.6, 0.6))
 	environment.fog_enabled = true
@@ -294,7 +324,7 @@ func _map_look(light: Dictionary) -> void:
 	environment.fog_depth_begin = 1800.0
 	environment.fog_depth_end = 11000.0
 	environment.fog_depth_curve = 1.6
-	environment.fog_density = 0.6
+	environment.fog_density = 0.45
 	environment.fog_sky_affect = 0.0
 	_post()
 
@@ -320,7 +350,7 @@ func _classic_look() -> void:
 # Nachbearbeitung: Tonemapping, Bloom auf Leuchtteilen, Umgebungsverdeckung (nur Forward+).
 func _post() -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.05
+	environment.tonemap_exposure = 1.12
 	environment.glow_enabled = true
 	environment.glow_intensity = 0.55
 	environment.glow_strength = 1.0
