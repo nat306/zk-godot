@@ -1,0 +1,22 @@
+{
+	"id": "economy_alt",
+	"api": 1,
+	"platz": "economy",
+	"ebene": 10,
+	"default": false,
+	"rechte": [],
+	"tasten": [
+		{
+			"aktion": "economy_alt.toggle",
+			"taste": "Ctrl+E",
+			"kontext": "global"
+		}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

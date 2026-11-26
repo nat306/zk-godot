@@ -8,14 +8,16 @@ Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet 
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
 | Rechtsklick (Mac auch Ctrl-Klick) | Gegner/Radar: Angriff; beschädigte oder unfertige eigene mit Bauer: Reparieren; sonst Fahren. Shift hängt an |
-| Rechts ziehen (mit Zielwahl M, F, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
-| Befehlsknöpfe oder M F P T R X | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick |
-| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` `]` oder R dreht, Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
+| Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
+| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` oder Einfg dreht in die eine, `]` oder Entf in die andere Richtung (R ist wie in Zero-K Reparieren), Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
 | Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt vorn einreihen, Rechtsklick entfernt |
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
-| Kamera | mittlere Taste ziehen, Trackpad zwei Finger, WASD/Pfeile, Q/E drehen, Mausrad oder Pinch zoomen, Leertaste: Auswahl anfahren |
+| Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
 | Esc | Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
+
+Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.
 
 Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Raster 6 x 3 nach `catalog.menu`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
@@ -34,7 +36,7 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 
 ## Aufbau
 
-`main.gd` verdrahtet die Teile; jeder ist einzeln austauschbar.
+`main.gd` verdrahtet die Teile und startet den Widget-Host; jeder ist einzeln austauschbar. `--port=<n>` ändert den Port der Bridge (Vorgabe 47800).
 
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
@@ -42,7 +44,8 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
 | `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
-| `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet; `perf.gd` Bildrate | `state/`, `input/controls.gd`, `widgets/shared/` |
+| `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet; `perf.gd` Bildrate | `state/`, `input/controls.gd`, `widgets/shared/`, `widgets/host/keys.gd` |
+| `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
 | `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`.
@@ -50,6 +53,7 @@ Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 ## Tests und Bilder
 
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs.
+- Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
 - Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und Bauzeile.
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.

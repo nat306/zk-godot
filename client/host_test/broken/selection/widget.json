@@ -1,0 +1,27 @@
+{
+	"id": "selection",
+	"api": 1,
+	"platz": "selection",
+	"ebene": 1,
+	"default": true,
+	"rechte": [],
+	"tasten": [
+		{
+			"aktion": "selection.ok",
+			"taste": "Ctrl+J",
+			"kontext": "global"
+		},
+		{
+			"aktion": "selection.clash",
+			"taste": "A",
+			"kontext": "global"
+		}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

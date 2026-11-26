@@ -241,7 +241,7 @@ func _orders() -> void:
 	_check(sent.size() == before + 60 and sent.slice(before).all(func(m): return m.get("queue") == true),
 		"Shift-Linie: 60 angehaengte Befehle")
 	# Mit gewaehltem Befehl: fight rechts, patrol links.
-	for run in [["fight", KEY_F, RIGHT, 2300.0], ["patrol", KEY_P, LEFT, 2550.0], ["move", KEY_M, LEFT, 2800.0]]:
+	for run in [["fight", KEY_A, RIGHT, 2300.0], ["patrol", KEY_P, LEFT, 2550.0], ["move", KEY_M, LEFT, 2800.0]]:
 		await _key(run[1])
 		_check(controls.order == run[0], "Taste fuer %s" % run[0])
 		before = sent.size()
@@ -255,7 +255,7 @@ func _orders() -> void:
 			and m.has("right") == (run[2] == RIGHT)) \
 			and _spread_of(sent.slice(before)) > 12.0 and controls.order == "" and state.selected == group,
 			"%s als Linie, Auswahl bleibt, Zielwahl beendet" % run[0])
-	await _key(KEY_F)
+	await _key(KEY_A)
 	before = sent.size()
 	await _sweep([Vector3(1400, 0, 2400), Vector3(2600, 0, 2400)], LEFT, {"shift": true})
 	await _answered_all(before)
@@ -288,7 +288,7 @@ func _clicks_and_cancel() -> void:
 	# Andere Taste und Esc brechen ab.
 	for run in [["", RIGHT, LEFT], ["fight", LEFT, RIGHT]]:
 		if run[0] != "":
-			await _key(KEY_F)
+			await _key(KEY_A)
 		before = sent.size()
 		var at: Vector2 = await _pull([Vector3(1400, 0, 2300), Vector3(2600, 0, 2300)], run[1])
 		await _other(at, run[2])
@@ -305,7 +305,7 @@ func _clicks_and_cancel() -> void:
 	_check(sent.size() == before and controls.order == "fight" and state.selected == group, "Esc bricht nur die Linie ab")
 	await _click(held, RIGHT)
 	_check(sent.size() == before and controls.order == "", "kurzer Rechtsklick beendet die Zielwahl wie bisher")
-	await _key(KEY_F)
+	await _key(KEY_A)
 	await _click(_screen_of(spot))
 	_check(sent.size() == before + 1 and _last()["type"] == "fight" and _last()["units"] == group and controls.order == "",
 		"kurzer Linksklick mit Befehl wie bisher")
@@ -334,7 +334,7 @@ func _single() -> void:
 		and not list[0].has("queue") and list.slice(1).all(func(m): return m.get("queue") == true),
 		"eine Einheit: %d Wegpunkte, erster ersetzt, Rest angehaengt" % list.size())
 	_check(state.orders.get(CON, []).size() >= list.size() - 2, "Wegpunkte vorgemerkt")
-	await _key(KEY_X)
+	await _key(KEY_S)
 
 func _build_row() -> void:
 	await _look(Vector3(2400, 0, 1700), 1500.0)

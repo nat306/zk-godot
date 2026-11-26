@@ -1,0 +1,111 @@
+extends RefCounted
+# Lesende Sicht auf das Zustandsmodell (ADR 0011 W2): Felder, Abfragen und dieselben Signale. Woerterbuecher und
+# Listen sind Kopien; je Abfrage nur das Gefragte, damit viele Einheiten je Bild nichts kosten.
+
+signal map_changed
+signal frame_changed(frame: int)
+signal catalog_changed
+signal spots_changed
+signal game_changed
+signal economy_changed
+signal unit_added(id: int)
+signal unit_changed(id: int)
+signal unit_removed(id: int)
+signal unit_destroyed(position: Vector3)
+signal events_received(events: Array)
+signal selection_changed
+signal orders_changed(unit: int)
+signal command_answered(command: String, accepted: bool, code: String)
+
+var _world: RefCounted
+var _links: Array = []  # [Signalname, Weiterleitung]
+
+var map_name: String:
+	get: return _world.map_name
+var map_size: Vector2:
+	get: return _world.map_size
+var frame: int:
+	get: return _world.frame
+var phase: String:
+	get: return _world.phase
+var result: String:
+	get: return _world.result
+var paused: bool:
+	get: return _world.paused
+var spectator: bool:
+	get: return _world.spectator
+var economy: Dictionary:
+	get: return _world.economy.duplicate(true)
+var selected: Array:
+	get: return _world.selected.duplicate()
+
+func _init(world: RefCounted) -> void:
+	_world = world
+	_link("map_changed", func(): map_changed.emit())
+	_link("frame_changed", func(frame): frame_changed.emit(frame))
+	_link("catalog_changed", func(): catalog_changed.emit())
+	_link("spots_changed", func(): spots_changed.emit())
+	_link("game_changed", func(): game_changed.emit())
+	_link("economy_changed", func(): economy_changed.emit())
+	_link("unit_added", func(id): unit_added.emit(id))
+	_link("unit_changed", func(id): unit_changed.emit(id))
+	_link("unit_removed", func(id): unit_removed.emit(id))
+	_link("unit_destroyed", func(position): unit_destroyed.emit(position))
+	_link("events_received", func(events): events_received.emit(events.duplicate(true)))
+	_link("selection_changed", func(): selection_changed.emit())
+	_link("orders_changed", func(unit): orders_changed.emit(unit))
+	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))
+
+func close() -> void:
+	for link in _links:
+		_world.disconnect(link[0], link[1])
+	_links.clear()
+
+func _link(name: String, forward: Callable) -> void:
+	_world.connect(name, forward)
+	_links.append([name, forward])
+
+# ---- Einheiten
+
+func has_unit(id: int) -> bool:
+	return _world.units.has(id)
+
+func unit_ids() -> Array:
+	return _world.units.keys()
+
+# Kopie einer Einheit, leer ohne.
+func unit(id: int) -> Dictionary:
+	return _world.units.get(id, {}).duplicate(true)
+
+# Offene Ziele einer Einheit (Kopie).
+func orders(id: int) -> Array:
+	return _world.orders.get(id, []).duplicate(true)
+
+func own_units() -> Array:
+	return _world.own_units()
+
+func selected_defs() -> Array:
+	return _world.selected_defs()
+
+func position_of(id: int) -> Vector3:
+	return _world.position_of(id)
+
+func is_own(id: int) -> bool:
+	return _world.is_own(id)
+
+func can_command() -> bool:
+	return _world.can_command()
+
+# ---- Katalog
+
+func info(defid: String) -> Dictionary:
+	return _world.catalog.info(defid).duplicate(true)
+
+func human(defid: String) -> String:
+	return _world.catalog.human(defid)
+
+func common_orders(defids: Array) -> Array:
+	return _world.catalog.common_orders(defids).duplicate()
+
+func build_menu(defids: Array) -> Dictionary:
+	return _world.catalog.build_menu(defids).duplicate(true)

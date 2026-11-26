@@ -1,6 +1,7 @@
 extends Node
 # Eingabe (Maus, Trackpad, Tastatur): Kamera, Auswahl (Klick, Shift, Rahmen, Doppelklick), Befehle per
-# Rechtsklick (Mac: auch Ctrl-Klick), Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, WASD, Q/E.
+# Rechtsklick (Mac: auch Ctrl-Klick), Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, Bildschirmrand
+# und die Kameratasten. Welche Taste was tut, steht in widgets/host/keys.gd (ZK-Standard).
 # Ziehen wie Zero-K: Befehlslinie (rechts; mit gewaehltem move/fight/patrol auch links) und Bauzeile (links).
 # Waehrend des Ziehens gedrueckt = Geste "drag"; was sie war, entscheidet sich beim Loslassen.
 
@@ -11,16 +12,22 @@ const Commands := preload("res://state/commands.gd")
 const WorldView := preload("res://view/world_view.gd")
 const Placement := preload("res://input/placement.gd")
 const Formation := preload("res://input/formation.gd")
+const Keys := preload("res://widgets/host/keys.gd")
 const ZOOM_STEP := 1.15
 const PAN_SPEED := 0.9  # Anteil des Kameraabstands je Sekunde
-const TURN_SPEED := 1.6  # Bogenmass je Sekunde (Q/E)
+const TURN_SPEED := 1.6  # Bogenmass je Sekunde
+const ZOOM_RATE := 8.0  # Zoomstufen je Sekunde bei gehaltener Taste
+const EDGE_PX := 4.0    # Streifen am Fensterrand, der die Kamera schiebt
 const DRAG_PX := 6.0
 const LINE_ORDERS := ["move", "fight", "patrol"]
-const HOTKEYS := {KEY_M: "move", KEY_F: "fight", KEY_P: "patrol", KEY_T: "attack", KEY_R: "repair", KEY_X: "stop"}
+# Aktion (ZK-Name) -> Befehl
+const ORDER_ACTIONS := {"rawmove": "move", "fight": "fight", "patrol": "patrol", "attack": "attack",
+	"repair": "repair", "stop": "stop"}
 
 var state: WorldState
 var view: WorldView
 var commands: Commands
+var keys: Keys           # vom Widget-Host; vor setup() setzen
 var placement: Placement
 var order := ""          # Zielmodus: naechster Linksklick sendet diesen Befehl
 var follow_start := true  # erste eigene Einheit anfahren, solange niemand die Kamera bewegt
@@ -29,6 +36,7 @@ var pressed := false     # linke Taste auf der Welt gedrueckt
 var press_at := Vector2.ZERO
 var boxing := false
 var mouse := Vector2.ZERO
+var hovering := false    # Zeiger wurde im Fenster bewegt und hat es nicht verlassen
 var box: Control = null  # Anzeige des Auswahlrahmens (ui/selection_box.gd)
 # Laufende Geste, leer: keine. {"button" (gedrueckte Taste), "right" (zaehlt als Rechtsklick), "type"
 # (move, fight, patrol, build), "at" (Bildschirm), "point" (Boden), "target" (Einheit), "shift",
@@ -60,7 +68,19 @@ func _on_selection() -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		hovering = false
 		cancel_drag()
+	elif what == NOTIFICATION_WM_MOUSE_EXIT:
+		hovering = false
+
+# Tastenkontext (widgets/host/keys.gd): Texteingabe, Platzierung, Zielwahl, sonst global.
+func context() -> String:
+	var focus: Control = get_viewport().gui_get_focus_owner() if is_inside_tree() else null
+	if focus is LineEdit or focus is TextEdit:
+		return "fokus"
+	if placement != null and placement.active():
+		return "platzierung"
+	return "zielwahl" if order != "" else "global"
 
 # ---- Modi (auch vom Befehlsmenue aufgerufen)
 
@@ -107,15 +127,7 @@ func _process(delta: float) -> void:
 	if follow_start and not own.is_empty():
 		view.camera.approach(state.position_of(own[0]))
 		follow_start = false
-	var pan := Vector2(
-		_axis(KEY_D, KEY_RIGHT) - _axis(KEY_A, KEY_LEFT),
-		_axis(KEY_S, KEY_DOWN) - _axis(KEY_W, KEY_UP))
-	if pan != Vector2.ZERO:
-		_pan(pan.normalized() * view.camera.distance_goal * PAN_SPEED * delta)
-	var spin := _axis(KEY_E, KEY_PAGEDOWN) - _axis(KEY_Q, KEY_PAGEUP)
-	if spin != 0.0:
-		follow_start = false
-		view.camera.turn(spin * TURN_SPEED * delta)
+	_move_camera(delta)
 	if placement.active():
 		_aim(mouse)  # Kamera oder Gebaeude koennen sich aendern
 	var row := _row()
@@ -127,6 +139,7 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		mouse = event.position
+		hovering = true
 	if not drag.is_empty():
 		_drag_input(event)
 	if not pressed:
@@ -169,22 +182,30 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMagnifyGesture:
 		_zoom(1.0 / maxf(event.factor, 0.1), event.position)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		_key(event)
+		_key(keys.resolve(event))
 
-func _key(event: InputEventKey) -> void:
-	if event.keycode == KEY_ESCAPE:
-		if not drag.is_empty():
-			cancel_drag()
-		elif order != "" or placement.active():
-			cancel_mode()
-		else:
-			state.select([])
-	elif event.keycode == KEY_SPACE:
-		_home()
-	elif placement.active() and (event.physical_keycode in [KEY_BRACKETLEFT, KEY_BRACKETRIGHT] or event.keycode == KEY_R):
-		placement.rotate(-1 if event.physical_keycode == KEY_BRACKETLEFT else 1)
-	elif HOTKEYS.has(event.keycode) and HOTKEYS[event.keycode] in state.catalog.common_orders(state.selected_defs()):
-		start_order(HOTKEYS[event.keycode])
+func _key(action: String) -> void:
+	match action:
+		"cancel":
+			if not drag.is_empty():
+				cancel_drag()
+			elif order != "" or placement.active():
+				cancel_mode()
+			else:
+				state.select([])
+		"buildfacing_inc":
+			placement.rotate(1)
+		"buildfacing_dec":
+			placement.rotate(-1)
+		"toggleoverview":
+			follow_start = false
+			view.camera.frame_map(state.map_size)
+		"camera_selection":
+			_home()
+		_:
+			var type: String = ORDER_ACTIONS.get(action, "")
+			if type in state.catalog.common_orders(state.selected_defs()):
+				start_order(type)
 
 func _left(event: InputEventMouseButton) -> void:
 	if event.ctrl_pressed and OS.get_name() == "macOS":
@@ -402,8 +423,34 @@ func _cursor(at: Vector2) -> void:
 			shape = Input.CURSOR_CROSS
 	Input.set_default_cursor_shape(shape)
 
-func _axis(a: Key, b: Key) -> float:
-	return 1.0 if Input.is_physical_key_pressed(a) or Input.is_physical_key_pressed(b) else 0.0
+# Gehaltene Kameratasten (sonst der Bildschirmrand), Drehen und Hoehe.
+func _move_camera(delta: float) -> void:
+	var pan := Vector2(_held("moveright") - _held("moveleft"), _held("moveback") - _held("moveforward"))
+	if pan == Vector2.ZERO:
+		pan = _edge()
+	if pan != Vector2.ZERO:
+		_pan(pan.normalized() * view.camera.distance_goal * PAN_SPEED * delta)
+	var spin := _held("camera_turn_right") - _held("camera_turn_left")
+	if spin != 0.0:
+		follow_start = false
+		view.camera.turn(spin * TURN_SPEED * delta)
+	var lift := _held("moveup") - _held("movedown")
+	if lift != 0.0:
+		_zoom(pow(ZOOM_STEP, lift * ZOOM_RATE * delta), get_viewport().get_visible_rect().size / 2.0)
+
+func _held(action: String) -> float:
+	return 1.0 if keys.held(action) else 0.0
+
+# Richtung, wenn der Zeiger am Fensterrand steht; nicht bei Texteingabe oder beim Ziehen der Karte.
+func _edge() -> Vector2:
+	if not hovering or panning or context() == "fokus":
+		return Vector2.ZERO
+	var size := get_viewport().get_visible_rect().size
+	if not Rect2(Vector2.ZERO, size).has_point(mouse):
+		return Vector2.ZERO  # Zug ueber den Fensterrand hinaus
+	return Vector2(
+		float(mouse.x >= size.x - 1.0 - EDGE_PX) - float(mouse.x <= EDGE_PX),
+		float(mouse.y >= size.y - 1.0 - EDGE_PX) - float(mouse.y <= EDGE_PX))
 
 func _pan(offset: Vector2) -> void:
 	follow_start = false

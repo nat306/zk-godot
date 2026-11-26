@@ -1,6 +1,7 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v1).
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v2); -- --port=<Nummer> fuer Tests.
+# Widgets (widgets/<id>/) und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
 # Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)
 # Linientest: -- --formation-test (Mock-Szene army; --ui-shots wie oben)
@@ -22,6 +23,7 @@ const SelectionPanel := preload("res://ui/selection_panel.gd")
 const SelectionBox := preload("res://ui/selection_box.gd")
 const GameEnd := preload("res://ui/game_end.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
+const Host := preload("res://widgets/host/host.gd")
 const Perf := preload("res://ui/perf.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
@@ -39,6 +41,7 @@ var command_panel := CommandPanel.new()
 var selection_panel := SelectionPanel.new()
 var game_end := GameEnd.new()
 var perf := Perf.new()
+var host := Host.new()
 var test: PlayTest = null
 
 @onready var hud = $UI
@@ -49,10 +52,15 @@ func _ready() -> void:
 	view.assets = ExternalAssets.open(_arg(args, "--assets=", OS.get_environment("ZKG_ASSETS")), "--no-assets" in args)
 	add_child(view)
 	view.setup(state)
+	controls.keys = host.keys
 	add_child(controls)
 	controls.setup(state, view, commands)
 	commands.send = link.send
 	_add_ui()
+	add_child(host)
+	host.setup({"state": state, "controls": controls, "commands": commands, "hud": hud, "view": view,
+		"pictures": portraits})
+	host.load_all()
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)
 	link.message.connect(state.handle)
@@ -73,9 +81,10 @@ func _ready() -> void:
 		var run := Shots.new()
 		add_child(run)
 		run.setup(state, view, controls, hud, shots)
+	link.port = int(_arg(args, "--port=", str(BridgeLink.PORT)))
 	var err := link.listen()
 	if err != OK:
-		hud.show_failure("Port %d belegt (%d)" % [BridgeLink.PORT, err])
+		hud.show_failure("Port %d belegt (%d)" % [link.port, err])
 		if test != null:
 			test.finish(false, "Listen fehlgeschlagen")
 		return
@@ -95,6 +104,7 @@ func _add_ui() -> void:
 	command_panel.setup(state, controls, portraits)
 	selection_panel.setup(state, portraits, command_panel)
 	game_end.setup(state)
+	perf.keys = host.keys
 	perf.setup(state)
 	state.catalog_changed.connect(portraits.clear)
 

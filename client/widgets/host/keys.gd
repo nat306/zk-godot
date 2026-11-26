@@ -1,0 +1,280 @@
+extends RefCounted
+# Zentrale Tastenbelegung (ADR 0011 W5): Aktionen mit Standardtasten und Kontext, ZK-Namen und ZK-Standard
+# (LuaUI/Configs/zk_keys.lua). Aenderungen des Nutzers stehen je Aktionsname in user://keys.cfg.
+# Schreibweise einer Taste: "A", "Up", "[", "Ctrl+Tab", "Shift+]", "Any+PageUp" (Any: mit jeder Zusatztaste).
+
+signal changed
+
+const Store := preload("res://widgets/host/store.gd")
+const CONTEXTS := ["global", "zielwahl", "platzierung", "fokus"]
+const SECTION := "tasten"
+const CTRL := 1
+const ALT := 2
+const SHIFT := 4
+const META := 8
+const MODS := {"ctrl": CTRL, "alt": ALT, "shift": SHIFT, "meta": META}
+const MOD_NAMES := [[CTRL, "Ctrl"], [ALT, "Alt"], [SHIFT, "Shift"], [META, "Meta"]]
+const BRACKETS := {"[": KEY_BRACKETLEFT, "]": KEY_BRACKETRIGHT}
+# Aktionen, die der Kern selbst ausfuehrt: [Name, Standardtasten, Kontext, Shift heisst "anhaengen"].
+const CORE := [
+	["cancel", ["Any+Escape"], "global", false],
+	["rawmove", ["M"], "global", true],
+	["fight", ["A"], "global", true],
+	["patrol", ["P"], "global", true],
+	["attack", ["F"], "global", true],
+	["repair", ["R"], "global", true],
+	["stop", ["S"], "global", true],
+	["buildfacing_inc", ["Insert", "[", "Shift+["], "platzierung", false],
+	["buildfacing_dec", ["Delete", "]", "Shift+]"], "platzierung", false],
+	["toggleoverview", ["Ctrl+Tab"], "global", false],
+	["moveforward", ["Any+Up"], "global", false],
+	["moveback", ["Any+Down"], "global", false],
+	["moveleft", ["Any+Left"], "global", false],
+	["moveright", ["Any+Right"], "global", false],
+	["moveup", ["Any+PageUp"], "global", false],
+	["movedown", ["Any+PageDown"], "global", false],
+	["camera_turn_left", ["Alt+Left"], "global", false],
+	["camera_turn_right", ["Alt+Right"], "global", false],
+	["camera_selection", [], "global", false],
+	["debug_perf.toggle", ["B"], "global", false],
+]
+
+var path := "user://keys.cfg"
+var context := Callable()    # liefert den laufenden Kontext (input/controls.gd)
+var actions := {}            # Name -> {"context", "defaults", "bindings", "shift"}
+var problems: Array = []     # nicht anwendbare Eintraege des Nutzers
+var user := ConfigFile.new()
+
+func define_core() -> void:
+	for entry in CORE:
+		var error := define(entry[0], entry[1], entry[2], entry[3])
+		assert(error == "", error)
+
+# Aktion anmelden; Fehlertext oder "". Gleiche Standardtaste im selben Kontext ist ein Fehler.
+func define(action: String, specs: Array, where: String, shift := false) -> String:
+	if actions.has(action):
+		return "Aktion %s doppelt" % action
+	if not where in CONTEXTS:
+		return "Aktion %s: unbekannter Kontext %s" % [action, where]
+	var defaults := []
+	for spec in specs:
+		var binding := parse(str(spec))
+		if binding.is_empty():
+			return "Aktion %s: ungueltige Taste %s" % [action, spec]
+		defaults.append(binding)
+	for other in actions:
+		if actions[other]["context"] == where:
+			var hit := _clash(defaults, actions[other]["defaults"])
+			if hit != "":
+				return "Taste %s im Kontext %s doppelt: %s und %s" % [hit, where, other, action]
+	actions[action] = {"context": where, "defaults": defaults, "bindings": defaults, "shift": shift}
+	_apply()
+	return ""
+
+func undefine(action: String) -> void:
+	if actions.erase(action):
+		_apply()
+
+func load_user() -> void:
+	user = Store.read(path)
+	_apply()
+	for problem in problems:
+		push_warning(problem)
+	changed.emit()
+
+# Belegung aendern (leere Liste: ohne Taste). Fehlertext oder ""; bei einem Fehler bleibt alles.
+func rebind(action: String, specs: Array) -> String:
+	if not actions.has(action):
+		return "Aktion unbekannt: %s" % action
+	var wanted := []
+	for spec in specs:
+		var binding := parse(str(spec))
+		if binding.is_empty():
+			return "Ungueltige Taste: %s" % spec
+		wanted.append(binding)
+	var error := _taken(action, wanted)
+	if error != "":
+		return error
+	return _store(func():
+		if wanted == actions[action]["defaults"]:
+			_erase(action)
+		else:
+			user.set_value(SECTION, action, wanted.map(describe)))
+
+func reset(action: String) -> String:
+	if not actions.has(action):
+		return "Aktion unbekannt: %s" % action
+	var error := _taken(action, actions[action]["defaults"])
+	if error != "":
+		return error
+	return _store(func(): _erase(action))
+
+func reset_all() -> String:
+	return _store(func(): user.clear())
+
+# Alle Tasten einer Aktion als Text.
+func specs(action: String) -> Array:
+	return actions[action]["bindings"].map(describe) if actions.has(action) else []
+
+# Erste Taste fuer die Anzeige, leer ohne Belegung.
+func label(action: String) -> String:
+	var list := specs(action)
+	return "" if list.is_empty() else str(list[0]).trim_prefix("Any+")
+
+func current() -> String:
+	return context.call() if context.is_valid() else "global"
+
+# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Engerer Kontext gewinnt;
+# je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen).
+func resolve(event: InputEventKey, where := "") -> String:
+	if where == "":
+		where = current()
+	var mods := (CTRL if event.ctrl_pressed else 0) | (ALT if event.alt_pressed else 0) \
+		| (SHIFT if event.shift_pressed else 0) | (META if event.meta_pressed else 0)
+	var codes := [event.keycode]
+	if event.physical_keycode in BRACKETS.values():  # Klammern auch auf anderen Tastaturlayouts
+		codes.append(event.physical_keycode)
+	for code in codes:
+		for ctx in _chain(where):
+			var found := _find(ctx, code, mods, false)
+			if found == "":
+				found = _find(ctx, code, mods, true)
+			if found == "" and mods & SHIFT:
+				found = _find(ctx, code, mods & ~SHIFT, false, true)
+			if found != "":
+				return found
+	return ""
+
+# Wird eine Taste der Aktion gerade gehalten (Kamera, je Bild abgefragt)? "Any" tritt zurueck, wenn
+# dieselbe Taste mit genau diesen Zusatztasten eine andere Aktion hat (Alt+Left dreht, schiebt nicht).
+func held(action: String, where := "") -> bool:
+	if where == "":
+		where = current()
+	if not actions.has(action) or not actions[action]["context"] in _chain(where):
+		return false
+	for binding in actions[action]["bindings"]:
+		var code: Key = binding["code"]
+		if not (Input.is_key_pressed(code) or code in BRACKETS.values() and Input.is_physical_key_pressed(code)):
+			continue
+		var mods := (CTRL if Input.is_key_pressed(KEY_CTRL) else 0) | (ALT if Input.is_key_pressed(KEY_ALT) else 0) \
+			| (SHIFT if Input.is_key_pressed(KEY_SHIFT) else 0) | (META if Input.is_key_pressed(KEY_META) else 0)
+		if not binding["any"]:
+			if binding["mods"] == mods:
+				return true
+		elif not _chain(where).any(func(ctx): return _find(ctx, code, mods, false) != ""):
+			return true
+	return false
+
+# Taste lesen: {"code", "mods", "any"}, leer bei ungueltiger Schreibweise.
+static func parse(spec: String) -> Dictionary:
+	var parts := spec.strip_edges().split("+")
+	var mods := 0
+	var any := false
+	for i in parts.size() - 1:
+		var mod := parts[i].strip_edges().to_lower()
+		if mod == "any":
+			any = true
+		elif MODS.has(mod):
+			mods |= MODS[mod]
+		else:
+			return {}
+	var name := parts[-1].strip_edges()
+	var code: int = BRACKETS[name] if BRACKETS.has(name) else OS.find_keycode_from_string(name)
+	if code == KEY_NONE or code in [KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_META] or any and mods != 0:
+		return {}
+	return {"code": code, "mods": mods, "any": any}
+
+static func describe(binding: Dictionary) -> String:
+	var text := "Any+" if binding["any"] else ""
+	for mod in MOD_NAMES:
+		if binding["mods"] & mod[0]:
+			text += mod[1] + "+"
+	for name in BRACKETS:
+		if BRACKETS[name] == binding["code"]:
+			return text + name
+	return text + OS.get_keycode_string(binding["code"])
+
+# Zwei Belegungen im selben Kontext, die beim selben Tastendruck gleich gut passen.
+static func clashes(a: Dictionary, b: Dictionary) -> bool:
+	if a["code"] != b["code"]:
+		return false
+	if a["any"] == b["any"]:
+		return a["any"] or a["mods"] == b["mods"]
+	return (b if a["any"] else a)["mods"] == 0
+
+static func _clash(first: Array, second: Array) -> String:
+	for a in first:
+		for b in second:
+			if clashes(a, b):
+				return describe(b if a["any"] else a)
+	return ""
+
+static func _chain(where: String) -> Array:
+	if where == "fokus":
+		return ["fokus"]  # Texteingabe: sonst greift keine Taste
+	return ["global"] if where == "global" else [where, "global"]
+
+func _find(ctx: String, code: int, mods: int, any: bool, shift_only := false) -> String:
+	for action in actions:
+		var entry: Dictionary = actions[action]
+		if entry["context"] != ctx or shift_only and not entry["shift"]:
+			continue
+		for binding in entry["bindings"]:
+			if binding["code"] == code and binding["any"] == any and (any or binding["mods"] == mods):
+				return action
+	return ""
+
+func _taken(action: String, wanted: Array) -> String:
+	var where: String = actions[action]["context"]
+	for other in actions:
+		if other != action and actions[other]["context"] == where:
+			var hit := _clash(wanted, actions[other]["bindings"])
+			if hit != "":
+				return "Taste %s im Kontext %s ist schon mit %s belegt" % [hit, where, other]
+	return ""
+
+func _erase(action: String) -> void:
+	if user.has_section_key(SECTION, action):
+		user.erase_section_key(SECTION, action)
+
+# Nutzerdatei aendern und speichern; scheitert das Speichern, gilt weiter der alte Stand.
+func _store(change: Callable) -> String:
+	var before := user.encode_to_text()
+	change.call()
+	var err := Store.write(user, path)
+	if err != OK:
+		user = ConfigFile.new()
+		user.parse(before)
+	_apply()
+	if err != OK:
+		return "Tasten nicht gespeichert: %s" % error_string(err)
+	changed.emit()
+	return ""
+
+# Standard plus Eintraege des Nutzers; wer dabei eine Taste doppelt belegte, behaelt seinen Standard.
+# Eintraege unbekannter Aktionen (Widget aus) bleiben in der Datei.
+func _apply() -> void:
+	problems = []
+	var custom := []
+	for action in actions:
+		var entry: Dictionary = actions[action]
+		entry["bindings"] = entry["defaults"]
+		if not user.has_section_key(SECTION, action):
+			continue
+		var stored = user.get_value(SECTION, action)
+		var list: Array = stored.map(func(s): return parse(s) if s is String else {}) if stored is Array else [{}]
+		if list.any(func(b): return b.is_empty()):
+			problems.append("keys.cfg: %s hat eine ungueltige Taste, Standard gilt" % action)
+			continue
+		entry["bindings"] = list
+		custom.append(action)
+	var i := custom.size() - 1
+	while i >= 0:  # spaeter angemeldete weichen zuerst; Tausch zweier Tasten bleibt moeglich
+		var action: String = custom[i]
+		if _taken(action, actions[action]["bindings"]) != "":
+			problems.append("keys.cfg: %s: %s, Standard gilt" % [action, _taken(action, actions[action]["bindings"])])
+			actions[action]["bindings"] = actions[action]["defaults"]
+			custom.remove_at(i)
+			i = custom.size() - 1
+		else:
+			i -= 1

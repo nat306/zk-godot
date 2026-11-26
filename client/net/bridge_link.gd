@@ -11,12 +11,13 @@ const PORT := 47800
 const MAX_BUFFER := 4 * 1024 * 1024
 const MAX_LINE_OUT := 4096  # Vertrag: Client-Zeile hoechstens 4096 Byte
 
+var port := PORT
 var server := TCPServer.new()
 var peer: StreamPeerTCP = null
 var buffer := PackedByteArray()
 
 func listen() -> Error:
-	return server.listen(PORT, HOST)
+	return server.listen(port, HOST)
 
 func is_open() -> bool:
 	return peer != null and peer.get_status() == StreamPeerTCP.STATUS_CONNECTED
