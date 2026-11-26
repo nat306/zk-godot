@@ -4,7 +4,8 @@
 Die Datei laeuft in einer Kopie, in der nur die festen Orte, Ports und Wartezeiten ersetzt sind. Mac-Befehle
 (stat -f, ls -lde, find -acl, ps, netstat, codesign, file, chflags, chmod -N, cp -X) und Engine/Godot sind
 nachgebaut. Belegt die Skriptlogik, nicht das Verhalten von macOS, Zero-K oder Godot.
-Aufruf: python3 tests/test_zkg_spiel.py [-k Name]   (ZKG_BASH=<Pfad> fuer eine andere bash)
+Aufruf: python3 tests/test_zkg_spiel.py [-k Name]   (ZKG_BASH=<Pfad> fuer eine andere bash; ZKG_ZSH=<Pfad>
+fuehrt den Einrichtungsblock zusaetzlich in zsh aus, wie im Terminal des Macs; ohne ZKG_ZSH uebersprungen)
 """
 import hashlib
 import io
@@ -25,6 +26,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 START = os.path.join(REPO, "launcher", "macos", "zkg-spiel.command")
 README = os.path.join(REPO, "launcher", "macos", "README.md")
 BASH = os.environ.get("ZKG_BASH", "/bin/bash")
+ZSH = os.environ.get("ZKG_ZSH")
 sys.path.insert(0, os.path.dirname(START))
 sys.dont_write_bytecode = True
 import paket  # noqa: E402
@@ -966,16 +968,19 @@ class Einrichtung(Base):
     def summen(self):
         return sha(self.startdatei), sha(self.source)
 
-    def block(self, start_sum, paket_sum):
+    def shell(self, block, env):
+        return subprocess.run([BASH, "-c", block], env=env, capture_output=True, text=True, timeout=30)
+
+    def block(self, start_sum, paket_sum, **umgebung):
         with open(README) as f:
             text = f.read()
         block = paket.block(text, start_sum, paket_sum)
         old = "/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz"
         self.assertEqual(block.count(old), 1)
         block = block.replace(old, '"%s"' % self.source)
-        env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin")
+        env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin", **umgebung)
         del env["BASH_ENV"]
-        return subprocess.run([BASH, "-c", block], env=env, capture_output=True, text=True, timeout=30).stdout
+        return self.shell(block, env).stdout
 
     def test_einrichten_aktualisieren_starten(self):
         # Vererbte ACL wie im Konto des Nutzers: der Block muss sie entfernen.
@@ -1106,6 +1111,20 @@ class Einrichtung(Base):
         self.fake("ps_cmd", "/Applications/Safari.app/Contents/MacOS/Safari")
         self.assertIn("FERTIG", self.block(*self.summen()))
 
+    def test_laufendes_spiel_bei_abweichendem_home(self):
+        # HOME ueber eine Verknuepfung oder mit Schraegstrich am Ende: das 3D-Fenster nennt den physischen Pfad.
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        vorher = self.stand()
+        link = self.T + "/heim"
+        os.symlink(self.home, link)
+        phys = os.path.realpath(self.prog)
+        for home in (link, link + "/", self.home + "/"):
+            self.fake("ps_cmd", "/x/Godot --path %s/client" % phys)
+            out = self.block(*self.summen(), HOME=home)
+            self.assertIn("laeuft noch", out, home)
+            self.assertNotIn("FERTIG", out, home)
+            self.assertEqual(self.stand(), vorher, home)
+
     def test_prozessliste_nicht_lesbar(self):
         self.assertIn("FERTIG", self.block(*self.summen()))
         vorher = self.stand()
@@ -1117,6 +1136,23 @@ class Einrichtung(Base):
         os.symlink(self.T + "/tmp", self.hier)
         self.abbruch(*self.summen())
         self.assertEqual(os.listdir(self.T + "/tmp"), [])
+
+
+@unittest.skipUnless(ZSH, "ZKG_ZSH nicht gesetzt")
+class EinrichtungZsh(Einrichtung):
+    """Dieselben Faelle mit zsh, einmal als Skript und (unten) wie eingefuegt in eine interaktive Shell."""
+
+    def shell(self, block, env):
+        return subprocess.run([ZSH, "-f", "-c", block], env=env, capture_output=True, text=True, timeout=30)
+
+
+class EinrichtungZshEingefuegt(EinrichtungZsh):
+    def shell(self, block, env):
+        # interaktiv: Verlaufsersetzung ("!") an, Kommentare aus; Zeile fuer Zeile von der Eingabe gelesen
+        r = subprocess.run([ZSH, "-f", "-i"], input=block, env=env, capture_output=True, text=True, timeout=30,
+                           start_new_session=True)
+        self.assertNotRegex(r.stderr, "parse error|event not found|command not found|no matches found|bad pattern")
+        return r
 
 
 class Paket(unittest.TestCase):
