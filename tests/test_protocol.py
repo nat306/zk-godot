@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Prueft protocol/examples gegen die Pflichtfelder aus protocol/PROTOCOL.md und den Mock gegen einen TCP-Server."""
-import json, os, socket, subprocess, sys
+import json, os, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
@@ -43,27 +43,106 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     assert check({"msg": "status", "text": "a"}, "x")
     assert check({"protocol_version": 0, "msg": "snapshot", "frame": 1, "units": [{"id": 1}]}, "x")
 
-def test_mock_against_server():
-    srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
-    port = srv.getsockname()[1]
-    p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_bridge.py"),
-                          "--port", str(port), "--frames", "3", "--interval", "0.05"])
-    srv.settimeout(10)
-    conn, _ = srv.accept(); conn.settimeout(10)
-    data = b""
-    while data.count(b"\n") < 4:
-        c = conn.recv(4096)
-        if not c: break
-        data += c
-    p.wait(timeout=10)
-    assert p.returncode == 0
-    lines = [json.loads(l) for l in data.decode().splitlines()]
-    print("Mock-Ausgabe:")
-    for l in lines: print(" ", l)
-    assert [l["msg"] for l in lines] == ["hello", "status", "status", "status"]
-    for l in lines: assert not check(l, "mock"), check(l, "mock")
-    assert [l["frame"] for l in lines[1:]] == [0, 30, 60]
+class Client:
+    """Spielt den Godot-Client: lauscht, startet den Mock, liest und sendet Zeilen."""
+    def __init__(self, frames, interval):
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1); srv.settimeout(10)
+        self.p = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_bridge.py"),
+                                   "--port", str(srv.getsockname()[1]), "--frames", str(frames),
+                                   "--interval", str(interval)])
+        self.conn, _ = srv.accept(); self.conn.settimeout(10); srv.close()
+        self.file = self.conn.makefile("rb")
+        self.seen = []
+
+    def read(self):
+        raw = self.file.readline()
+        if not raw: return None
+        m = json.loads(raw)
+        assert not check(m, "mock"), check(m, "mock")
+        self.seen.append(m)
+        return m
+
+    def ask(self, raw):
+        self.conn.sendall(raw + b"\n")
+        while True:
+            m = self.read()
+            assert m is not None, "keine Antwort"
+            if m["msg"] == "error" or "command_id" in m: return m
+
+    def close(self):
+        self.file.close(); self.conn.close(); self.p.wait(timeout=10)
+        assert self.p.returncode == 0
+
+def command(cid, seq, **change):
+    m = {"protocol_version": 0, "msg": "command", "id": cid, "seq": seq, "type": "move",
+         "unit": 101, "target": [700.0, 30.0, 700.0]}
+    m.update(change)
+    return json.dumps(m).encode()
+
+def test_mock_stream():
+    c = Client(frames=6, interval=0.02)
+    while c.read() is not None: pass
+    c.close()
+    kinds = [m["msg"] for m in c.seen]
+    assert kinds[:3] == ["hello", "unit_created", "unit_created"], kinds
+    assert kinds.count("snapshot") == 6 and kinds.count("unit_removed") == 1, kinds
+    assert [u["id"] for u in [m for m in c.seen if m["msg"] == "snapshot"][-1]["units"]] == [101]
+
+def test_mock_command_moves_own_unit():
+    c = Client(frames=40, interval=0.02)
+    r = c.ask(command("c1", 1))
+    assert (r["msg"], r["text"], r["command_id"]) == ("status", "accepted", "c1"), r
+    while c.read() is not None: pass
+    c.close()
+    last = [m for m in c.seen if m["msg"] == "snapshot"][-1]["units"][0]
+    assert (last["id"], last["pos"]) == (101, [700.0, 30.0, 700.0]), last
+
+def test_mock_command_rejects():
+    c = Client(frames=100, interval=0.02)
+    assert c.ask(command("ok", 5))["msg"] == "status"
+    cases = [  # Erwartung aus PROTOCOL.md; jeder Fall verletzt genau eine Regel
+        (command("a", 6, unit=205), "not_own_unit"),
+        (command("b", 7, unit=999), "not_own_unit"),
+        (command("ok", 8), "duplicate_id"),
+        (command("c", 7), "bad_seq"),
+        (command("d", 8.5), "bad_seq"),
+        (command("e f", 9), "bad_id"),
+        (command("g", 10, type="attack"), "bad_type"),
+        (command("h", 11, unit=1.5), "bad_unit"),
+        (command("i", 12, target=[1, 2]), "bad_target"),
+        (command("j", 13, target=[-1, 0, 0]), "bad_target"),
+        (command("k", 14, target=[0, 0, 8193]), "bad_target"),
+        (command("l", 15, protocol_version=1), "bad_version"),
+        (command("m", 16, msg="status"), "bad_message"),
+        (b"{kaputt", "bad_json"),
+    ]
+    for raw, code in cases:
+        r = c.ask(raw)
+        assert r["msg"] == "error" and r["code"] == code, (raw, r)
+    assert c.ask(b"x" * 5000)["code"] == "line_too_long"
+    c.close()
+
+def test_godot_move_against_mock():
+    godot = os.environ.get("GODOT") or shutil.which("godot")
+    if not godot:
+        print("SKIP test_godot_move_against_mock: GODOT nicht gesetzt"); return False
+    g = subprocess.Popen([godot, "--headless", "--path", os.path.join(ROOT, "client"), "--", "--test-move"],
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    m = None
+    try:
+        # Der Mock startet erst, wenn Godot lauscht.
+        for _ in range(100):
+            with open("/proc/net/tcp") as f:
+                if any(":BAB8 " in l and l.split()[3] == "0A" for l in f): break
+            time.sleep(0.1)
+        m = subprocess.Popen([sys.executable, os.path.join(ROOT, "tests", "mock_bridge.py"), "--frames", "300"])
+        out = g.communicate(timeout=60)[0]
+    finally:
+        for p in (g, m):
+            if p and p.poll() is None: p.kill(); p.wait()
+    print(out)
+    assert g.returncode == 0 and "TEST OK" in out and "SCRIPT ERROR" not in out, out
 
 if __name__ == "__main__":
     for n, f in list(globals().items()):
-        if n.startswith("test_"): f(); print("ok", n)
+        if n.startswith("test_") and f() is not False: print("ok", n)

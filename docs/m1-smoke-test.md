@@ -1,13 +1,28 @@
 # M1 Smoke-Test (ZKG-8)
 
-Status: ungetestet. Godot-Client und Lua-Widget wurden auf dem Linux-Host nicht ausgefuehrt (kein Godot, kein Recoil, kein Lua).
+Status: auf Linux headless belegt (ZKG-12, ZKG-17: spring-headless 2026.11.06, Godot 4.7.2). Mac, Windows und grafische Oberflaeche ungetestet.
 
 Protokoll: `protocol/PROTOCOL.md`, Transport: ADR 0005 (TCP, 127.0.0.1:47800, Godot lauscht, Widget verbindet).
 
 ## Vorab ohne Spiel (jeder Host)
 
 1. Godot 4.7 starten, `client/project.godot` oeffnen, Projekt ausfuehren: Label "Warte auf Bridge ...".
-2. `python3 tests/mock_bridge.py` ausfuehren. Erwartung: Label zeigt `hello: Recoil-mock / Zero-K / Mock Map` und `Frame: 60`; Godot-Konsole: `Bridge verbunden`, `hello: ...`, `status: frame 0 frame=0` usw.
+2. `python3 tests/mock_bridge.py` ausfuehren (etwa 10 s). Erwartung: Label zeigt `hello: Recoil-mock / Zero-K / Mock Map`, steigende `Frame`-Werte und zwei Koerper; Klick auf den blauen waehlt ihn, Klick auf den Boden bewegt ihn.
+
+## Lokale Widgets ohne Oberflaeche freischalten
+
+`<Datenordner>/LuaUI/Config/ZK_data.lua` (funktionierendes Format; in eine vorhandene Datei nur den Abschnitt einfuegen):
+
+```lua
+return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }
+```
+
+## Linux headless
+
+1. Widget nach `<Datenordner>/LuaUI/Widgets/zkg_bridge.lua` kopieren, `ZK_data.lua` wie oben.
+2. Startskript mit `[AI0] { Name=CAI1; ShortName=CAI; Team=1; Host=0; }` (nicht `LuaAI=` im TEAM-Block: Match endet bei Frame 0).
+3. Zuerst den Client starten: `godot --headless --path client -- --test-move` (Exit 0 = eigene Einheit hat sich per move zum Ziel bewegt), dann `spring-headless --write-dir <Datenordner> <Startskript>`. Die Engine braucht etwa 4,8 GB RAM.
+4. Negativfaelle gegen die echte Bridge: `python3 tests/e2e_driver.py` statt Godot, Startskript mit zweiter, verbuendeter KI (`AllyTeam=0`).
 
 ## Mac
 
@@ -24,10 +39,11 @@ Protokoll: `protocol/PROTOCOL.md`, Transport: ADR 0005 (TCP, 127.0.0.1:47800, Go
 
 ## Erwartete Ausgabe
 
-- Godot-Konsole: `Bridge verbunden`, dann `hello: Recoil ... / Zero-K ... / <Karte>`, danach etwa jede Sekunde `status: frame N frame=N` mit steigendem N (30 Frames je Spielsekunde).
-- Label: `hello: ...` und `Frame: N`.
+- Godot-Konsole: `Bridge verbunden`, dann `hello: Recoil ... / Zero-K ... / <Karte>`; nach Klicks `Auswahl: ...`, `move gesendet: ...`, `status: <id>: accepted`.
+- Koerper je Einheit: blau eigene, gruen verbuendete, rot gegnerische, graue Kugel Radar.
+- Label: `hello: ...`, `Frame: N` (30 Frames je Spielsekunde), Einheitenzahl.
 - Godot beenden: Widget versucht alle 2 s neu zu verbinden, ohne Fehler im Spiel. Godot wieder starten: Verbindung steht wieder, neues hello.
 
 ## Offen
 
-Echter Connect aus dem Widget (Mac-Fork), Aktivierung lokaler Widgets, Feldwerte von `Game.gameName`/`Game.mapName`/`Engine.version` in Zero-K.
+Echter Connect aus dem Widget (Mac-Fork), Aktivierung lokaler Widgets auf Mac/Windows.
