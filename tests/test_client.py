@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Anzeigeclient headless gegen die Mock-Bridge: client/play_test.gd (Szene skirmish), formation_test.gd (army).
-Godot: Umgebungsvariable GODOT oder `godot` im PATH. Nur ein Lauf gleichzeitig (Port 47800).
+Godot: Umgebungsvariable GODOT oder `godot` im PATH. Je Port nur ein Lauf gleichzeitig (47800, sonst ZKG_TEST_PORT).
+Jeder Lauf bekommt ein leeres HOME, damit eigene keys.cfg und widgets.cfg ihn nicht veraendern.
 Der Mock ist stark vereinfacht: ein gruener Lauf sagt nichts ueber die echte Engine."""
 import os, re, shutil, socket, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PORT = 47800
+PORT = int(os.environ.get("ZKG_TEST_PORT") or 47800)
 GODOT = os.environ.get("GODOT") or shutil.which("godot") or shutil.which("godot4")
 
 def port_free():
@@ -17,6 +18,11 @@ def port_free():
             return False
     return True
 
+# user:// des Clients in einem eigenen Ordner (Linux: XDG_DATA_HOME, macOS: HOME).
+def user_env(home):
+    return dict(os.environ, HOME=home, XDG_DATA_HOME=os.path.join(home, "data"),
+                XDG_CONFIG_HOME=os.path.join(home, "config"), XDG_CACHE_HOME=os.path.join(home, "cache"))
+
 class ClientPlay(unittest.TestCase):
     def run_client(self, flag, scene, extra):
         """Client headless gegen den Mock; Ausgabe, wenn er mit TEST OK und ohne Fehler endet."""
@@ -24,13 +30,13 @@ class ClientPlay(unittest.TestCase):
         self.assertTrue(port_free(), "Port %d ist belegt" % PORT)
         client = os.path.join(ROOT, "client")
         mock = None
-        with tempfile.TemporaryFile("w+") as log:
-            game = subprocess.Popen([GODOT, "--headless", "--path", client, "--", flag, "--no-assets"],
-                                    stdout=log, stderr=subprocess.STDOUT)
+        with tempfile.TemporaryFile("w+") as log, tempfile.TemporaryDirectory(prefix="zkg-home-") as home:
+            game = subprocess.Popen([GODOT, "--headless", "--path", client, "--", flag, "--no-assets",
+                                     "--port=%d" % PORT], stdout=log, stderr=subprocess.STDOUT, env=user_env(home))
             try:
                 # Der Mock verbindet selbst und wartet auf den lauschenden Client.
                 mock = subprocess.Popen([sys.executable, "-B", os.path.join(ROOT, "tests", "mock_bridge.py"),
-                                         "--scene", scene, "--wait", "60", "--frames", "2400", *extra])
+                                         "--scene", scene, "--port", str(PORT), "--wait", "60", "--frames", "2400", *extra])
                 code = game.wait(timeout=240)
             finally:
                 for process in (game, mock):
@@ -46,6 +52,19 @@ class ClientPlay(unittest.TestCase):
         for bad in ("SCRIPT ERROR", "TEST FAIL", "Parse Error", "ERROR: "):
             self.assertNotIn(bad, out)
         return out
+
+    def test_host(self):
+        """Widget-Host, Einstellungsspeicher und Tastenbelegung (client/host_test/run.gd), ohne Bridge."""
+        with tempfile.TemporaryDirectory(prefix="zkg-home-") as home:
+            run = subprocess.run([GODOT, "--headless", "--path", os.path.join(ROOT, "client"),
+                                  "--script", "res://host_test/run.gd"], capture_output=True, text=True, timeout=120,
+                                 env=user_env(home))
+        out = run.stdout + run.stderr
+        print("\n".join(l for l in out.splitlines() if l.startswith(("HOST", "SCRIPT", "ERROR"))))
+        self.assertEqual(run.returncode, 0, "Host-Test endet mit Fehler")
+        self.assertIn("HOST OK:", out)
+        for bad in ("SCRIPT ERROR", "HOST FAIL", "Parse Error", "ObjectDB instances leaked"):
+            self.assertNotIn(bad, out)
 
     def test_play(self):
         out = self.run_client("--play-test", "skirmish", ["--end-after", "600", "--result", "won", "--speed", "40"])

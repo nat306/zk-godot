@@ -1,0 +1,16 @@
+{
+	"id": "economy_broken",
+	"api": 1,
+	"platz": "economy",
+	"ebene": 10,
+	"default": false,
+	"rechte": [],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

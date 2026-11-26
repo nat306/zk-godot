@@ -12,7 +12,6 @@ const GAP := 4.0
 const PAD := 8.0
 const MARGIN := 8.0  # Abstand zum Bildrand
 const ORDER_SIZE := Vector2(40, 40)
-const KEYS := {"move": "M", "fight": "F", "patrol": "P", "attack": "T", "stop": "X", "repair": "R"}
 const ORDER_TINT := {"move": Color(1.0, 0.8, 0.3), "fight": Color(1.0, 0.58, 0.22), "patrol": Color(0.5, 0.75, 1.0),
 	"attack": Color(1.0, 0.4, 0.34), "stop": Color(0.95, 0.35, 0.35), "repair": Color(0.4, 0.95, 0.55)}
 const TAB_NAMES := {"economy": "Wirtschaft", "defence": "Verteidigung", "special": "Spezial", "factory": "Fabriken",
@@ -37,6 +36,7 @@ func setup(world: WorldState, input: Controls, pictures: Portraits) -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP  # Klicks auf die Flaeche treffen nicht die Welt
 	theme = Style.tooltip_theme()
 	visible = false
+	controls.keys.changed.connect(func(): signature = "")  # Beschriftungen neu
 
 func _process(_delta: float) -> void:
 	if state == null:
@@ -70,8 +70,9 @@ func _rebuild(orders: Array, tabs: Array, menu: Dictionary) -> void:
 		var tile := Tile.new(ORDER_SIZE)
 		tile.icon = order
 		tile.tint = ORDER_TINT[order]
-		tile.key = KEYS[order]
-		tile.tooltip_text = "%s (%s)" % [ORDER_NAMES[order], KEYS[order]]
+		var key: String = controls.keys.label(controls.ORDER_ACTIONS.find_key(order))
+		tile.key = key
+		tile.tooltip_text = ORDER_NAMES[order] if key == "" else "%s (%s)" % [ORDER_NAMES[order], key]
 		tile.position = Vector2(PAD + i * (ORDER_SIZE.x + GAP), y)
 		tile.clicked.connect(func(button, _e):
 			if button == MOUSE_BUTTON_LEFT:

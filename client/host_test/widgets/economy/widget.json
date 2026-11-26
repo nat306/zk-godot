@@ -1,0 +1,72 @@
+{
+	"id": "economy",
+	"api": 1,
+	"platz": "economy",
+	"ebene": 10,
+	"default": true,
+	"rechte": [
+		"zustand",
+		"absichten",
+		"welt",
+		"bilder"
+	],
+	"tasten": [
+		{
+			"aktion": "economy.toggle",
+			"taste": "Ctrl+E",
+			"kontext": "global"
+		}
+	],
+	"einstellungen": [
+		{
+			"schluessel": "balken",
+			"typ": "bool",
+			"standard": true,
+			"pfad": "Test/Probe",
+			"quelle": "godot"
+		},
+		{
+			"schluessel": "groesse",
+			"typ": "zahl",
+			"standard": 12,
+			"bereich": [
+				8,
+				20,
+				1
+			],
+			"pfad": "Test/Probe",
+			"quelle": "godot"
+		},
+		{
+			"schluessel": "lage",
+			"typ": "auswahl",
+			"standard": "oben",
+			"bereich": [
+				"oben",
+				"unten"
+			],
+			"pfad": "Test/Probe",
+			"quelle": "godot"
+		},
+		{
+			"schluessel": "farbe",
+			"typ": "farbe",
+			"standard": "#ff8000",
+			"pfad": "Test/Probe",
+			"quelle": "godot"
+		},
+		{
+			"schluessel": "zweittaste",
+			"typ": "taste",
+			"standard": "Ctrl+B",
+			"pfad": "Test/Probe",
+			"quelle": "godot"
+		}
+	],
+	"vorlage": {
+		"dateien": [
+			"LuaUI/Widgets/test_only.lua"
+		],
+		"version": "v1.14.10.3"
+	}
+}

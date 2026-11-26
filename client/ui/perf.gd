@@ -1,10 +1,13 @@
 extends Control
-# Leistung: je Sekunde eine Log-Zeile; die kleine Anzeige oben links schaltet die Taste B (Bildrate) ein.
+# Leistung: je Sekunde eine Log-Zeile; die kleine Anzeige oben links (Bildrate) schaltet die Aktion
+# debug_perf.toggle ein (Standard B, widgets/host/keys.gd).
 
 const Style := preload("res://widgets/shared/style.gd")
 const WorldState := preload("res://state/world_state.gd")
+const Keys := preload("res://widgets/host/keys.gd")
 
 var state: WorldState
+var keys: Keys
 var text := "– FPS"
 var frames := 0
 var worst_us := 0
@@ -19,7 +22,7 @@ func setup(world: WorldState) -> void:
 	size = Vector2(150, 30)
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B:
+	if event is InputEventKey and event.pressed and not event.echo and keys.resolve(event) == "debug_perf.toggle":
 		visible = not visible
 		get_viewport().set_input_as_handled()
 

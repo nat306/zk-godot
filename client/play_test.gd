@@ -121,13 +121,131 @@ func _release(at: Vector2) -> void:
 	_button(at, MOUSE_BUTTON_LEFT, false)
 	await _frames()
 
-func _key(code: Key) -> void:
+func _key(code: Key, mods := {}) -> void:
 	var e := InputEventKey.new()
 	e.keycode = code
 	e.physical_keycode = code
 	e.pressed = true
+	e.shift_pressed = mods.get("shift", false)
+	e.ctrl_pressed = mods.get("ctrl", false)
 	get_viewport().push_input(e, true)
 	await _frames()
+
+# Taste halten oder loslassen (fuer gehaltene Kameratasten: Input kennt dann den Zustand).
+func _press(code: Key, down: bool, alt := false) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	e.alt_pressed = alt
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+# Aenderung von Ziel, Abstand und Drehung der Kamera, waehrend die Tasten gehalten werden.
+func _while_held(codes: Array) -> Dictionary:
+	var rig: Object = view.camera
+	var from := [rig.focus_goal, rig.distance_goal, rig.yaw_goal]
+	for code in codes:
+		_press(code, true, KEY_ALT in codes)
+	await _frames(4)
+	for code in codes:
+		_press(code, false)
+	await _frames(1)
+	return {"move": rig.focus_goal - from[0], "far": rig.distance_goal - from[1], "turn": rig.yaw_goal - from[2]}
+
+# ZK-Standardbelegung (zk_keys.lua) im Spiel und auf den Befehlsknoepfen.
+func _zk_keys() -> void:
+	var before := sent.size()
+	for entry in [[KEY_A, "fight"], [KEY_F, "attack"], [KEY_M, "move"], [KEY_P, "patrol"]]:
+		await _key(entry[0])
+		_check(controls.order == entry[1], "Taste %s: %s" % [OS.get_keycode_string(entry[0]), entry[1]])
+		await _key(KEY_ESCAPE)
+	await _key(KEY_A, {"shift": true})
+	_check(controls.order == "fight", "Shift+A waehlt den Kampfmarsch (anhaengen)")
+	await _key(KEY_ESCAPE)
+	for code in [KEY_T, KEY_X, KEY_R, KEY_A]:
+		await _key(code, {"ctrl": true} if code == KEY_A else {})
+		_check(controls.order == "" and sent.size() == before,
+			"ohne Wirkung: %s (alte Belegung, nicht reparierfaehig, mit Ctrl)" % OS.get_keycode_string(code))
+	var labels := {}
+	for order in panel.order_tiles:
+		labels[order] = panel.order_tiles[order].key
+	_check(labels == {"move": "M", "fight": "A", "patrol": "P", "attack": "F", "stop": "S"}, "Beschriftung: %s" % labels)
+	_check(panel.order_tiles["fight"].tooltip_text == "Kampfmarsch (A)", "Hinweistext nennt die Taste")
+	var keys: Object = main.host.keys
+	var path: String = keys.path
+	keys.path = "user://keys_playtest.cfg"
+	_check(keys.rebind("fight", ["T"]) == "", "umbelegen")
+	await _frames()
+	_check(panel.order_tiles["fight"].key == "T", "Beschriftung folgt der Belegung")
+	await _key(KEY_A)
+	_check(controls.order == "", "alte Taste frei")
+	await _key(KEY_T)
+	_check(controls.order == "fight", "neue Taste wirkt")
+	await _key(KEY_ESCAPE)
+	_check(keys.reset("fight") == "", "zuruecksetzen")
+	await _frames()
+	_check(panel.order_tiles["fight"].key == "A" and sent.size() == before and state.selected == RAIDS, "Standard wieder da")
+	DirAccess.remove_absolute(keys.path)
+	keys.path = path
+
+# Kamera: Pfeile, Bildschirmrand, Bildtasten, Alt+Pfeile, Ctrl+Tab; kein WASD, keine Q/E.
+func _camera_keys() -> void:
+	var before := sent.size()
+	state.select([])  # ohne Auswahl loesen A und S keinen Befehl aus
+	await _look(Vector3(2000, 0, 2000), 1000.0)
+	for entry in [[KEY_RIGHT, Vector2(1, 0)], [KEY_LEFT, Vector2(-1, 0)], [KEY_UP, Vector2(0, -1)], [KEY_DOWN, Vector2(0, 1)]]:
+		var seen: Dictionary = await _while_held([entry[0]])
+		var moved := Vector2(seen["move"].x, seen["move"].z)
+		_check(moved.length() > 1.0 and moved.normalized().dot(entry[1]) > 0.99 and seen["turn"] == 0.0,
+			"Pfeil %s verschiebt: %s" % [OS.get_keycode_string(entry[0]), moved])
+	for code in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E]:
+		var seen: Dictionary = await _while_held([code])
+		_check(seen["move"] == Vector3.ZERO and seen["turn"] == 0.0 and seen["far"] == 0.0,
+			"%s bewegt die Kamera nicht" % OS.get_keycode_string(code))
+	var up: Dictionary = await _while_held([KEY_PAGEUP])
+	var down: Dictionary = await _while_held([KEY_PAGEDOWN])
+	_check(up["far"] > 1.0 and down["far"] < -1.0 and up["turn"] == 0.0, "Bild auf/ab: Hoehe %.0f %.0f" % [up["far"], down["far"]])
+	var left: Dictionary = await _while_held([KEY_ALT, KEY_LEFT])
+	var right: Dictionary = await _while_held([KEY_ALT, KEY_RIGHT])
+	_check(left["turn"] < 0.0 and right["turn"] > 0.0 and left["move"] == Vector3.ZERO, "Alt+Pfeile drehen ohne zu schieben")
+	await _look(Vector3(2000, 0, 2000), 1000.0)
+	var size := get_viewport().get_visible_rect().size
+	for entry in [[Vector2(1, size.y / 2), Vector2(-1, 0)], [Vector2(size.x - 2, size.y / 2), Vector2(1, 0)],
+			[Vector2(size.x / 2, 1), Vector2(0, -1)], [Vector2(size.x / 2, size.y - 2), Vector2(0, 1)]]:
+		var from: Vector3 = view.camera.focus_goal
+		_motion(entry[0])
+		await _frames(4)
+		var moved := Vector2(view.camera.focus_goal.x - from.x, view.camera.focus_goal.z - from.z)
+		_check(moved.length() > 1.0 and moved.normalized().dot(entry[1]) > 0.99, "Rand %s schiebt: %s" % [entry[0], moved])
+		_motion(size / 2)
+	await _frames()
+	var rest: Vector3 = view.camera.focus_goal
+	_motion(Vector2(20, size.y / 2))
+	await _frames(4)
+	_check(view.camera.focus_goal == rest, "neben dem Rand bleibt die Kamera")
+	_motion(Vector2(size.x + 60, size.y / 2))
+	await _frames(4)
+	_check(view.camera.focus_goal == rest, "Zeiger jenseits des Randes schiebt nicht")
+	_motion(Vector2(1, size.y / 2))
+	controls.notification(NOTIFICATION_WM_MOUSE_EXIT)
+	rest = view.camera.focus_goal
+	await _frames(4)
+	_check(view.camera.focus_goal == rest, "Zeiger ausserhalb des Fensters schiebt nicht")
+	_motion(size / 2)
+	var field := LineEdit.new()
+	main.hud.add_child(field)
+	field.grab_focus()
+	var typing: Dictionary = await _while_held([KEY_RIGHT])
+	await _key(KEY_A)
+	_check(controls.context() == "fokus" and typing["move"] == Vector3.ZERO and controls.order == "",
+		"Texteingabe: Tasten greifen nicht")
+	field.free()
+	await _key(KEY_TAB, {"ctrl": true})
+	_check(is_equal_approx(view.camera.distance_goal, maxf(state.map_size.x, state.map_size.y) * 1.1) \
+		and sent.size() == before, "Ctrl+Tab zeigt die Karte, kein Befehl")
+	state.select(RAIDS)
+	await _look(Vector3(1020, 0, 3240))
 
 func _tile(tiles: Dictionary, name: String, index := MOUSE_BUTTON_LEFT, mods := {}) -> void:
 	if not _check(tiles.has(name) and panel.visible, "Kachel %s vorhanden" % name):
@@ -199,6 +317,8 @@ func _run() -> void:
 		"Doppelklick waehlt den Typ im Bild: %s" % [state.selected])
 	state.select(RAIDS)
 	await _frames()
+	await _zk_keys()
+	await _camera_keys()
 
 	# Fahren, Warteschlange, Halt
 	var goal := Vector3(1360, 0, 3020)
@@ -212,8 +332,8 @@ func _run() -> void:
 	_check(_last().get("queue") == true and state.orders.get(RAIDS[0], []).size() == 2 and _last()["seq"] > move["seq"], "Shift haengt an")
 	await _shot("3-ziele")
 	await _until(func(): return RAIDS.all(func(id): return _near(id, second) and not state.orders.has(id)), "Trupp faehrt beide Ziele ab")
-	await _key(KEY_X)
-	_check(_last().get("type") == "stop" and not _last().has("target"), "Taste X: Halt")
+	await _key(KEY_S)
+	_check(_last().get("type") == "stop" and not _last().has("target"), "Taste S: Halt")
 	await _tile(panel.order_tiles, "patrol")
 	_check(controls.order == "patrol", "Befehlsknopf schaltet Zielwahl ein")
 	await _key(KEY_ESCAPE)
@@ -291,7 +411,14 @@ func _run() -> void:
 	before = sent.size()
 	await _click_aim(Vector3(1024, 0, 790))
 	_check(not controls.placement.valid and sent.size() == before and controls.placement.active(), "belegter Platz sendet nicht")
-	await _key(KEY_BRACKETRIGHT)
+	await _key(KEY_R)
+	_check(controls.order == "repair" and not controls.placement.active(), "R repariert (ZK), dreht nicht")
+	await _key(KEY_ESCAPE)
+	await _tile(panel.build_tiles, "energysolar")
+	for turn in [[KEY_BRACKETRIGHT, 3], [KEY_BRACKETLEFT, 0], [KEY_INSERT, 1], [KEY_DELETE, 0]]:
+		await _key(turn[0])
+		_check(controls.placement.facing == turn[1], "Bau drehen %s: %d" % [OS.get_keycode_string(turn[0]), turn[1]])
+	await _key(KEY_BRACKETLEFT, {"shift": true})
 	var place := Vector3(1200, 0, 900)
 	_motion(_screen_of(place))
 	await _frames()
@@ -341,7 +468,7 @@ func _run() -> void:
 	_check(not panel.visible, "Befehlsmenue geschlossen")
 	before = sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
-	await _key(KEY_X)
+	await _key(KEY_S)
 	_check(sent.size() == before, "nach Spielende keine Befehle")
 	if folder != "":
 		await get_tree().create_timer(1.0).timeout
