@@ -1,6 +1,8 @@
 extends Node
 # Eingabe (Maus, Trackpad, Tastatur): Kamera, Auswahl (Klick, Shift, Rahmen, Doppelklick), Befehle per
 # Rechtsklick (Mac: auch Ctrl-Klick), Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, WASD, Q/E.
+# Ziehen wie Zero-K: Befehlslinie (rechts; mit gewaehltem move/fight/patrol auch links) und Bauzeile (links).
+# Waehrend des Ziehens gedrueckt = Geste "drag"; was sie war, entscheidet sich beim Loslassen.
 
 signal mode_changed
 
@@ -8,10 +10,12 @@ const WorldState := preload("res://state/world_state.gd")
 const Commands := preload("res://state/commands.gd")
 const WorldView := preload("res://view/world_view.gd")
 const Placement := preload("res://input/placement.gd")
+const Formation := preload("res://input/formation.gd")
 const ZOOM_STEP := 1.15
 const PAN_SPEED := 0.9  # Anteil des Kameraabstands je Sekunde
 const TURN_SPEED := 1.6  # Bogenmass je Sekunde (Q/E)
 const DRAG_PX := 6.0
+const LINE_ORDERS := ["move", "fight", "patrol"]
 const HOTKEYS := {KEY_M: "move", KEY_F: "fight", KEY_P: "patrol", KEY_T: "attack", KEY_R: "repair", KEY_X: "stop"}
 
 var state: WorldState
@@ -26,6 +30,10 @@ var press_at := Vector2.ZERO
 var boxing := false
 var mouse := Vector2.ZERO
 var box: Control = null  # Anzeige des Auswahlrahmens (ui/selection_box.gd)
+# Laufende Geste, leer: keine. {"button" (gedrueckte Taste), "right" (zaehlt als Rechtsklick), "type"
+# (move, fight, patrol, build), "at" (Bildschirm), "point" (Boden), "target" (Einheit), "shift",
+# "units" (Auswahl beim Druecken), "dragged", "line" (Bodenpunkte)}
+var drag := {}
 
 func setup(world: WorldState, world_view: WorldView, command_source: Commands) -> void:
 	state = world
@@ -33,7 +41,7 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 	commands = command_source
 	placement = Placement.new(state)
 	state.map_changed.connect(reset)
-	state.selection_changed.connect(cancel_mode)
+	state.selection_changed.connect(_on_selection)
 	state.game_changed.connect(_on_game)
 
 func reset() -> void:
@@ -43,9 +51,28 @@ func _on_game() -> void:
 	if not state.can_command():
 		cancel_mode()
 
+# Fallen waehrend einer Geste nur Einheiten weg (zerstoert), laeuft sie mit den uebrigen weiter.
+func _on_selection() -> void:
+	if not drag.is_empty() and not state.selected.is_empty() \
+			and state.selected.all(func(id): return id in drag["units"]):
+		return
+	cancel_mode()
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		cancel_drag()
+
 # ---- Modi (auch vom Befehlsmenue aufgerufen)
 
+func cancel_drag() -> void:
+	if drag.is_empty():
+		return
+	drag = {}
+	view.formation.clear()
+	view.ghost.show_row(placement, [])
+
 func cancel_mode() -> void:
+	cancel_drag()
 	if order == "" and (placement == null or not placement.active()):
 		return
 	order = ""
@@ -59,6 +86,7 @@ func start_order(type: String) -> void:
 		cancel_mode()
 		commands.stop()
 		return
+	cancel_drag()
 	placement.cancel()
 	order = type
 	mode_changed.emit()
@@ -66,6 +94,7 @@ func start_order(type: String) -> void:
 func start_build(def: String) -> void:
 	if not state.can_command() or commands.builders(def, false).is_empty():
 		return
+	cancel_drag()
 	order = ""
 	placement.start(def)
 	_aim(mouse)
@@ -89,14 +118,17 @@ func _process(delta: float) -> void:
 		view.camera.turn(spin * TURN_SPEED * delta)
 	if placement.active():
 		_aim(mouse)  # Kamera oder Gebaeude koennen sich aendern
-		view.ghost.show_placement(placement)
-	else:
-		view.ghost.show_placement(null)
+	var row := _row()
+	view.ghost.show_row(placement, row)
+	view.ghost.show_placement(placement if placement.active() and row.is_empty() else null)
+	_show_line()
 
 # Rahmen ziehen und Loslassen zaehlen auch ueber der Oberflaeche.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		mouse = event.position
+	if not drag.is_empty():
+		_drag_input(event)
 	if not pressed:
 		return
 	if event is InputEventMouseMotion:
@@ -116,7 +148,7 @@ func _unhandled_input(event: InputEvent) -> void:
 					_left(event)
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
-					_right(event.position, event.shift_pressed)
+					_right(event)
 			MOUSE_BUTTON_MIDDLE:
 				panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
@@ -141,7 +173,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _key(event: InputEventKey) -> void:
 	if event.keycode == KEY_ESCAPE:
-		if order != "" or placement.active():
+		if not drag.is_empty():
+			cancel_drag()
+		elif order != "" or placement.active():
 			cancel_mode()
 		else:
 			state.select([])
@@ -154,9 +188,14 @@ func _key(event: InputEventKey) -> void:
 
 func _left(event: InputEventMouseButton) -> void:
 	if event.ctrl_pressed and OS.get_name() == "macOS":
-		_right(event.position, event.shift_pressed)
+		_right(event)
 	elif placement.active():
-		_place(event.position, event.shift_pressed)
+		if placement.lines() and state.can_command():
+			_start_drag(event, "build", false)
+		else:
+			_place(event.position, event.shift_pressed)
+	elif order in LINE_ORDERS and _ground(event.position) != null:
+		_start_drag(event, order, false)
 	elif order != "":
 		_target(event.position, event.shift_pressed)
 	elif event.double_click:
@@ -200,15 +239,122 @@ func _same_type(at: Vector2) -> void:
 	var all := view.own_in_rect(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size), false)
 	state.select(all.filter(func(id): return state.units[id]["defid"] == def))
 
-func _right(at: Vector2, queue: bool) -> void:
+# Gegner angreifen und reparieren wirken sofort; Fahren erst beim Loslassen (Klick oder Linie).
+func _right(event: InputEventMouseButton) -> void:
+	var at := event.position
+	if order in LINE_ORDERS and _ground(at) != null:
+		_start_drag(event, order, true)
+		return
 	if order != "" or placement.active():
 		cancel_mode()
 		return
 	if state.selected.is_empty():
 		return
-	var id := commands.context(view.pick(at), _ground(at), queue)
-	if id != "":
+	var target := view.pick(at)
+	if not pressed and state.can_command() and commands.context_type(target) == "move" \
+			and not commands.able("move").is_empty() and _ground(at) != null:
+		_start_drag(event, "move", true)
+		drag["target"] = target
+		return
+	_context(target, _ground(at), event.shift_pressed)
+
+func _context(target: int, point, queue: bool) -> void:
+	if commands.context(target, point, queue) != "":
 		follow_start = false
+
+# ---- Gesten
+
+func _start_drag(event: InputEventMouseButton, type: String, right: bool) -> void:
+	var point = _ground(event.position)
+	drag = {"button": event.button_index, "right": right, "type": type, "at": event.position, "point": point,
+		"target": -1, "shift": event.shift_pressed, "units": state.selected.duplicate(), "dragged": false,
+		"line": [] if point == null else [point]}
+
+func _drag_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if not event.button_mask & (1 << (drag["button"] - 1)):
+			cancel_drag()  # Loslassen ging verloren
+			return
+		_drag_to(event.position)
+	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+		if event.button_index == drag["button"]:
+			if not event.pressed:
+				_finish_drag(event.position, event.shift_pressed)
+		elif event.pressed:  # andere Taste bricht die Linie ab
+			cancel_drag()
+			get_viewport().set_input_as_handled()
+
+func _drag_to(at: Vector2) -> void:
+	if at.distance_to(drag["at"]) > DRAG_PX:
+		drag["dragged"] = true
+	var point = _ground(at)
+	if point != null:
+		Formation.extend(drag["line"], point)
+
+func _finish_drag(at: Vector2, shift: bool) -> void:
+	_drag_to(at)
+	var done := drag
+	var end = _ground(at)
+	if end != null and not done["line"].is_empty() and done["line"][-1] != end:
+		done["line"].append(end)  # genau bis zum Loslassen
+	var row := _row()
+	cancel_drag()
+	if not state.can_command():
+		return
+	if done["type"] == "build":
+		if row.is_empty():
+			_place(done["at"], shift)
+		else:
+			_place_row(row, shift)
+	elif done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH:
+		if commands.formation(done["type"], Formation.plan(_movers(done["type"], shift), done["line"]), shift) > 0:
+			follow_start = false
+			if order != "" and not shift:
+				cancel_mode()
+	elif order == "":
+		_context(done["target"], done["point"], done["shift"])
+	elif done["right"]:
+		cancel_mode()
+	else:
+		_target(done["at"], shift)
+
+# Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort.
+func _movers(type: String, queue: bool) -> Array:
+	return commands.able(type).map(func(id):
+		var from := state.position_of(id)
+		if queue and state.orders.has(id):
+			from = state.orders[id][-1]["target"]
+		return {"id": id, "def": state.units[id]["defid"], "from": from})
+
+# Bauzeile der laufenden Geste, leer ohne gezogene Bauzeile.
+func _row() -> Array:
+	if drag.is_empty() or drag["type"] != "build" or not drag["dragged"] or drag["line"].is_empty():
+		return []
+	var end = _ground(mouse)
+	return placement.line(drag["point"] if drag["point"] != null else drag["line"][0],
+		end if end != null else drag["line"][-1])
+
+func _place_row(row: Array, keep: bool) -> void:
+	var count := 0
+	for spot in row:
+		if spot["valid"] and commands.build(placement.def, spot["position"], placement.facing,
+				keep or count > 0) != "":
+			count += 1
+	if count > 0 and not keep:
+		cancel_mode()
+
+func _show_line() -> void:
+	if drag.is_empty() or drag["type"] == "build" or not drag["dragged"] \
+			or Formation.length(drag["line"]) < Formation.MIN_LENGTH:
+		view.formation.clear()
+		return
+	var count := commands.able(drag["type"]).size()
+	var points: Array = []
+	if count == 1:
+		points = Formation.path(drag["line"])
+	elif count > 1:
+		points = Formation.nodes(drag["line"], count)
+	view.formation.show_line(drag["line"], points, drag["type"], view.mark_scale())
 
 func _target(at: Vector2, keep: bool) -> void:
 	var picked := view.pick(at)
@@ -245,7 +391,7 @@ func _rect(to: Vector2) -> Rect2:
 
 func _cursor(at: Vector2) -> void:
 	var shape := Input.CURSOR_ARROW
-	if order != "" or placement.active():
+	if order != "" or placement.active() or not drag.is_empty():
 		shape = Input.CURSOR_CROSS
 	elif view.pick_own(at) >= 0:
 		shape = Input.CURSOR_POINTING_HAND

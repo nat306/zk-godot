@@ -8,8 +8,9 @@ Godot-Client (Projekt 4.7.2) für Vertrag v1: stellt den Zustand dar und sendet 
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
 | Rechtsklick (Mac auch Ctrl-Klick) | Gegner/Radar: Angriff; beschädigte oder unfertige eigene mit Bauer: Reparieren; sonst Fahren. Shift hängt an |
+| Rechts ziehen (mit Zielwahl M, F, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
 | Befehlsknöpfe oder M F P T R X | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick |
-| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` `]` oder R dreht, Rechtsklick/Esc bricht ab. Extraktoren rasten auf Metallpunkte ein |
+| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` `]` oder R dreht, Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
 | Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt vorn einreihen, Rechtsklick entfernt |
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
 | Kamera | mittlere Taste ziehen, Trackpad zwei Finger, WASD/Pfeile, Q/E drehen, Mausrad oder Pinch zoomen, Leertaste: Auswahl anfahren |
@@ -38,9 +39,9 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
 | `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
-| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte; `commands.gd` erzeugt `command`. Ohne Szenenknoten | nichts weiter |
-| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd` |
-| `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung (`placement.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
+| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte; `commands.gd` erzeugt `command` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
+| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge) |
+| `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet; `perf.gd` Bildrate | `state/`, `input/controls.gd` |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`.
@@ -48,5 +49,6 @@ Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 ## Tests und Bilder
 
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs.
+- Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und Bauzeile.
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.

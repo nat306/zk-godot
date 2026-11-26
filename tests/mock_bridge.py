@@ -491,8 +491,16 @@ class Showcase(Bridge):
         a = hs[i] + (hs[i + 1] - hs[i]) * tx; b = hs[i + w] + (hs[i + w + 1] - hs[i + w]) * tx
         return round(a + (b - a) * tz, 2)
 
+class Army(Skirmish):
+    """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws und ein Bauer auf freiem Gelaende."""
+    def scene(self):
+        units = [unit(2000 + i, "shieldraid" if i < 220 else "shieldriot", "own",
+                      1500 + 36 * (i % 20), 2700 + 36 * (i // 20), 50.0) for i in range(300)]
+        return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0)]
+
 def create(scene=None, assets=None, spectator=False):
     if scene == "showcase": return Showcase(assets, spectator)
+    if scene == "army": return Army(spectator)
     return Skirmish(spectator) if scene == "skirmish" else Bridge(spectator)
 
 def connect(port, wait):
@@ -543,8 +551,8 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase", "skirmish"],
-                    help="Bildszene bzw. Gefecht auf Red Comet statt der Grundszene")
+    ap.add_argument("--scene", choices=["showcase", "skirmish", "army"],
+                    help="Bildszene, Gefecht bzw. grosse Gruppe auf Red Comet statt der Grundszene")
     ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene showcase")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")
