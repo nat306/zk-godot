@@ -1,6 +1,7 @@
 extends Control
 # Einheitensymbole fuer weite Kamera: feste Bildschirmgroesse in Teamfarbe mit dunklem Rand, damit Einheiten
-# in der Uebersicht sichtbar bleiben. Raute: bewegliche Einheit, Quadrat: Gebaeude, grosser Stern: Kommandant.
+# in der Uebersicht sichtbar bleiben. Raute: bewegliche Einheit, Quadrat: Gebaeude, grosser Stern: Kommandant;
+# hohl (nur Rand in Teamfarbe): im Bau.
 # Rein darstellend; die Auswahl bleibt bei world_view.pick_own.
 
 const UnitModel := preload("res://view/unit_model.gd")
@@ -39,9 +40,10 @@ func _draw() -> void:
 		var shape := _shape(rank, r)
 		for i in shape.size():
 			shape[i] += at
-		draw_colored_polygon(shape, color)
+		var making := unit.has("build")
+		draw_colored_polygon(shape, edge if making else color)
 		shape.append(shape[0])
-		draw_polyline(shape, edge, unit_px * 1.3, true)
+		draw_polyline(shape, color if making else edge, unit_px * 1.3, true)
 		if rank == 2:
 			draw_circle(at, unit_px * 1.7, Color(1, 1, 1, strength))
 		if id in world.state.selected:

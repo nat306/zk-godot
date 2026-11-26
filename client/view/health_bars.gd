@@ -3,6 +3,7 @@ extends Control
 # Radarkontakte als Marke in fester Groesse. Rein darstellend.
 
 const Health := preload("res://widgets/shared/health.gd")
+const Nanoframe := preload("res://view/nanoframe.gd")
 
 var world: Node3D = null  # world_view.gd
 var clock := 0.0
@@ -42,13 +43,14 @@ func _draw() -> void:
 		var at := camera.unproject_position(top)
 		var side := camera.unproject_position(top + camera.global_basis.x * view.radius)
 		var width := clampf(at.distance_to(side) * 1.6, 22.0, 84.0)
-		var y := at.y
+		# Baustellen: Balken hoeher, sonst verdecken sie von weitem das hohle Symbol (unit_icons.gd).
+		var y := at.y - (14.0 if making else 0.0)
 		if hp >= 0.0:
 			_bar(Vector2(at.x - width / 2.0, y), width, hp, Health.color(hp))
 			y += 6.0
 		if making:
-			_bar(Vector2(at.x - width / 2.0, y), width, unit["build"], Color(0.35, 0.8, 1.0))
+			_bar(Vector2(at.x - width / 2.0, y), width, unit["build"], Nanoframe.NANO, 6.0)
 
-func _bar(at: Vector2, width: float, part: float, color: Color) -> void:
-	draw_rect(Rect2(at - Vector2.ONE, Vector2(width + 2.0, 6.0)), Color(0.02, 0.03, 0.05, 0.82))
-	draw_rect(Rect2(at, Vector2(width * part, 4.0)), color)
+func _bar(at: Vector2, width: float, part: float, color: Color, height := 4.0) -> void:
+	draw_rect(Rect2(at - Vector2.ONE, Vector2(width + 2.0, height + 2.0)), Color(0.02, 0.03, 0.05, 0.82))
+	draw_rect(Rect2(at, Vector2(width * part, height)), color)
