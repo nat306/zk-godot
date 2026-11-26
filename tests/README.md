@@ -1,1 +1,6 @@
-Tests für Protokoll, Bridge und Client: `python3 tests/test_protocol.py` (mit `GODOT=<Binary>` zusaetzlich Client gegen Mock). `e2e_driver.py` prueft die echte Bridge in einem laufenden Match.
+Tests für Protokoll, Bridge, Client und Asset-Konverter:
+
+- `python3 tests/test_protocol.py` (mit `GODOT=<Binary>` zusätzlich Client gegen Mock, `--test-move`).
+- `python3 -I tests/test_assets.py`: Konverter `tools/zk_assets` an eigenen Minidaten (S3O, SMF/SMT, DDS, rapid, Negativfälle) und Herkunftszeile samt Hash für jede Datei in `assets-extern/`.
+- `e2e_driver.py` prüft die echte Bridge in einem laufenden Match.
+- `mock_bridge.py --scene showcase --assets assets-extern` liefert eine Bildszene auf Red Comet für `client -- --shots=<Ordner>`.

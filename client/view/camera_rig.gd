@@ -1,14 +1,19 @@
 extends Camera3D
-# Kamera ueber der Anzeigeebene y = 0: Schwenken, Zoom, Anfahren. Kennt keine Eingabegeraete.
+# Kamera ueber dem Gelaende: Schwenken, Drehen, Zoom, Anfahren. Kennt keine Eingabegeraete.
 
-const ZOOM_MIN := 260.0
-const ZOOM_CLOSE := 620.0
+const ZOOM_MIN := 90.0
+const ZOOM_CLOSE := 420.0
 
+var terrain: Node3D = null  # height_at, ray_hit; ohne: Ebene y = 0
 var map_size := Vector2(8192, 8192)
 var focus := Vector3(4096, 0, 4096)
 var focus_goal := Vector3(4096, 0, 4096)
 var distance := 8000.0
 var distance_goal := 8000.0
+var yaw := 0.0        # 0: Blick nach Norden (-z)
+var yaw_goal := 0.0
+var pitch_fixed := -1.0  # Grad; < 0: nach Abstand
+var lift := 0.0  # Blickpunkt ueber dem Boden (Bilder)
 
 func _ready() -> void:
 	fov = 45.0
@@ -20,38 +25,81 @@ func frame_map(size: Vector2) -> void:
 	focus_goal = focus
 	distance = maxf(size.x, size.y) * 1.1
 	distance_goal = distance
+	yaw = 0.0
+	yaw_goal = 0.0
 	update(0.0)
 
 func zoom_max() -> float:
 	return maxf(map_size.x, map_size.y) * 1.4
 
+# Nah flacher, weit oben steiler.
+func pitch_deg() -> float:
+	if pitch_fixed >= 0.0:
+		return pitch_fixed
+	return lerpf(24.0, 66.0, clampf(inverse_lerp(ZOOM_MIN, 4000.0, distance), 0.0, 1.0))
+
 func update(delta: float) -> void:
-	var weight := 1.0 - exp(-12.0 * delta)
+	var weight := 1.0 - exp(-12.0 * delta) if delta > 0.0 else 1.0
 	focus = focus.lerp(focus_goal, weight)
 	distance = lerpf(distance, distance_goal, weight)
-	# Nah flacher, weit oben steiler.
-	var pitch := deg_to_rad(lerpf(40.0, 66.0, clampf(inverse_lerp(ZOOM_MIN, 4000.0, distance), 0.0, 1.0)))
-	var eye := focus + Vector3(0, sin(pitch), cos(pitch)) * distance
-	near = maxf(5.0, distance * 0.03)
+	yaw = lerp_angle(yaw, yaw_goal, weight)
+	var ground := _height(focus.x, focus.z) + lift
+	focus.y = lerpf(focus.y, ground, weight)
+	var pitch := deg_to_rad(pitch_deg())
+	var eye := focus + Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * distance
+	# Nicht unter das Gelaende.
+	eye.y = maxf(eye.y, _height(eye.x, eye.z) + 12.0)
+	near = clampf(distance * 0.02, 1.0, 40.0)
 	look_at_from_position(eye, focus, Vector3.UP)
 
+# Sofort setzen (ohne Nachlauf), fuer Bilder und Tests.
+func place(at: Vector3, dist: float, turn_deg: float, pitch: float) -> void:
+	focus_goal = Vector3(at.x, 0, at.z)
+	lift = at.y - _height(at.x, at.z) if at.y > _height(at.x, at.z) else 0.0
+	focus = Vector3(at.x, _height(at.x, at.z) + lift, at.z)
+	distance_goal = dist
+	distance = dist
+	yaw_goal = deg_to_rad(turn_deg)
+	yaw = yaw_goal
+	pitch_fixed = pitch
+	update(0.0)
+
+# Kameraangaben in Recoil-Koordinaten (Elmos, x Ost, y oben, z Sued).
+func describe() -> Dictionary:
+	var eye := global_position
+	var forward := -global_basis.z
+	return {"eye": [snappedf(eye.x, 0.1), snappedf(eye.y, 0.1), snappedf(eye.z, 0.1)],
+		"target": [snappedf(focus.x, 0.1), snappedf(focus.y, 0.1), snappedf(focus.z, 0.1)],
+		"distance": snappedf(distance, 0.1),
+		"heading_deg": snappedf(fposmod(rad_to_deg(atan2(forward.x, forward.z)), 360.0), 0.1),
+		"pitch_down_deg": snappedf(rad_to_deg(-asin(clampf(forward.y, -1.0, 1.0))), 0.1),
+		"fov_vertical_deg": fov}
+
 func pan(offset: Vector2) -> void:
-	focus_goal = _clamp_focus(focus_goal + Vector3(offset.x, 0, offset.y))
+	var turned := offset.rotated(-yaw)
+	focus_goal = _clamp_focus(focus_goal + Vector3(turned.x, 0, turned.y))
+
+func turn(radians: float) -> void:
+	yaw_goal += radians
 
 # Verschiebt so, dass der Bodenpunkt unter "from" nach "to" wandert (Ziehen, ohne Nachlauf).
 func drag(from: Vector2, to: Vector2) -> void:
 	var before = ground_point(from)
 	var now = ground_point(to)
 	if before != null and now != null:
-		pan(Vector2(before.x - now.x, before.z - now.z))
-		focus = focus_goal
+		focus_goal = _clamp_focus(focus_goal + Vector3(before.x - now.x, 0, before.z - now.z))
+		focus.x = focus_goal.x
+		focus.z = focus_goal.z
 
 func zoom(factor: float, screen: Vector2) -> void:
+	pitch_fixed = -1.0
+	lift = 0.0
 	var wanted := clampf(distance_goal * factor, ZOOM_MIN, zoom_max())
 	var hit = ground_point(screen)
 	if hit != null:
 		# Der Punkt unter dem Zeiger bleibt etwa an seiner Stelle.
-		focus_goal += (hit - focus_goal) * (1.0 - wanted / distance_goal)
+		var shift: Vector3 = (hit - focus_goal) * (1.0 - wanted / distance_goal)
+		focus_goal += Vector3(shift.x, 0, shift.z)
 	distance_goal = wanted
 	focus_goal = _clamp_focus(focus_goal)
 
@@ -59,9 +107,16 @@ func approach(point: Vector3) -> void:
 	distance_goal = minf(distance_goal, ZOOM_CLOSE)
 	focus_goal = _clamp_focus(Vector3(point.x, 0, point.z))
 
-# Punkt auf der Anzeigeebene unter dem Bildschirmpunkt oder null.
+# Bodenpunkt unter dem Bildschirmpunkt oder null.
 func ground_point(screen: Vector2):
-	return Plane(Vector3.UP, 0.0).intersects_ray(project_ray_origin(screen), project_ray_normal(screen))
+	var origin := project_ray_origin(screen)
+	var dir := project_ray_normal(screen)
+	if terrain != null:
+		return terrain.ray_hit(origin, dir)
+	return Plane(Vector3.UP, 0.0).intersects_ray(origin, dir)
+
+func _height(x: float, z: float) -> float:
+	return terrain.height_at(x, z) if terrain != null else 0.0
 
 func _clamp_focus(p: Vector3) -> Vector3:
 	# Weit herausgezoomt rueckt der Blick zur Kartenmitte.

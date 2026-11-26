@@ -10,6 +10,19 @@ static func solid(color: Color, metallic := 0.0, roughness := 0.8) -> StandardMa
 		m.albedo_color = color
 		m.metallic = metallic
 		m.roughness = roughness
+		# Feine Oberflaeche (Guss/Buerstung) und Randlicht, damit Platzhalter zu den Modellen passen.
+		m.normal_enabled = true
+		m.normal_texture = surface_noise()
+		m.normal_scale = 0.35
+		m.uv1_triplanar = true
+		m.uv1_scale = Vector3.ONE * 0.08
+		m.rim_enabled = true
+		m.rim = 0.3
+		m.rim_tint = 0.6
+		if metallic < 0.4:
+			m.clearcoat_enabled = true
+			m.clearcoat = 0.5
+			m.clearcoat_roughness = 0.25
 		cache[key] = m
 	return cache[key]
 
@@ -80,3 +93,18 @@ static func merge(parts: Array) -> ArrayMesh:
 		(tools[material] as SurfaceTool).commit(mesh)
 		mesh.surface_set_material(mesh.get_surface_count() - 1, material)
 	return mesh
+
+static func surface_noise() -> Texture2D:
+	if not cache.has("surface noise"):
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.08
+		noise.fractal_octaves = 3
+		var tex := NoiseTexture2D.new()
+		tex.width = 256
+		tex.height = 256
+		tex.seamless = true
+		tex.as_normal_map = true
+		tex.bump_strength = 4.0
+		tex.noise = noise
+		cache["surface noise"] = tex
+	return cache["surface noise"]

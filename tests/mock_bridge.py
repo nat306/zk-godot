@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Mock der Bridge: verbindet zu 127.0.0.1:PORT, sendet hello, status, Einheitenmeldungen und
 Snapshots und beantwortet command (move) nach protocol/PROTOCOL.md (Zeilen-JSON)."""
-import argparse, json, math, re, select, socket, time
+import argparse, json, math, os, re, select, socket, struct, time
 
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
@@ -20,6 +20,8 @@ def is_integer(v):
     return is_number(v) and v == int(v)
 
 class Bridge:
+    MAP = MAP
+
     def __init__(self):
         self.units = {
             OWN: {"id": OWN, "defid": "armcom", "team": 0, "pos": [512.0, 30.0, 640.0], "dir": 0.0, "visibility": "own"},
@@ -50,7 +52,7 @@ class Bridge:
         if not is_integer(unit) or unit < 0: return error("bad_unit", cid)
         t = m.get("target")
         if not (isinstance(t, list) and len(t) == 3 and all(map(is_number, t))
-                and 0 <= t[0] <= MAP[0] and 0 <= t[2] <= MAP[1]):
+                and 0 <= t[0] <= self.MAP[0] and 0 <= t[2] <= self.MAP[1]):
             return error("bad_target", cid)
         if unit not in self.units or self.units[unit]["visibility"] != "own": return error("not_own_unit", cid)
         self.targets[unit] = t
@@ -69,19 +71,77 @@ class Bridge:
                 p[0] += dx / d * dist
                 p[2] += dz / d * dist
 
-def run(port, frames, interval, speed=20.0):
+class Showcase(Bridge):
+    """Szene fuer Bildvergleiche auf Red Comet (6144 x 4096): Bandit-Trupp, Aspis mit Schild, Fabrik,
+    Gebaeude, Verbuendete, Gegner, Radarpunkt. Hoehen aus assets-extern, sonst 0. Einheiten laufen Schleifen."""
+    MAP = (6144, 4096)
+
+    def __init__(self, assets=None):
+        self.heights = None
+        if assets:
+            try:
+                m = json.load(open(os.path.join(assets, "manifest.json")))["maps"]["Red Comet"]
+                h = m["heights"]
+                raw = open(os.path.join(assets, m["dir"], h["file"]), "rb").read()
+                vals = struct.unpack("<%dH" % (h["width"] * h["height"]), raw)
+                self.heights = (h["width"], [h["min"] + v * (h["max"] - h["min"]) / 65535 for v in vals])
+            except (OSError, KeyError, ValueError, struct.error):
+                self.heights = None
+        def u(i, defid, vis, x, z, d=0.0, team=0):
+            return {"id": i, "defid": defid, "team": team, "pos": [x, self.y(x, z), z], "dir": d, "visibility": vis}
+        units = [u(101, "shieldraid", "own", 898, 3314, 2.4)]
+        for k, (dx, dz) in enumerate([(-50, -40), (55, -30), (-20, 60), (70, 50), (-80, 30), (20, -90)]):
+            units.append(u(102 + k, "shieldraid", "own", 1010 + dx, 3150 + dz, 2.6))
+        units += [u(120, "shieldshield", "own", 1180, 3420, 2.0), u(121, "factoryshield", "own", 1180, 3600, 0.0),
+                  u(122, "staticmex", "own", 1320, 3330), u(123, "energysolar", "own", 1330, 3560),
+                  u(124, "dyntrainer_recon_base", "own", 960, 3480, 2.2),
+                  u(130, "shieldassault", "ally", 1500, 3000, 2.5, 1), u(131, "cloakraid", "ally", 1560, 3060, 2.5, 1),
+                  u(140, "shieldraid", "enemy", 1700, 2850, -0.8, 2), u(141, "shieldraid", "enemy", 1760, 2800, -0.8, 2),
+                  u(142, "shieldraid", "enemy", 1680, 2760, -0.8, 2),
+                  {"id": 150, "defid": "", "team": -1, "pos": [2100.0, 0.0, 2500.0], "dir": 0.0, "visibility": "radar"}]
+        self.units = {x["id"]: x for x in units}
+        self.home = {x["id"]: list(x["pos"]) for x in units}
+        self.targets, self.ids, self.last_seq = {}, set(), 0
+        # Patrouillen: Trupp und Gegner laufen zwischen Heimat und Ziel hin und her.
+        self.patrol = {i: [self.home[i][0] + 260, 0, self.home[i][2] - 330] for i in range(102, 108)}
+        self.patrol.update({i: [self.home[i][0] - 300, 0, self.home[i][2] + 260] for i in (140, 141, 142)})
+        self.patrol[130] = [1300, 0, 3250]
+        self.patrol[131] = [1350, 0, 3300]
+
+    def y(self, x, z):
+        if not self.heights: return 0.0
+        w, hs = self.heights
+        fx, fz = min(max(x / 8, 0), w - 1.001), min(max(z / 8, 0), len(hs) // w - 1.001)
+        ix, iz = int(fx), int(fz); tx, tz = fx - ix, fz - iz; i = iz * w + ix
+        a = hs[i] + (hs[i + 1] - hs[i]) * tx; b = hs[i + w] + (hs[i + w + 1] - hs[i + w]) * tx
+        return round(a + (b - a) * tz, 2)
+
+    def step(self, dist):
+        for uid, goal in self.patrol.items():
+            if uid not in self.targets and uid in self.units:
+                p = self.units[uid]["pos"]
+                home = self.home[uid]
+                at_home = math.hypot(p[0] - home[0], p[2] - home[2]) < 1
+                self.targets[uid] = list(goal) if at_home else list(home)
+        super().step(dist)
+        for x in self.units.values():
+            if x["visibility"] != "radar":
+                x["pos"][1] = self.y(x["pos"][0], x["pos"][2])
+
+def run(port, frames, interval, speed=20.0, scene=None, assets=None):
     """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt."""
-    bridge, buf = Bridge(), b""
+    bridge, buf = (Showcase(assets) if scene == "showcase" else Bridge()), b""
+    mapname = "Red Comet" if scene == "showcase" else "Mock Map"
     with socket.create_connection(("127.0.0.1", port), timeout=5) as s:
         try:
             s.sendall(line(msg("hello", protocol=0, engine="Recoil-mock", game="Zero-K",
-                               map="Mock Map", map_size=list(MAP))))
+                               map=mapname, map_size=list(bridge.MAP))))
             for u in bridge.units.values():
                 s.sendall(line(msg("unit_created", frame=0, unit=u)))
             for f in range(frames):
                 if f % 10 == 0:
                     s.sendall(line(msg("status", text="frame %d" % (f * 3), frame=f * 3)))
-                if f == frames // 2 and ENEMY in bridge.units:
+                if f == frames // 2 and ENEMY in bridge.units and scene is None:
                     del bridge.units[ENEMY]
                     s.sendall(line(msg("unit_removed", frame=f * 3, id=ENEMY)))
                 s.sendall(line(msg("snapshot", frame=f * 3, units=list(bridge.units.values()))))
@@ -106,5 +166,8 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
+    ap.add_argument("--scene", choices=["showcase"], help="Bildszene auf Red Comet statt der Testszene")
+    ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene")
+    ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     a = ap.parse_args()
-    run(a.port, a.frames, a.interval)
+    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets)

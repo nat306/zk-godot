@@ -7,6 +7,7 @@ extends CanvasLayer
 
 var waiting := false
 var clock := 0.0
+var fade: Tween
 
 func _process(delta: float) -> void:
 	clock += delta
@@ -27,9 +28,11 @@ func show_failure(message: String) -> void:
 func notify(code: String) -> void:
 	toast.text = "✕  " + code
 	toast.modulate.a = 1.0
-	var tween := toast.create_tween()
-	tween.tween_interval(2.0)
-	tween.tween_property(toast, "modulate:a", 0.0, 0.5)
+	if fade != null:
+		fade.kill()  # sonst blendet der alte Tween den neuen Hinweis zu frueh aus
+	fade = toast.create_tween()
+	fade.tween_interval(2.0)
+	fade.tween_property(toast, "modulate:a", 0.0, 0.5)
 
 func _show(message: String, color: Color) -> void:
 	waiting = false

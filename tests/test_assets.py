@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Tests fuer tools/zk_assets (eigene Minidaten, ohne Zero-K) und fuer assets-extern/ (Herkunft je Datei).
+Start: python3 -I tests/test_assets.py"""
+import csv, gzip, hashlib, json, os, struct, sys, tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
+import images, rapid, s3o, smf  # noqa: E402
+
+EXTERN = os.path.join(ROOT, "assets-extern")
+
+
+def raises(fn, *a):
+    try:
+        fn(*a)
+    except (ValueError, KeyError, struct.error):
+        return True
+    return False
+
+
+def make_s3o(prim=2):
+    """Zwei Teile: Wurzel mit Quad, Kind mit Dreieck; Texturnamen t1/t2."""
+    head = 52
+    verts_root = [(0, 0, 0, 0, 1, 0, 0, 0), (1, 0, 0, 0, 1, 0, 1, 0), (1, 0, 1, 0, 1, 0, 1, 1), (0, 0, 1, 0, 1, 0, 0, 1)]
+    verts_kid = [(0, 0, 0, 0, 0, 1, 0, 0), (1, 0, 0, 0, 0, 1, 1, 0), (0, 1, 0, 0, 0, 1, 0, 1)]
+    blob = bytearray(b"\0" * head)
+    def add(b):
+        off = len(blob); blob.extend(b); return off
+    n_root, n_kid = add(b"base\0"), add(b"kid\0")
+    t1, t2 = add(b"t1.dds\0"), add(b"t2.dds\0")
+    v_root = add(b"".join(struct.pack("<8f", *v) for v in verts_root))
+    i_root = add(struct.pack("<4i", 0, 1, 2, 3) if prim == 2 else struct.pack("<6i", 0, 1, 2, 0, 2, 3))
+    v_kid = add(b"".join(struct.pack("<8f", *v) for v in verts_kid))
+    i_kid = add(struct.pack("<3i", 0, 1, 2))
+    kid = add(struct.pack("<10i3f", n_kid, 0, 0, 3, v_kid, 0, 0, 3, i_kid, 0, 0.0, 2.0, 0.0))
+    table = add(struct.pack("<i", kid))
+    root = add(struct.pack("<10i3f", n_root, 1, table, 4, v_root, 0, prim, 4 if prim == 2 else 6, i_root, 0, 1.0, 0.0, 0.0))
+    blob[:head] = b"Spring unit\0" + struct.pack("<i5f4i", 0, 5.0, 3.0, 0.0, 1.0, 0.0, root, 0, t1, t2)
+    return bytes(blob)
+
+
+def test_s3o_parse_and_gltf():
+    m = s3o.parse(make_s3o())
+    assert (m["tex1"], m["tex2"]) == ("t1.dds", "t2.dds")
+    assert [p["name"] for p in m["pieces"]] == ["base", "kid"]
+    assert m["root"]["tris"] == [(0, 1, 2), (0, 2, 3)]  # Quad in zwei Dreiecke
+    g, blob = s3o.to_gltf(m, {"color": "c.png", "metal_rough": "m.png", "emissive": "e.png"}, "x")
+    g = json.loads(g)
+    assert [n["name"] for n in g["nodes"]] == ["base", "kid"] and g["nodes"][0]["children"] == [1]
+    assert g["nodes"][1]["translation"] == [0.0, 2.0, 0.0]
+    assert g["buffers"][0]["byteLength"] == len(blob)
+    uv = g["accessors"][g["meshes"][0]["primitives"][0]["attributes"]["TEXCOORD_0"]]
+    view = g["bufferViews"][uv["bufferView"]]
+    first = struct.unpack_from("<2f", blob, view["byteOffset"])
+    assert first == (0.0, 1.0)  # v gespiegelt (S3O unten, glTF oben)
+
+
+def test_s3o_rejects_broken():
+    good = make_s3o()
+    assert raises(s3o.parse, b"Spring unix\0" + good[12:])
+    bad = bytearray(good)
+    struct.pack_into("<i", bad, 36, len(good) + 100)  # Wurzel ausserhalb
+    assert raises(s3o.parse, bytes(bad))
+    m = s3o.parse(make_s3o(prim=0))
+    assert len(m["root"]["tris"]) == 2
+    assert raises(s3o.triangles, 7, [0, 1, 2])
+
+
+def test_edge_mask_marks_borders():
+    mask = s3o.edge_mask(s3o.parse(make_s3o()), 32)
+    assert mask[31][16] > 0 and mask[8][24] == 0  # Rand markiert, ebene Diagonale des Quads nicht
+
+
+def test_dxt_roundtrip_and_png():
+    rows = [bytes(v for x in range(8) for v in (x * 32, 40 + y * 8, 200, 255)) for y in range(8)]
+    data = images.encode_dxt1(rows, 8, 8)
+    assert len(data) == 4 * 8
+    back = images.decode_dxt(data, 8, 8, "DXT1")
+    err = max(abs(a - b) for r1, r2 in zip(rows, back) for a, b in zip(r1, r2))
+    assert err < 40, err
+    w, h, ch, again = images.read_png(images.png(8, 8, back))
+    assert (w, h, ch) == (8, 8, 4) and again == back
+    big, w2, h2 = images.upscale2(rows, 8, 8)
+    assert (w2, h2, len(big), len(big[0])) == (16, 16, 16, 64)
+    dds = images.dds_dxt1(8, 8, [data, images.encode_dxt1(rows[:4], 4, 4)])
+    assert images.read_dds(dds)[:2] == (8, 8)
+    assert raises(images.read_dds, b"XXXX" + dds[4:])
+
+
+def make_map():
+    mapx, mapy = 8, 4
+    heights = struct.pack("<%dH" % ((mapx + 1) * (mapy + 1)), *range(0, 45 * 1000, 1000))
+    head = b"spring map file\0" + struct.pack("<7i2f7i", 1, 0, mapx, mapy, 8, 8, 32, 0.0, 100.0,
+                                              0, 0, 0, 0, 0, 0, 0)  # Zeiger unten gesetzt
+    hptr = len(head)
+    tptr = hptr + len(heights)
+    tiles = struct.pack("<ii", 1, 2) + struct.pack("<i", 2) + b"x.smt\0" + struct.pack("<2i", 0, 1)
+    data = bytearray(head + heights + tiles)
+    struct.pack_into("<i", data, 16 + 9 * 4, hptr)
+    struct.pack_into("<i", data, 16 + 11 * 4, tptr)
+    tile = lambda c: struct.pack("<HHI", c, c, 0) * 64 + struct.pack("<HHI", c, c, 0) * 16 + struct.pack("<HHI", c, c, 0) * 5
+    smt = b"spring tilefile\0" + struct.pack("<4i", 1, 2, 32, 1) + tile(0xF800) + tile(0x001F)
+    return bytes(data), smt
+
+
+def test_smf_heights_and_texture():
+    data, smt = make_map()
+    m = smf.parse_smf(data)
+    hs = smf.heights(m)
+    assert (m["mapx"], m["mapy"], len(hs)) == (8, 4, 45)
+    assert abs(hs[1] - 1000 * 100 / 65535) < 1e-6
+    dds, (pw, ph, prev) = smf.color_dds(m, [smf.parse_smt(smt)])
+    assert (pw, ph) == (8, 4)
+    w, h, rows = images.read_dds(dds)
+    assert (w, h) == (64, 32)
+    assert rows[0][0:3] == bytes((255, 0, 0)) and rows[0][32 * 4:32 * 4 + 3] == bytes((0, 0, 255))  # Kachel 0 rot, 1 blau
+    bad = bytearray(data)
+    struct.pack_into("<i", bad, 16 + 2 * 4, 9999)  # mapx unzulaessig
+    assert raises(smf.parse_smf, bytes(bad))
+    light = smf.parse_smd("SunDir=1 0.7 2;\nVoidWater=1;\nStartPosX=10;\n StartPosZ=20;")
+    assert light["SunDir"] == [1.0, 0.7, 2.0] and light["VoidWater"] and light["StartPositions"] == [[10.0, 20.0]]
+
+
+def test_rapid_reads_and_checks():
+    with tempfile.TemporaryDirectory(prefix="ZKG-31-test-") as d:
+        body = b"hallo"
+        md5 = hashlib.md5(body).hexdigest()
+        os.makedirs(os.path.join(d, "pool", md5[:2]))
+        with gzip.open(os.path.join(d, "pool", md5[:2], md5[2:] + ".gz"), "wb") as f:
+            f.write(body)
+        sdp = os.path.join(d, "p.sdp")
+        with gzip.open(sdp, "wb") as f:
+            f.write(bytes([5]) + b"a.txt" + bytes.fromhex(md5) + b"\0" * 4 + struct.pack(">I", 5))
+            f.write(bytes([5]) + b"b.txt" + bytes.fromhex(md5) + b"\0" * 4 + struct.pack(">I", 6))
+        r = rapid.Rapid(d, sdp)
+        assert r.read("A.TXT") == ("a.txt", body)
+        assert raises(r.read, "b.txt")  # Groesse passt nicht
+
+
+def test_extern_has_origin_for_every_file():
+    if not os.path.isdir(EXTERN):
+        print("SKIP test_extern_has_origin_for_every_file: kein assets-extern"); return False
+    rows = list(csv.DictReader(open(os.path.join(EXTERN, "HERKUNFT.csv"), encoding="utf-8")))
+    listed = {r["pfad"]: r for r in rows}
+    files = set()
+    for base, _, names in os.walk(EXTERN):
+        for n in names:
+            rel = os.path.relpath(os.path.join(base, n), EXTERN).replace(os.sep, "/")
+            if rel not in ("HERKUNFT.csv", "README.md", ".gdignore"):
+                files.add(rel)
+    assert files == set(listed), (files ^ set(listed))
+    for rel, r in listed.items():
+        assert r["art"] in ("original", "abgeleitet", "eigen") and r["lizenz"], rel
+        with open(os.path.join(EXTERN, rel), "rb") as f:
+            assert hashlib.sha256(f.read()).hexdigest() == r["sha256"], rel
+        if r["art"] == "abgeleitet":
+            assert r["abgeleitet_von"] and r["werkzeug"], rel
+    m = json.load(open(os.path.join(EXTERN, "manifest.json")))
+    for defid, model in m["models"].items():
+        for key in ("gltf", "color", "other", "detail"):
+            assert model["dir"] + model[key] in listed, (defid, key)
+
+
+if __name__ == "__main__":
+    for n, f in list(globals().items()):
+        if n.startswith("test_") and f() is not False: print("ok", n)

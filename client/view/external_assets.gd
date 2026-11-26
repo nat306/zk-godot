@@ -1,0 +1,145 @@
+extends RefCounted
+# Fremde Assets aus assets-extern/ (Konverter tools/zk_assets): Manifest, Gelaende, glTF-Modelle.
+# Liegt der Ordner nicht vor oder ist er fehlerhaft, liefern alle Abfragen leer (Platzhalter greifen).
+# Inhalte gelten als fremde Daten: Typen, Groessen und Pfade werden geprueft, Pfade bleiben im Ordner.
+
+const MAX_MANIFEST := 1024 * 1024
+const MAX_HEIGHTS_SIDE := 4097
+
+var root := ""
+var manifest := {}
+var scenes := {}    # defid -> Node3D (Vorlage, wird dupliziert)
+var textures := {}  # Pfad -> Texture2D
+
+static func open(path: String, disabled: bool) -> RefCounted:
+	var a = load("res://view/external_assets.gd").new()
+	if disabled:
+		print("Assets: abgeschaltet (--no-assets)")
+		return a
+	if path == "":
+		path = ProjectSettings.globalize_path("res://").path_join("../assets-extern")
+	path = path.simplify_path()
+	var text := _read_text(path.path_join("manifest.json"), MAX_MANIFEST)
+	var data = JSON.parse_string(text) if text != "" else null
+	if data is Dictionary and _int_in(data.get("format"), 1, 1):
+		a.root = path
+		a.manifest = data
+		print("Assets: %s (%d Modelle, %d Karten)" % [path, a.models().size(), a.maps().size()])
+	else:
+		print("Assets: keine unter %s, Platzhalter" % path)
+	return a
+
+func ok() -> bool:
+	return root != ""
+
+func maps() -> Dictionary:
+	return manifest.get("maps") if manifest.get("maps") is Dictionary else {}
+
+func models() -> Dictionary:
+	return manifest.get("models") if manifest.get("models") is Dictionary else {}
+
+# Kartenbeschreibung zu hello.map; leer, wenn unbekannt oder unpassend zur Kartengroesse.
+func map_for(name: String, size: Vector2) -> Dictionary:
+	var m = maps().get(name)
+	if not m is Dictionary or not m.get("size") is Array or m["size"].size() != 2:
+		return {}
+	if Vector2(float(m["size"][0]), float(m["size"][1])) != size:
+		push_warning("Assets: Karte %s hat andere Groesse" % name)
+		return {}
+	var h = m.get("heights")
+	if not h is Dictionary or not _int_in(h.get("width"), 2, MAX_HEIGHTS_SIDE) or not _int_in(h.get("height"), 2, MAX_HEIGHTS_SIDE):
+		return {}
+	return m
+
+# Hoehen als Float-Feld (Zeile = z); leer bei Fehler.
+func heights(m: Dictionary) -> PackedFloat32Array:
+	var h: Dictionary = m["heights"]
+	var w := int(h["width"])
+	var d := int(h["height"])
+	var bytes := _read_bytes(_path(m, h.get("file")), w * d * 2)
+	if bytes.size() != w * d * 2 or not (_num(h.get("min")) and _num(h.get("max"))):
+		return PackedFloat32Array()
+	var lo: float = h["min"]
+	var scale: float = (float(h["max"]) - lo) / 65535.0
+	var out := PackedFloat32Array()
+	out.resize(w * d)
+	for i in w * d:
+		out[i] = lo + bytes.decode_u16(i * 2) * scale
+	return out
+
+func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
+	var path := _path(m, m.get(key))
+	if path == "":
+		return null
+	if textures.has(path):
+		return textures[path]
+	var image: Image = null
+	if path.get_extension().to_lower() == "dds":
+		var bytes := _read_bytes(path, 64 * 1024 * 1024)
+		if bytes.size() > 128:
+			image = Image.new()
+			if image.load_dds_from_buffer(bytes) != OK:
+				image = null
+	else:
+		image = Image.load_from_file(path)
+	if image == null or image.is_empty():
+		push_warning("Assets: Bild fehlt oder kaputt: " + path)
+		return null
+	if mipmaps and not image.has_mipmaps() and not image.is_compressed():
+		image.generate_mipmaps()
+	var tex := ImageTexture.create_from_image(image)
+	textures[path] = tex
+	return tex
+
+func model_info(defid: String) -> Dictionary:
+	var m = models().get(defid)
+	return m if m is Dictionary and m.get("dir") is String and m.get("gltf") is String else {}
+
+# Neue Instanz des glTF-Modells oder null.
+func instance_model(defid: String) -> Node3D:
+	if not scenes.has(defid):
+		scenes[defid] = _load_model(defid)
+	var template: Node3D = scenes[defid]
+	return template.duplicate() if template != null else null
+
+func _load_model(defid: String) -> Node3D:
+	var m := model_info(defid)
+	var path := _path(m, m.get("gltf"))
+	if path == "":
+		return null
+	var doc := GLTFDocument.new()
+	var gstate := GLTFState.new()
+	if doc.append_from_file(path, gstate, 0, path.get_base_dir()) != OK:
+		push_warning("Assets: glTF nicht lesbar: " + path)
+		return null
+	var scene = doc.generate_scene(gstate)
+	if not scene is Node3D:
+		return null
+	return scene
+
+func _path(m: Dictionary, file) -> String:
+	if not file is String or file == "" or not m.get("dir") is String:
+		return ""
+	var rel: String = (m["dir"] as String).path_join(file)
+	if rel.is_absolute_path() or ".." in rel.split("/") or "\\" in rel or ":" in rel:
+		push_warning("Assets: Pfad abgelehnt: " + rel)
+		return ""
+	return root.path_join(rel)
+
+static func _int_in(v, lo: int, hi: int) -> bool:
+	return (v is float or v is int) and float(v) == floorf(float(v)) and v >= lo and v <= hi
+
+static func _num(v) -> bool:
+	return (v is float or v is int) and is_finite(float(v))
+
+static func _read_text(path: String, limit: int) -> String:
+	var bytes := _read_bytes(path, limit)
+	return bytes.get_string_from_utf8()
+
+static func _read_bytes(path: String, limit: int) -> PackedByteArray:
+	if path == "" or not FileAccess.file_exists(path):
+		return PackedByteArray()
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null or f.get_length() > limit:
+		return PackedByteArray()
+	return f.get_buffer(f.get_length())
