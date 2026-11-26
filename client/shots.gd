@@ -70,7 +70,8 @@ func _run() -> void:
 	var ok := 0
 	var views := VIEWS.duplicate()
 	for defid in CLOSE:
-		views.append(["n-" + defid, defid, -3.4, 30.0, 20.0, Vector3.ZERO])
+		# Solar: von der anderen Seite, sonst steht ein Windrad im Bild.
+		views.append(["n-" + defid, defid, -3.4, -60.0 if defid == "energysolar" else 30.0, 20.0, Vector3.ZERO])
 	var only := OS.get_environment("ZKG_SHOTS_ONLY")
 	if only != "":
 		views = views.filter(func(v): return v[0] in only.split(","))

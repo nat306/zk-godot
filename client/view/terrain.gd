@@ -322,10 +322,10 @@ func _post() -> void:
 	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
 	environment.tonemap_exposure = 1.05
 	environment.glow_enabled = true
-	environment.glow_intensity = 0.7
+	environment.glow_intensity = 0.55
 	environment.glow_strength = 1.0
-	environment.glow_bloom = 0.02
-	environment.glow_hdr_threshold = 1.1
+	environment.glow_bloom = 0.0
+	environment.glow_hdr_threshold = 1.5
 	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
 	environment.ssao_enabled = true
 	environment.ssao_radius = 6.0

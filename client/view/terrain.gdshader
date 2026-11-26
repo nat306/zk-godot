@@ -65,7 +65,7 @@ void fragment() {
 	float outside = max(max(-p.x, p.x - map_size.x), max(-p.y, p.y - map_size.y));
 	float beyond = smoothstep(0.0, 24.0, outside);
 	// Ausserhalb der Karte waere der Randpixel zu Streifen gezogen: dort stark gefiltert (hohe Mipstufe).
-	vec3 base = mix(texture(color_tex, uv).rgb, textureLod(color_tex, uv, 7.0).rgb, smoothstep(0.0, 200.0, outside));
+	vec3 base = mix(texture(color_tex, uv).rgb, textureLod(color_tex, uv, 7.0).rgb, smoothstep(0.0, 40.0, outside));
 	vec3 n = normalize(texture(normal_tex, (clamp(p, vec2(0.0), map_size) / 8.0 + 0.5) / normal_size).rgb * 2.0 - 1.0);
 	n = normalize(mix(n, mesh_normal, beyond));
 	float occ = has_occlusion ? texture(occlusion_tex, (clamp(p, vec2(0.0), map_size) / 8.0 + 0.5) / normal_size).r : 1.0;
@@ -106,7 +106,9 @@ void fragment() {
 	vec3 col = mix(base, rock, smoothstep(0.12, 0.45, steep));
 	// Ausserhalb der Karte: dunkleres, kaelteres Gestein mit Schichten.
 	float strata = gnoise(vec2(dot(p, vec2(0.7, 0.7)) / 60.0, world.y / 18.0)).z;
-	vec3 outer = mix(col * 0.85, rim_rock * (0.75 + 0.45 * strata), smoothstep(30.0, 520.0, outside));
+	// Oben bleibt der Boden der Karte (gefiltert), an steilen Flanken Gestein mit Schichten; nach aussen dunkler.
+	vec3 outer = mix(col, rim_rock * (0.75 + 0.45 * strata), smoothstep(0.2, 0.55, steep) * smoothstep(0.0, 250.0, outside));
+	outer *= 1.0 - 0.4 * smoothstep(100.0, 1600.0, outside);
 	col = mix(col, outer, beyond);
 	col *= 1.0 + shade * 0.10 + grain;
 	ALBEDO = col * mix(0.45, 1.0, occ);
