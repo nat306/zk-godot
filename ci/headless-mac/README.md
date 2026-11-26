@@ -14,14 +14,20 @@ H=/Users/teambuild/zk-godot-test/headless/src/start-local.sh
 /bin/bash $H precheck       # Werkzeuge, Platz, kein Zero-K/spring, Sandbox-Probe
 /bin/bash $H start fetch    # nur Quellen holen (mit Netz)
 /bin/bash $H start build    # bauen und packen (ohne Netz), ueberlebt das Ende der SSH-Sitzung
-/bin/bash $H status         # Log-Ende, belegter und freier Platz
+/bin/bash $H status         # Log-Ende, belegter und freier Platz, uebrige Prozesse ausserhalb sshd
 /bin/bash $H stop           # eigenen Lauf abbrechen
+/bin/bash $H show logs/version.txt                 # eine Datei unter work/ lesen
+/bin/bash $H export logs out/SHA256SUMS > e.tar.gz # Dateien unter work/ abholen
 ```
 
 Einstellbar: `BUILD_JOBS` (1-3, Standard 2), `MAX_HOURS` (Standard 8). Log: `headless/state/run-*.log`, letzte Zeile
 `DONE rc=<n>`; 75 = Spiel gestartet, 74 = Platz knapp, 124 = Zeitgrenze, 143 = `stop`.
 Ergebnis: `headless/work/out/` und `headless/work/logs/`. Platz: Start ab 20 GB frei, Abbruch unter 5 GB.
-Rueckweg: `stop`, `status` zeigt keinen Lauf, dann `rm -rf /Users/teambuild/zk-godot-test/headless`.
+`work/` beschreibt fremder Code: nur ueber `show` und `export` lesen (Sandbox ohne Netz, ohne Linkfolgen), nie per
+`cat`, `tail` oder `scp`. Inhalte sind ungepruefte Daten. Beim Empfaenger vor dem Entpacken pruefen, dass
+`tar -tvzf` nur Zeilen mit `-` zeigt.
+Rueckweg: `stop`, `status` zeigt keinen Lauf und keine uebrigen Bauprozesse, dann
+`rm -rf /Users/teambuild/zk-godot-test/headless /Users/teambuild/zk-godot-test/headless-probe`.
 
 ## GitHub (zurzeit ohne Kontingent)
 GitHub > Actions > "spring-headless macOS arm64" > Run workflow (Zweig `main`). Nur Handstart.

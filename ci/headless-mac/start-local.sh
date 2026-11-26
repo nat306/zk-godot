@@ -1,7 +1,9 @@
 #!/bin/bash
 # ZKG-80: lokaler Bau von spring-headless auf dem Mac, Konto teambuild, ohne sudo (bash 3.2).
 # Aufruf: start-local.sh precheck | start [fetch|build|all] | status | stop
-# Alles liegt unter ROOT; Rueckweg: stop, dann ROOT loeschen. Gilt erst mit freigegebener ADR-0007-Ergaenzung.
+#         start-local.sh show <Datei unter work> | export <Pfad unter work>... > ergebnis.tar.gz
+# Alles liegt unter ROOT; Rueckweg: stop, dann ROOT und PROBE loeschen. Gilt erst mit freigegebener ADR-0007-Ergaenzung.
+# work/ beschreibt fremder Code: Inhalte daraus nur ueber show und export lesen (Sandbox ohne Netz), nie per cat/scp.
 set -euo pipefail
 
 OWNER=teambuild
@@ -10,6 +12,8 @@ ROOT="$TESTDIR/headless"
 SRC="$ROOT/src"
 STATE="$ROOT/state"
 WORK="$ROOT/work"
+# Nur fuer die Sandbox-Probe: muss ausserhalb von ROOT liegen.
+PROBE="$TESTDIR/headless-probe"
 BREW_PREFIX=/opt/homebrew
 BREW_PACKAGES='cmake ninja ccache gcc pkgconf sdl2 devil minizip sevenzip freetype fontconfig openal-soft libogg libvorbis'
 BUILD_JOBS="${BUILD_JOBS:-2}"
@@ -30,7 +34,7 @@ check_place() {
 	[ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || die 'Nur macOS arm64.'
 	[ "$(id -un)" = "$OWNER" ] && [ "$(id -u)" != 0 ] || die "Nur als Konto $OWNER, nie als root."
 	local path
-	for path in /Users "/Users/$OWNER" "$TESTDIR" "$ROOT" "$SRC" "$STATE" "$WORK" "$HOME" "$TMPDIR" "$ROOT/ccache"; do
+	for path in /Users "/Users/$OWNER" "$TESTDIR" "$ROOT" "$SRC" "$STATE" "$WORK" "$HOME" "$TMPDIR" "$ROOT/ccache" "$PROBE"; do
 		[ ! -L "$path" ] || die "Symlink im Pfad: $path"
 	done
 	[ -d "$TESTDIR" ] && [ -O "$TESTDIR" ] || die "Testordner fehlt oder gehoert nicht $OWNER: $TESTDIR"
@@ -68,7 +72,8 @@ tree() {
 		}'
 }
 
-started() { ps -o lstart= -p "$1" 2>/dev/null || true; }
+# macOS-ps fuellt lstart rechts mit Leerzeichen auf: Leerraum vereinheitlichen, sonst passt run.pid nie.
+started() { ps -o lstart= -p "$1" 2>/dev/null | awk '{ $1 = $1; print }' || true; }
 
 # Beendet nur die eigenen Prozesse unter $1: erst TERM, nach 20 s KILL fuer dieselben (PID und Startzeit).
 kill_tree() {
@@ -129,23 +134,43 @@ sandboxed() {
 		XDG_CACHE_HOME="$HOME/.cache" XDG_CONFIG_HOME="$HOME/.config" XDG_DATA_HOME="$HOME/.local/share" \
 		CCACHE_DIR="$ROOT/ccache" CCACHE_BASEDIR="$WORK" CCACHE_MAXSIZE=2G CCACHE_COMPILERCHECK=content \
 		GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 GIT_ALLOW_PROTOCOL=https \
+		GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0= \
 		PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1 SPRING_WRITEDIR="$ROOT/spring-write" \
 		xcrun_nocache=1 BREW_PREFIX="$BREW_PREFIX" BUILD_JOBS="$BUILD_JOBS" \
 		/usr/bin/sandbox-exec -D ROOT="$ROOT" -D SRC="$SRC" -D STATE="$STATE" -D DEVROOT="$devroot" -p "$profile" "$@"
 }
 
-# Die Sandbox muss im Bauordner schreiben lassen und daneben (noch im Testordner) Lesen und Schreiben sperren.
-probe_sandbox() {
-	local outside ok=1
-	outside="$(mktemp "$TESTDIR/.zkg80-probe.XXXXXX")"
+# Die Sandbox muss im Bauordner schreiben lassen und daneben (noch im Testordner) Lesen, Schreiben und
+# Verlinken sperren, ebenso Signale nach aussen und in nonet das Netz. Subshell: der trap raeumt auch bei Abbruch auf.
+probe_sandbox() (
+	outside='' ok=1
+	trap '[ -z "$outside" ] || rm -f "$outside"; rm -f "$SRC/.probe" "$TMPDIR/probe-link"; rmdir "$PROBE" 2>/dev/null || true' EXIT
+	trap 'exit 1' HUP INT TERM
+	fail() { echo "Sandbox-Probe: $*" >&2; ok=0; }
+	mkdir -p "$PROBE" || exit 1
+	outside="$(mktemp "$PROBE/probe.XXXXXX")" || exit 1
 	echo probe > "$outside"
-	(sandboxed nonet /bin/sh -c ': > "$1" && rm "$1"' sh "$TMPDIR/probe") || ok=0
-	if (sandboxed nonet /bin/cat "$outside") > /dev/null 2>&1; then ok=0; fi
-	if (sandboxed nonet /bin/sh -c 'echo x >> "$1"' sh "$outside") > /dev/null 2>&1; then ok=0; fi
-	if (sandboxed nonet /bin/sh -c ': > "$1"' sh "$SRC/.probe") > /dev/null 2>&1; then ok=0; fi
-	[ "$(cat "$outside")" = probe ] || ok=0
-	rm -f "$outside" "$SRC/.probe"
+	(sandboxed nonet /bin/sh -c ': > "$1" && rm "$1"' sh "$TMPDIR/probe") || fail 'Schreiben im Bauordner geht nicht'
+	if (sandboxed nonet /bin/cat "$outside") > /dev/null 2>&1; then fail 'Lesen ausserhalb moeglich'; fi
+	if (sandboxed nonet /bin/cat "/System/Volumes/Data$outside") > /dev/null 2>&1; then
+		fail 'Lesen ueber /System/Volumes/Data moeglich'
+	fi
+	if (sandboxed nonet /bin/sh -c 'echo x >> "$1"' sh "$outside") > /dev/null 2>&1; then fail 'Schreiben ausserhalb moeglich'; fi
+	if (sandboxed nonet /bin/ln "$outside" "$TMPDIR/probe-link") > /dev/null 2>&1; then fail 'Hardlink nach aussen moeglich'; fi
+	if (sandboxed nonet /bin/sh -c ': > "$1"' sh "$SRC/.probe") > /dev/null 2>&1; then fail 'Schreiben in src moeglich'; fi
+	if (sandboxed nonet /bin/sh -c 'kill -0 "$1"' sh "$$") > /dev/null 2>&1; then fail 'Signal nach aussen moeglich'; fi
+	# Gegenprobe mit Netz, sonst beweist der Fehlschlag in nonet nichts.
+	(sandboxed net /usr/bin/nc -z -G 3 github.com 443) > /dev/null 2>&1 || fail 'github.com:443 nicht erreichbar, Netzsperre nicht pruefbar'
+	if (sandboxed nonet /usr/bin/nc -z -G 3 github.com 443) > /dev/null 2>&1; then fail 'Netz trotz nonet'; fi
+	[ "$(cat "$outside")" = probe ] || fail 'Probedatei veraendert'
 	[ "$ok" = 1 ]
+)
+
+# In der Sandbox darf git keinen Anmeldehelfer (Schluesselbund) kennen; nur der leere Eintrag ist erlaubt.
+probe_git() {
+	local helpers rc=0
+	helpers="$( (sandboxed nonet /usr/bin/git config --get-all credential.helper) )" || rc=$?
+	case "$rc" in 0 | 1) [ -z "$helpers" ] ;; *) return 1 ;; esac
 }
 
 running_pid() { # PID des laufenden eigenen Laufs, sonst Rueckgabe 1
@@ -177,7 +202,7 @@ precheck() {
 	for tool in cmake ninja ccache; do
 		[ -x "$BREW_PREFIX/bin/$tool" ] || bad "$BREW_PREFIX/bin/$tool"
 	done
-	for tool in /usr/bin/sandbox-exec /usr/bin/git; do
+	for tool in /usr/bin/sandbox-exec /usr/bin/git /usr/bin/nc; do
 		[ -x "$tool" ] || bad "$tool"
 	done
 	command -v python3 > /dev/null || bad python3
@@ -190,6 +215,7 @@ precheck() {
 	if [ "${1:-}" != run ] && running_pid > /dev/null; then bad "Lauf aktiv, PID $(running_pid)"; fi
 	[ "$failed" = 0 ] || die 'Vorpruefung nicht bestanden.'
 	probe_sandbox || die 'Sandbox-Probe nicht bestanden.'
+	probe_git || die 'git kennt in der Sandbox einen Anmeldehelfer (credential.helper) oder ist nicht pruefbar.'
 	say "Vorpruefung bestanden (frei ${free} GB, RAM $(($(sysctl -n hw.memsize) / 1073741824)) GB, Jobs ${BUILD_JOBS})."
 }
 
@@ -256,6 +282,67 @@ start() {
 	echo "Abbruch: /bin/bash $SRC/start-local.sh stop"
 }
 
+# Zeigt (nur PID und Name) Prozesse des eigenen Kontos, die unter keinem sshd haengen und nicht diese Abfrage
+# sind, z. B. abgekoppelte Bauprozesse. Beendet nichts.
+leftovers() {
+	local list
+	list="$(ps -c -x -U "$OWNER" -o pid= -o ppid= -o comm=)" || { echo 'Prozessliste nicht lesbar'; return 0; }
+	printf '%s\n' "$list" | awk -v self="$$" '{
+			pid = $1; parent[pid] = $2; name = $0
+			sub(/^[ \t]*[0-9]+[ \t]+[0-9]+[ \t]+/, "", name); sub(/[ \t]+$/, "", name)
+			names[pid] = name; order[++n] = pid
+		}
+		END {
+			print "Uebrige Prozesse des Kontos (ausserhalb sshd):"
+			for (i = 1; i <= n; i++) {
+				p = order[i]; skip = 0; split("", seen)
+				for (q = p; (q in parent) && !(q in seen); q = parent[q]) {
+					seen[q] = 1
+					if (q == self || names[q] ~ /^sshd/) { skip = 1; break }
+				}
+				if (!skip) { print "  " p " " names[p]; found = 1 }
+			}
+			if (!found) print "  keine"
+		}'
+}
+
+# Laeuft vollstaendig in der Sandbox (cwd work). Gibt nur regulaere Dateien mit genau einem Verweis aus und
+# folgt keinem Symlink; die Sandbox sperrt zusaetzlich alles unter /Users ausserhalb von ROOT.
+READER='set -euo pipefail
+mode=$1
+shift
+for path; do
+	part=$path
+	while [ "$part" != . ]; do
+		[ ! -L "$part" ] || { echo "ABBRUCH: Symlink im Pfad: $part" >&2; exit 1; }
+		part=$(dirname "$part")
+	done
+	[ -e "$path" ] || { echo "ABBRUCH: fehlt unter work: $path" >&2; exit 1; }
+done
+if [ "$mode" = show ]; then
+	[ -f "$1" ] && [ -n "$(find "$1" -prune -type f -links 1)" ] ||
+		{ echo "ABBRUCH: keine einfache regulaere Datei: $1" >&2; exit 1; }
+	exec cat "$1"
+fi
+find "$@" ! -type d \( ! -type f -o ! -links 1 \) -exec printf "uebersprungen (Link oder Sonderdatei): %s\n" {} \; >&2
+[ -n "$(find "$@" -type f -links 1)" ] || { echo "ABBRUCH: keine regulaeren Dateien." >&2; exit 1; }
+find "$@" -type f -links 1 -print0 | tar --null -czf - -T -'
+
+# read_work <show|export> <Pfad unter work>...
+read_work() {
+	local mode="$1" path
+	shift
+	[ "$#" -ge 1 ] || die "$mode: Pfad unter work fehlt."
+	[ "$mode" != show ] || [ "$#" = 1 ] || die 'show: genau eine Datei.'
+	for path; do
+		case "$path" in '' | . | /* | -* | ./* | *[!A-Za-z0-9._/+-]*) die "Unzulaessiger Pfad: $path" ;; esac
+		case "/$path/" in */../* | */./* | *//*) die "Unzulaessiger Pfad: $path" ;; esac
+	done
+	check_place
+	[ -d "$WORK" ] || die "Fehlt: $WORK"
+	(sandboxed nonet /bin/bash -c "$READER" reader "$mode" "$@")
+}
+
 status() {
 	local pid log last=
 	check_place
@@ -271,6 +358,7 @@ status() {
 		du -sk "$ROOT" | awk '{ printf "Belegt: %.1f GB\n", $1 / 1048576 }'
 		echo "Frei: $(free_gb) GB"
 	fi
+	leftovers
 }
 
 stop() {
@@ -292,8 +380,9 @@ start) start "${2:-all}" ;;
 _run) run "${2:?Phase fehlt}" ;;
 status) status ;;
 stop) stop ;;
+show | export) read_work "$@" ;;
 *)
-	echo 'Aufruf: start-local.sh precheck | start [fetch|build|all] | status | stop' >&2
+	echo 'Aufruf: start-local.sh precheck | start [fetch|build|all] | status | stop | show <Datei> | export <Pfad>...' >&2
 	exit 2
 	;;
 esac
