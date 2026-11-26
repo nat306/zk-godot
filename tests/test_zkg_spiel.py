@@ -7,6 +7,7 @@ nachgebaut. Belegt die Skriptlogik, nicht das Verhalten von macOS, Zero-K oder G
 Aufruf: python3 tests/test_zkg_spiel.py [-k Name]   (ZKG_BASH=<Pfad> fuer eine andere bash)
 """
 import hashlib
+import io
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
@@ -23,6 +25,9 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 START = os.path.join(REPO, "launcher", "macos", "zkg-spiel.command")
 README = os.path.join(REPO, "launcher", "macos", "README.md")
 BASH = os.environ.get("ZKG_BASH", "/bin/bash")
+sys.path.insert(0, os.path.dirname(START))
+sys.dont_write_bytecode = True
+import paket  # noqa: E402
 
 COMMON = r'''#!/usr/bin/python3 -I
 import os, sys, json
@@ -126,10 +131,19 @@ for p in paths:
 open(T + "/fake/uchg", "w").write("".join(p + "\n" for p in sorted(cur)))
 ''',
     "chmod": r'''
-if any(gesperrt(p) for p in sys.argv[2:]):
+args = sys.argv[1:]
+rekursiv = args[:2] == ["-R", "-N"]
+if rekursiv:
+    args = args[1:]
+paths = args[1:]
+if rekursiv:
+    for p in list(paths):
+        for d, dirs, files in os.walk(p):
+            paths += [os.path.join(d, n) for n in dirs + files]
+if any(gesperrt(p) for p in paths):
     sys.exit(1)
-if sys.argv[1] == "-N":
-    rest = [l for l in lines("acl") if l.split("\t", 1)[0] not in sys.argv[2:]]
+if args[0] == "-N":
+    rest = [l for l in lines("acl") if l.split("\t", 1)[0] not in paths]
     open(T + "/fake/acl", "w").write("".join(l + "\n" for l in rest))
 else:
     os.execv("/usr/bin/chmod", ["chmod"] + sys.argv[1:])
@@ -274,8 +288,9 @@ class Base(unittest.TestCase):
         write(self.ai + "/AIInfo.lua", "x")
         write(self.ai + "/libSkirmishAI.dylib", "x")
         write(self.zk + "/packages/p", "paket")
-        files = {"client/project.godot": "projekt", "client/main.gd": "code",
-                 "bridge/recoil/zkg_bridge.lua": "widget",
+        files = {"client/project.godot": "alter client", "client/main.gd": "alt",
+                 "bridge/recoil/zkg_bridge.lua": "altes widget",
+                 "assets-extern/abgeleitet/modelle/a.gltf": "modell",
                  "assets-extern/original/maps/red_comet/red_comet.sd7": "karte"}
         manifest = ""
         for rel, text in files.items():
@@ -286,14 +301,24 @@ class Base(unittest.TestCase):
         os.chmod(self.hier, 0o700)
         os.chmod(self.daten, 0o700)
         self.script = self.hier + "/zkg-spiel.command"
+        self.prog = self.hier + "/programm"
+        daten = {rel[len("assets-extern/"):]: text.encode() for rel, text in files.items()
+                 if rel.startswith("assets-extern/")}
+        self.programm = {"client/project.godot": b"projekt", "client/main.gd": b"code",
+                         "bridge/recoil/zkg_bridge.lua": b"widget", "assets-extern/manifest.json": b"{}",
+                         "assets-extern/.gdignore": b"", "daten.sha256": paket.liste(daten)}
+        self.programm["paket.sha256"] = paket.liste(self.programm)
+        for rel, data in self.programm.items():
+            write(self.prog + "/" + rel, data.decode(), 0o600)
         self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
-        self.fake("uchg", self.hier, self.script)
+        self.fake("uchg", self.hier, self.script, self.prog)
 
     def install_copy(self, dest, manifest_sum):
         with open(START) as f:
             text = f.read()
         subst = {"PATH": self.T + "/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SHARE": self.share, "APP": self.app,
-                 "MANIFEST_SUM": manifest_sum, "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3}
+                 "MANIFEST_SUM": manifest_sum, "PAKET_SUM": hashlib.sha256(self.programm["paket.sha256"]).hexdigest(),
+                 "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3}
         for k, v in subst.items():
             text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
             self.assertEqual(n, 1, k)
@@ -382,7 +407,12 @@ class Normalfall(Base):
             for k in ("SPRING_WRITEDIR", "DYLD_INSERT_LIBRARIES", "BASH_ENV"):
                 self.assertNotIn(k, e)
         self.assertFalse(os.path.exists(self.T + "/boese.lief"))
-        self.assertIn(self.share + "/client", g["argv"])
+        stand = self.daten + "/stand/assets-extern"
+        self.assertEqual(g["argv"][1:4], ["--print-fps", "--path", self.prog + "/client"])
+        self.assertEqual(g["argv"][-2:], ["--", "--assets=" + stand])
+        self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "manifest.json",
+                                               "original/maps/red_comet/red_comet.sd7"])
+        self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
         for text in ("StartPosType=3;", "MapName=Red Comet;", "GameType=zk:stable;",
                      "ShortName=1052188CircuitAINormal64;", "Version=stable;"):
             self.assertIn(text, s["script"])
@@ -516,19 +546,19 @@ class Ablehnung(Base):
         self.nothing_written()
 
     def test_nicht_gesperrt(self):
-        for rows in ((), (self.hier,), (self.script,)):
+        for rows in ((), (self.hier, self.prog), (self.script, self.prog), (self.hier, self.script)):
             self.fake("uchg", *rows)
             self.refused("nicht gesperrt")
         self.nothing_written()
 
     def test_acl_auf_eigenen_orten(self):
         write(self.daten + "/x", "x")
-        for p in (self.hier, self.script, self.daten, self.daten + "/x"):
+        for p in (self.hier, self.script, self.daten, self.daten + "/x", self.prog, self.prog + "/client/main.gd"):
             self.fake("acl", p + "\tuser:teambuild inherited allow list,add_file")
             self.refused("Zusatzrechte")
 
     def test_fremder_eigentuemer(self):
-        for p in (self.hier, self.script, self.daten):
+        for p in (self.hier, self.script, self.daten, self.prog):
             self.fake("owner", p + "\t503")
             self.refused("gehoert nicht dir")
 
@@ -551,6 +581,56 @@ class Ablehnung(Base):
         shutil.copy(self.script, other)
         self.script = other
         self.refused("fehlt")
+
+    def programm_kaputt(self, text):
+        self.refused(text)
+        self.nothing_written()
+
+    def test_programm_fehlt(self):
+        shutil.rmtree(self.prog)
+        self.programm_kaputt("fehlt oder ist eine Verknuepfung")
+
+    def test_programm_veraendert(self):
+        write(self.prog + "/client/main.gd", "anders", 0o600)
+        self.programm_kaputt("Pruefsummen weichen ab")
+
+    def test_programm_anderer_stand(self):
+        with open(self.prog + "/paket.sha256", "a") as f:
+            f.write("\n")
+        self.programm_kaputt("anderer Stand als diese Startdatei")
+
+    def test_programm_zusaetzliche_datei(self):
+        write(self.prog + "/client/override.cfg", "boese", 0o600)
+        self.programm_kaputt("zusaetzliche oder fehlende Dateien")
+
+    def test_programm_ds_store_stoert_nicht(self):
+        write(self.prog + "/client/.DS_Store", "x", 0o600)
+        self.assertEqual(self.run_start()[0], 0)
+
+    def test_programm_verknuepfung(self):
+        os.symlink("/etc/hosts", self.prog + "/client/x.gd")
+        self.programm_kaputt("fremde oder unsichere Eintraege")
+
+    def test_programm_schreibbar(self):
+        os.chmod(self.prog + "/client/main.gd", 0o620)
+        self.programm_kaputt("fremde oder unsichere Eintraege")
+
+    def test_daten_passen_nicht(self):
+        # Testaufbau in sich stimmig, aber andere Grafikdaten als die vom Paket gebundenen
+        rel = "assets-extern/abgeleitet/modelle/a.gltf"
+        old = sha(self.share + "/" + rel)
+        write(self.share + "/" + rel, "neues modell")
+        m = self.share + "/zkg-manifest.sha256"
+        with open(m) as f:
+            text = f.read().replace(old, sha(self.share + "/" + rel))
+        write(m, text)
+        os.chmod(self.script, 0o700)
+        self.fake("uchg")
+        self.install_copy(self.script + ".neu", sha(m))
+        os.replace(self.script + ".neu", self.script)
+        self.fake("uchg", self.hier, self.script, self.prog)
+        self.refused("Grafikdaten passen nicht")
+        self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
 
     def test_baum_veraendert(self):
         write(self.share + "/client/main.gd", "anders")
@@ -743,17 +823,30 @@ class Einrichtung(Base):
         super().setUp()
         shutil.rmtree(self.hier)
         self.fake("uchg")
-        self.source = self.T + "/home/teambuild/start/zkg-spiel.command"
+        self.source = self.T + "/home/teambuild/start/zkg-spiel-paket.tar.gz"
         os.makedirs(os.path.dirname(self.source))
-        self.install_copy(self.source, sha(self.share + "/zkg-manifest.sha256"))
+        self.startdatei = self.T + "/quelle.command"
+        self.install_copy(self.startdatei, sha(self.share + "/zkg-manifest.sha256"))
+        self.packe()
 
-    def block(self, expected):
+    def packe(self):
+        with open(self.startdatei, "rb") as f:
+            start = f.read()
+        entries = {"programm/" + n: v for n, v in self.programm.items()}
+        entries["zkg-spiel.command"] = start
+        with open(self.source, "wb") as f:
+            f.write(paket.archiv(entries))
+
+    def summen(self):
+        return sha(self.startdatei), sha(self.source)
+
+    def block(self, start_sum, paket_sum):
         with open(README) as f:
-            block = re.search(r"```bash\n(\(\n.*?\n\))\n```", f.read(), re.S).group(1)
-        old = "/Users/teambuild/zk-godot-test/start/zkg-spiel.command"
+            text = f.read()
+        block = paket.block(text, start_sum, paket_sum)
+        old = "/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz"
         self.assertEqual(block.count(old), 1)
-        self.assertEqual(block.count("S=PRUEFSUMME\n"), 1)
-        block = block.replace(old, '"%s"' % self.source).replace("S=PRUEFSUMME", "S=" + expected)
+        block = block.replace(old, '"%s"' % self.source)
         env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin")
         del env["BASH_ENV"]
         return subprocess.run([BASH, "-c", block], env=env, capture_output=True, text=True, timeout=30).stdout
@@ -763,17 +856,57 @@ class Einrichtung(Base):
         self.fake("acl", self.hier + "\tuser:teambuild allow add_file",
                   self.daten + "\tuser:teambuild inherited allow add_file")
         for _ in range(2):
-            out = self.block(sha(self.source))
+            out = self.block(*self.summen())
             self.assertIn("FERTIG", out)
             self.assertNotIn("ABBRUCH", out)
         with open(self.T + "/fake/acl") as f:
             self.assertEqual(f.read(), "")
         self.assertEqual(os.stat(self.script).st_mode & 0o777, 0o500)
         self.assertEqual(os.stat(self.daten).st_mode & 0o777, 0o700)
+        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "programm", "zkg-spiel.command"])
         with open(self.T + "/fake/uchg") as f:
-            self.assertEqual(set(f.read().split("\n")) - {""}, {self.hier, self.script})
+            locked = set(f.read().split("\n")) - {""}
+        self.assertLessEqual({self.hier, self.script, self.prog, self.prog + "/client/main.gd"}, locked)
+        self.assertNotIn(self.daten, locked)
         rc, out = self.run_start()
         self.assertEqual(rc, 0, out)
+
+    def test_update_von_fassung_ohne_programm(self):
+        # Stand m2: nur Startdatei und daten, beide Orte gesperrt; Spielstaende bleiben.
+        write(self.script, "alt", 0o500)
+        write(self.daten + "/bot-cai", "")
+        os.chmod(self.daten, 0o700)
+        self.fake("uchg", self.hier, self.script)
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        self.assertTrue(os.path.exists(self.daten + "/bot-cai"))
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_paket_aus_dem_repo(self):
+        # Das echte Paket: einrichten und pruefen, dass die enthaltene Startdatei den enthaltenen Ordner bindet.
+        with open(START, "rb") as f:
+            start = f.read()
+        prog = paket.programm(REPO)
+        self.assertEqual(paket.wert(start.decode(), "PAKET_SUM"), hashlib.sha256(prog["paket.sha256"]).hexdigest())
+        entries = {"programm/" + n: v for n, v in prog.items()}
+        entries["zkg-spiel.command"] = start
+        data = paket.archiv(entries)
+        self.assertEqual(data, paket.archiv(dict(reversed(list(entries.items())))))
+        with open(self.source, "wb") as f:
+            f.write(data)
+        out = self.block(hashlib.sha256(start).hexdigest(), sha(self.source))
+        self.assertIn("FERTIG", out)
+        r = subprocess.run("cd '%s' && sha256sum --strict -c paket.sha256" % self.prog, shell=True,
+                           capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(tree(self.prog)), sorted(prog))
+        for need in ("client/project.godot", "client/main.tscn", "bridge/recoil/zkg_bridge.lua",
+                     "assets-extern/manifest.json"):
+            self.assertIn(need, prog)
+        with tarfile.open(fileobj=io.BytesIO(data)) as t:
+            for m in t:
+                self.assertTrue(m.isfile() or m.isdir(), m.name)
+                self.assertTrue(m.name.split("/")[0] in ("programm", "zkg-spiel.command"), m.name)
 
     def entfernen(self):
         with open(README) as f:
@@ -785,35 +918,91 @@ class Einrichtung(Base):
         self.assertFalse(os.path.exists(self.hier))
 
     def test_entfernen_nach_einrichtung(self):
-        self.assertIn("FERTIG", self.block(sha(self.source)))
+        self.assertIn("FERTIG", self.block(*self.summen()))
         self.entfernen()
 
+    def abbruch(self, start_sum, paket_sum):
+        out = self.block(start_sum, paket_sum)
+        self.assertIn("ABBRUCH", out)
+        self.assertNotIn("FERTIG", out)
+        return out
+
     def test_entfernen_ohne_startdatei(self):
-        digest = sha(self.source)
+        sums = self.summen()
         os.remove(self.source)
-        self.assertIn("ABBRUCH", self.block(digest))
+        self.abbruch(*sums)
         self.assertTrue(os.path.isdir(self.hier))
         self.assertFalse(os.path.exists(self.script))
         self.entfernen()
 
-    def test_falsche_pruefsumme(self):
-        out = self.block("0" * 64)
-        self.assertIn("ABBRUCH", out)
-        self.assertNotIn("FERTIG", out)
+    def test_falsche_paketsumme_wird_nicht_entpackt(self):
+        self.abbruch(self.summen()[0], "0" * 64)
+        self.assertFalse(os.path.exists(self.script))
+        self.assertFalse(os.path.exists(self.prog))
+        self.assertIn("FERTIG", self.block(*self.summen()))
+
+    def test_falsche_startsumme(self):
+        self.abbruch("0" * 64, self.summen()[1])
         self.assertEqual(os.stat(self.script).st_mode & 0o111, 0)
 
     def test_quelle_fehlt(self):
-        digest = sha(self.source)
+        sums = self.summen()
         os.remove(self.source)
-        out = self.block(digest)
-        self.assertIn("ABBRUCH", out)
+        self.abbruch(*sums)
         self.assertFalse(os.path.exists(self.script))
 
     def test_ziel_ist_verknuepfung(self):
         os.symlink(self.T + "/tmp", self.hier)
-        out = self.block(sha(self.source))
-        self.assertIn("ABBRUCH", out)
+        self.abbruch(*self.summen())
         self.assertEqual(os.listdir(self.T + "/tmp"), [])
+
+
+class Paket(unittest.TestCase):
+    def setUp(self):
+        self.T = tempfile.mkdtemp(prefix="zkg-paket-")
+        self.addCleanup(shutil.rmtree, self.T)
+
+    def test_bauen_zweimal_gleich(self):
+        # aus dem letzten Commit; ungespeicherte Aenderungen an Startdatei oder Anleitung zaehlen nicht
+        a = paket.bauen(REPO, "HEAD", self.T + "/a")
+        b = paket.bauen(REPO, "HEAD", self.T + "/b")
+        self.assertEqual(a, b)
+        self.assertEqual(tree(self.T + "/a"), tree(self.T + "/b"))
+        r = subprocess.run("cd '%s/a' && sha256sum --strict -c SHA256SUMS" % self.T, shell=True, capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(self.T + "/a/nutzer-block.sh") as f:
+            block = f.read()
+        self.assertIn("S=" + a["startdatei"] + "\n", block)
+        self.assertIn("P=" + a["paket"] + "\n", block)
+        self.assertNotIn("PRUEFSUMME_", block)
+        subprocess.run([BASH, "-n", self.T + "/a/nutzer-block.sh"], check=True)
+
+    def test_falsche_bindung(self):
+        with open(START) as f:
+            start = f.read()
+        with self.assertRaises(paket.Fehler):
+            paket.wert(start + "PAKET_SUM=1\n", "PAKET_SUM")
+        echt = paket.programm
+
+        def anders(repo):
+            prog = echt(repo)
+            prog["paket.sha256"] += b"\n"
+            return prog
+        paket.programm = anders
+        self.addCleanup(setattr, paket, "programm", echt)
+        with self.assertRaisesRegex(paket.Fehler, "andere Dateiliste"):
+            paket.bauen(REPO, "HEAD", self.T + "/c")
+        self.assertFalse(os.path.exists(self.T + "/c"))
+
+    def test_installierter_stand(self):
+        prog = {"daten.sha256": b"aa  abgeleitet/x\n"}
+        write(self.T + "/zkg-manifest.sha256", "aa  assets-extern/abgeleitet/x\n")
+        start = "MANIFEST_SUM=%s\n" % sha(self.T + "/zkg-manifest.sha256")
+        self.assertEqual(paket.pruefe_installiert(self.T, start, prog), 1)
+        with self.assertRaisesRegex(paket.Fehler, "nicht unveraendert"):
+            paket.pruefe_installiert(self.T, start, {"daten.sha256": b"bb  abgeleitet/x\n"})
+        with self.assertRaisesRegex(paket.Fehler, "MANIFEST_SUM"):
+            paket.pruefe_installiert(self.T, "MANIFEST_SUM=0\n", prog)
 
 
 class Datei(unittest.TestCase):

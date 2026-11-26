@@ -1,7 +1,8 @@
 #!/bin/bash -p
 # zkg-spiel: ein Spiel 1 gegen Bot auf Red Comet, per Doppelklick im eigenen Mac-Konto, ohne sudo (ZKG-57).
-# Liest: Zero-K.app und Zero-K-Datenordner (Engine, Spiel), root-eigener Baum von zkg-gui (Godot, Client,
-# Widget, Karte). Schreibt: nur in den Ordner "daten" neben dieser Datei; Godot legt zusaetzlich seine
+# Liest: Zero-K.app und Zero-K-Datenordner (Engine, Spiel), root-eigener Baum von zkg-gui (nur Godot, Karte
+# und Modelle, ZKG-15) und den Ordner "programm" neben dieser Datei (3D-Fenster, Widget, Asset-Liste).
+# Schreibt: nur in den Ordner "daten" neben dieser Datei; Godot legt zusaetzlich seine
 # ueblichen Nutzerdaten unter ~/Library/Application Support/Godot an. Beendet nur selbst gestartete Prozesse.
 # Einrichtung und Pruefsumme: launcher/macos/README.md. Muss mit bash 3.2 laufen.
 set -u
@@ -11,10 +12,13 @@ LC_ALL=C
 export LC_ALL
 umask 077
 
-# --- feste Orte und gebundener Stand (zk-godot c2b18a0) ---
+# --- feste Orte und gebundener Stand ---
+# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 0e7f599,
+# Protokoll v1), gebaut mit launcher/macos/paket.py.
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
+PAKET_SUM=e25849c2b39bf1d8c49e8bd73ad058840dd5478236c5ad5571bce0d653e948d9
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -24,8 +28,7 @@ NACHLAUF=15
 SPRING=$APP/Contents/MacOS/spring
 DATA=$APP/Contents/Resources/data
 GODOT=$SHARE/Godot.app/Contents/MacOS/Godot
-MAPFILE=$SHARE/assets-extern/original/maps/red_comet/red_comet.sd7
-WIDGET=$SHARE/bridge/recoil/zkg_bridge.lua
+KARTE=original/maps/red_comet/red_comet.sd7
 
 LOG=
 LOCK=
@@ -114,18 +117,22 @@ ICH=$(id -u)
 HIER=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P) || die "Ort dieser Datei nicht lesbar."
 SELBST=$HIER/$(basename "$0")
 OWN=$HIER/daten
+PROG=$HIER/programm
+CLIENT=$PROG/client
+WIDGET=$PROG/bridge/recoil/zkg_bridge.lua
+STAND=$OWN/stand/assets-extern
 EINRICHTEN="Bitte den Einrichtungsschritt aus der Anleitung wiederholen."
 
 erlaubende_acl() { ls -lde "$@" 2>/dev/null | grep -Eq '^ *[0-9]+: .* allow '; }
 # Eigener, geschuetzter Ort: sonst koennte ein anderes Konto Datei oder Spielordner austauschen.
-for p in "$HIER" "$SELBST" "$OWN"; do
+for p in "$HIER" "$SELBST" "$OWN" "$PROG"; do
   [ -e "$p" ] && [ ! -L "$p" ] || die "$p fehlt oder ist eine Verknuepfung. $EINRICHTEN"
   [ "$(stat -f %u "$p")" = "$ICH" ] || die "$p gehoert nicht dir. $EINRICHTEN"
   [ $(( 8#$(stat -f %Lp "$p") & 8#022 )) -eq 0 ] || die "$p ist fuer andere schreibbar. $EINRICHTEN"
   ls -lde "$p" >/dev/null 2>&1 || die "Rechte nicht lesbar: $p"
   if erlaubende_acl "$p"; then die "$p hat Zusatzrechte fuer andere Konten. $EINRICHTEN"; fi
 done
-for p in "$HIER" "$SELBST"; do
+for p in "$HIER" "$SELBST" "$PROG"; do
   case ",$(stat -f %Sf "$p")," in *,uchg,*) ;; *) die "$p ist nicht gesperrt. $EINRICHTEN" ;; esac
 done
 fremd=$(find "$OWN" \( ! -user "$ICH" -o -type l \) -print 2>/dev/null) || die "$OWN nicht vollstaendig pruefbar."
@@ -133,6 +140,14 @@ fremd=$(find "$OWN" \( ! -user "$ICH" -o -type l \) -print 2>/dev/null) || die "
 acls=$(find "$OWN" -acl -exec ls -lde {} + 2>/dev/null) || die "$OWN nicht vollstaendig pruefbar."
 if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
   die "Im Spielordner liegen Dateien mit Zusatzrechten fuer andere Konten."
+fi
+fremd=$(find "$PROG" \( ! -user "$ICH" -o \( ! -type f ! -type d \) -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null) \
+  || die "$PROG nicht vollstaendig pruefbar."
+[ -z "$fremd" ] || die "Im Programmordner liegen fremde oder unsichere Eintraege: $(printf '%s\n' "$fremd" | head -n 3)
+$EINRICHTEN"
+acls=$(find "$PROG" -acl -exec ls -lde {} + 2>/dev/null) || die "$PROG nicht vollstaendig pruefbar."
+if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
+  die "Im Programmordner liegen Dateien mit Zusatzrechten fuer andere Konten. $EINRICHTEN"
 fi
 
 # Laeuft schon etwas? Alle Konten. Es wird nichts beendet.
@@ -186,11 +201,25 @@ say "Pruefe den Testaufbau (dauert einige Sekunden) ..."
 ist=$(shasum -a 256 < "$SHARE/zkg-manifest.sha256" | cut -d' ' -f1)
 [ "$ist" = "$MANIFEST_SUM" ] || die "$NEU (anderer Stand als diese Startdatei; neue Startdatei noetig)"
 (cd "$SHARE" && shasum -a 256 -c zkg-manifest.sha256 >/dev/null 2>&1) || die "$NEU (Pruefsummen weichen ab)"
-for f in "$MAPFILE" "$WIDGET" "$SHARE/client/project.godot"; do [ -s "$f" ] || die "$NEU ($f fehlt)"; done
+[ -s "$SHARE/assets-extern/$KARTE" ] || die "$NEU (Karte fehlt)"
 [ -x "$GODOT" ] || die "$NEU (Godot fehlt)"
 codesign --verify --deep --strict "$SHARE/Godot.app" >/dev/null 2>&1 || die "$NEU (Godot-Signatur ungueltig)"
 sig=$(codesign -dv "$SHARE/Godot.app" 2>&1) || die "$NEU (Godot-Signatur nicht lesbar)"
 grep -qx "TeamIdentifier=$GODOT_TEAM" <<< "$sig" || die "$NEU (Godot-Signatur von anderem Herausgeber)"
+
+# Programmordner: Dateiliste an diese Startdatei gebunden, Inhalt geprueft, keine zusaetzliche Datei
+# (Godot wuerde z. B. eine hineingelegte override.cfg lesen).
+KAPUTT="Der Ordner $PROG fehlt oder ist veraendert. $EINRICHTEN"
+[ -f "$PROG/paket.sha256" ] || die "$KAPUTT (Dateiliste fehlt)"
+ist=$(shasum -a 256 < "$PROG/paket.sha256" | cut -d' ' -f1)
+[ "$ist" = "$PAKET_SUM" ] || die "$KAPUTT (anderer Stand als diese Startdatei)"
+(cd "$PROG" && shasum -a 256 -c paket.sha256 >/dev/null 2>&1) || die "$KAPUTT (Pruefsummen weichen ab)"
+soll=$(cut -c67- "$PROG/paket.sha256" | sort) || die "$KAPUTT"
+ist=$(cd "$PROG" && find . -type f ! -name .DS_Store ! -path ./paket.sha256 | sed 's|^\./||' | sort) || die "$KAPUTT"
+[ "$ist" = "$soll" ] || die "$KAPUTT (zusaetzliche oder fehlende Dateien)"
+for f in "$WIDGET" "$CLIENT/project.godot" "$PROG/daten.sha256" "$PROG/assets-extern/manifest.json"; do
+  [ -s "$f" ] || die "$KAPUTT ($f fehlt)"
+done
 
 # --- ab hier wird geschrieben, nur unter $OWN ---
 # Bekannte Luecke: Starten zwei Laeufe fast gleichzeitig, kann der zweite die noch leere Sperre des ersten
@@ -216,7 +245,15 @@ shasum -a 256 < "$SELBST" | cut -d' ' -f1 > "$LOG/startdatei.sha256"
 say "Pruefsumme dieser Startdatei: $(cat "$LOG/startdatei.sha256")"
 : > "$LOG/marke" || die "Protokoll nicht beschreibbar."
 
-cp -f "$MAPFILE" "$W/maps/red_comet.sd7" || die "Karte nicht kopierbar."
+# Asset-Ordner fuer das 3D-Fenster bei jedem Start neu: unveraenderte Daten aus dem Testaufbau, Asset-Liste
+# aus dem Programmordner. daten.sha256 bindet die kopierten Daten.
+say "Stelle die Grafikdaten zusammen ..."
+rm -rf "$OWN/stand" && mkdir -p "$STAND" \
+  && cp -R "$SHARE/assets-extern/abgeleitet" "$SHARE/assets-extern/original" "$STAND/" \
+  && cat "$PROG/assets-extern/manifest.json" > "$STAND/manifest.json" || die "Grafikdaten nicht kopierbar."
+(cd "$STAND" && shasum -a 256 -c "$PROG/daten.sha256" >/dev/null 2>&1) \
+  || die "$NEU (Grafikdaten passen nicht zu diesem Stand)"
+cp -f "$STAND/$KARTE" "$W/maps/red_comet.sd7" || die "Karte nicht kopierbar."
 cp -f "$WIDGET" "$W/LuaUI/Widgets/zkg_bridge.lua" || die "Widget nicht kopierbar."
 # Das Spiel schreibt eigene Einstellungen in diese Datei; nur ersetzen, wenn die Freischaltung fehlt.
 Z=$W/LuaUI/Config/ZK_data.lua
@@ -306,7 +343,8 @@ sauberer_start() {
 }
 
 say "Starte das 3D-Fenster ..."
-( cd "$LOG" && sauberer_start "$GODOT" --print-fps --path "$SHARE/client" --log-file "$LOG/godot-engine.log" ) \
+( cd "$LOG" && sauberer_start "$GODOT" --print-fps --path "$CLIENT" --log-file "$LOG/godot-engine.log" \
+    -- --assets="$STAND" ) \
   > "$LOG/godot.log" 2>&1 < /dev/null &
 GPID=$!
 i=0

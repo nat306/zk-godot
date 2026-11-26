@@ -14,49 +14,74 @@ Stand: auf Linux mit nachgebauten Mac-Befehlen getestet (`python3 tests/test_zkg
 ## Was du brauchst
 
 - Zero-K liegt in Programme (`/Applications/Zero-K.app`) und wurde schon einmal normal gestartet.
-- Der Testaufbau vom letzten Mal ist noch installiert (`/usr/local/share/zkg-gui`, Stand c2b18a0). Daraus kommen Godot, 3D-Fenster, Widget und Karte.
-- Das Team hat die Datei nach `/Users/teambuild/zk-godot-test/start/zkg-spiel.command` gelegt.
+- Der Testaufbau vom letzten Mal ist noch installiert (`/usr/local/share/zkg-gui`, Stand c2b18a0). Daraus kommen nur noch Godot, die Karte und die Grafikdaten. Er wird nicht veraendert.
+- Das Team hat das Paket nach `/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz` gelegt. Darin sind die Startdatei und der neue Stand von 3D-Fenster und Verbindungsstueck.
 
 ## Einmal einrichten
 
-Programm "Terminal" oeffnen, den ganzen Block kopieren, einfuegen, Eingabetaste. Nimm den Block aus der **Nachricht des Teams an dich**, nicht aus einer Datei auf dem Mac. Er muss zur Pruefsumme in der Nachricht passen.
+Wenn schon ein Spiel laeuft: erst beenden. Programm "Terminal" oeffnen, den ganzen Block kopieren, einfuegen, Eingabetaste. Nimm den Block aus der **Nachricht des Teams an dich**, nicht aus einer Datei auf dem Mac. Er muss zu den Pruefsummen in der Nachricht passen.
 
 ```bash
 (
-Z="$HOME/ZKG-Spiel"; F="$Z/zkg-spiel.command"
-S=PRUEFSUMME
+Z="$HOME/ZKG-Spiel"; F="$Z/zkg-spiel.command"; R="$Z/programm"; A="$Z/paket.tar.gz"
+S=PRUEFSUMME_STARTDATEI
+P=PRUEFSUMME_PAKET
 if [ -e "$Z" ] || [ -L "$Z" ]; then
   [ -d "$Z" ] && [ ! -L "$Z" ] && [ -O "$Z" ] || { echo "ABBRUCH: $Z ist nicht dein Ordner, dem Team melden"; exit 1; }
-  chflags nouchg "$Z" && { [ ! -f "$F" ] || chflags nouchg "$F"; } || exit 1
+  chflags nouchg "$Z" && { [ ! -f "$F" ] || chflags nouchg "$F"; } &&
+  { [ ! -d "$R" ] || [ -L "$R" ] || chflags -R nouchg "$R"; } || { echo "ABBRUCH: Sperre nicht loesbar, dem Team melden"; exit 1; }
 else
   mkdir -m 700 "$Z" || exit 1
 fi
-chmod -N "$Z" && chmod 700 "$Z" && rm -f "$F" &&
-cp -X /Users/teambuild/zk-godot-test/start/zkg-spiel.command "$F" && chmod -N "$F" && chmod 400 "$F" &&
+chmod -N "$Z" && chmod 700 "$Z" && rm -rf "$F" "$R" "$A" &&
+cp -X /Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz "$A" && chmod -N "$A" && chmod 600 "$A" &&
+[ "$(shasum -a 256 < "$A" | cut -d' ' -f1)" = "$P" ] &&
+( umask 077 && tar -xzf "$A" -C "$Z" zkg-spiel.command programm ) && rm -f "$A" &&
+chmod -R -N "$F" "$R" && chmod 400 "$F" &&
 { [ -d "$Z/daten" ] || mkdir "$Z/daten"; } && [ ! -L "$Z/daten" ] && [ -O "$Z/daten" ] &&
 chmod -N "$Z/daten" && chmod 700 "$Z/daten" &&
-chflags uchg "$F" "$Z" &&
+chflags -R uchg "$R" && chflags uchg "$F" "$Z" &&
 [ "$(shasum -a 256 < "$F" | cut -d' ' -f1)" = "$S" ] &&
 chflags nouchg "$F" && chmod 500 "$F" && chflags uchg "$F" &&
-echo "FERTIG: Pruefsumme stimmt ($S)" && open "$Z" ||
+echo "FERTIG: Pruefsummen stimmen ($S)" && open "$Z" ||
 echo "ABBRUCH: nicht starten, dem Team melden"
 )
 ```
 
-Am Ende muss `FERTIG: Pruefsumme stimmt` stehen. Dann oeffnet sich der Ordner `ZKG-Spiel` in deinem Benutzerordner. Bei `ABBRUCH` nichts starten.
+Am Ende muss `FERTIG: Pruefsummen stimmen` stehen. Dann oeffnet sich der Ordner `ZKG-Spiel` in deinem Benutzerordner. Bei `ABBRUCH` nichts starten. Eine fruehere Fassung wird dabei ersetzt, dein Ordner `daten` (Einstellungen, Protokolle) bleibt.
 
-Was der Block tut: Er kopiert die Datei in einen Ordner, der dir gehoert, nimmt anderen Konten die Rechte daran, sperrt Datei und Ordner gegen Aenderungen und vergleicht die Pruefsumme.
+Was der Block tut: Er kopiert das Paket in einen Ordner, der dir gehoert, nimmt anderen Konten die Rechte daran, vergleicht die Pruefsumme, packt erst dann aus, sperrt Startdatei, Ordner `programm` und Spielordner gegen Aenderungen und vergleicht die Pruefsumme der Startdatei.
 
 ## Spielen
 
 1. Zero-K beenden, falls es laeuft. Andere grosse Programme schliessen (der Mac hat nur 8 GB Speicher).
 2. Im Ordner `ZKG-Spiel` **doppelt auf `zkg-spiel.command` klicken**. Ein Terminalfenster zeigt, was passiert.
-3. Warten: zuerst erscheint das 3D-Fenster, dann Zero-K. Das Laden kann einige Minuten dauern. Fragt macOS nach einer Erlaubnis, lies die Frage und sag dem Team, was gefragt wurde.
-4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los.
-5. Im 3D-Fenster kannst du bisher eigene Einheiten anklicken und bewegen. Bauen und alles andere geht im Zero-K-Fenster. Zero-K nicht minimieren, falls das Spiel dann stockt.
-6. Beenden: Zero-K beenden **oder** das 3D-Fenster schliessen **oder** im Terminal Control-C. Das jeweils andere wird mit beendet. Warte auf `Fertig`.
+3. Warten: Es prueft erst die Dateien, dann erscheint das 3D-Fenster, dann Zero-K. Das Laden kann einige Minuten dauern. Fragt macOS nach einer Erlaubnis, lies die Frage und sag dem Team, was gefragt wurde.
+4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los. **Gespielt wird im 3D-Fenster.** Zero-K laeuft daneben mit und rechnet das Spiel; nicht minimieren, falls das Spiel dann stockt.
+5. Beenden: Zero-K beenden **oder** das 3D-Fenster schliessen **oder** im Terminal Control-C. Das jeweils andere wird mit beendet. Warte auf `Fertig`.
 
 Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beendet, was die Datei nicht selbst gestartet hat.
+
+## Bedienung im 3D-Fenster
+
+| Was | Wie |
+| --- | --- |
+| Einheit waehlen | Linksklick; mit Umschalt dazu; Rahmen ziehen; Doppelklick = alle gleichen |
+| Bewegen, Angreifen, Reparieren | Rechtsklick (Mac: auch Control-Klick) auf Boden, Gegner oder eigene Einheit; mit Umschalt anhaengen |
+| Befehle | Knoepfe unten links oder Tasten M (bewegen), F (Kampfbewegung), P (Patrouille), T (angreifen), R (reparieren), X (halt) |
+| Bauen | Bauer waehlen, Gebaeude im Menue anklicken, auf die Karte linksklicken; Umschalt = mehrere; `[` `]` oder R dreht; Rechtsklick oder Esc bricht ab |
+| Fabrik | Einheit im Menue anklicken: +1, mit Umschalt +5, mit Control oder Command +20, mit Alt nach vorn; Rechtsklick nimmt heraus |
+| Kamera | mit mittlerer Maustaste ziehen, zwei Finger auf dem Trackpad, W A S D oder Pfeile; Q und E drehen; Rad oder Zwei-Finger-Zoom; Leertaste zeigt die Auswahl |
+| Bildrate anzeigen | Taste **B** (oben links; nochmal B blendet aus) |
+| Abbrechen | Esc |
+
+Oben links steht die Spielzeit, oben in der Mitte Metall und Energie.
+
+## Was noch fehlt
+
+- Das Menue unten links ist **noch nicht das Menue von Zero-K**, sondern ein eigenes, einfaches.
+- Es gibt **keine Animationen aus Zero-K**. Laufende Einheiten zeigen nur ein einfaches, nachgebautes Gangbild, Windrad und Radar drehen sich.
+- Nichts davon wurde bisher auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
 
 ## Vor einem Start pruefen (wenn du sicher sein willst)
 
@@ -65,6 +90,8 @@ shasum -a 256 ~/ZKG-Spiel/zkg-spiel.command
 ```
 
 Die lange Zeichenfolge muss genau der aus der Nachricht des Teams entsprechen. Die Datei zeigt beim Start auch selbst eine Pruefsumme an; eine ausgetauschte Datei koennte diese Anzeige aber faelschen. Verlass dich auf den Befehl oben.
+
+Den Ordner `programm` prueft die Startdatei bei jedem Start selbst gegen ihre eingebaute Liste.
 
 Ob Ordner und Datei noch gesperrt sind, zeigt dir ersatzweise dieser Befehl (er aendert nichts):
 
@@ -91,7 +118,8 @@ Das Terminalfenster nennt den Grund hinter `ABBRUCH:`. Stuerzt das 3D-Fenster wa
 ## Was die Datei anfasst
 
 - Schreibt in `~/ZKG-Spiel/daten`. Godot legt zusaetzlich seine ueblichen Dateien unter `~/Library/Application Support/Godot` an.
-- Liest Zero-K, deinen Zero-K-Ordner und `/usr/local/share/zkg-gui`. Nach jedem Lauf steht in `zero-k-ordner-geaendert.txt`, ob sich im Zero-K-Ordner waehrenddessen etwas geaendert hat (soll leer sein).
+- Legt bei jedem Start die Grafikdaten (etwa 80 MB) neu nach `~/ZKG-Spiel/daten/stand`.
+- Liest Zero-K, deinen Zero-K-Ordner, `~/ZKG-Spiel/programm` und `/usr/local/share/zkg-gui`. Nach jedem Lauf steht in `zero-k-ordner-geaendert.txt`, ob sich im Zero-K-Ordner waehrenddessen etwas geaendert hat (soll leer sein).
 - Diese Liste beschreibt, was die Datei tun soll. Was sie duerfte, steht oben unter "Bevor du es benutzt" (Einzelheiten: ADR-Entwurf 0009 in der Ablage des Teams).
 
 ## Entfernen
@@ -106,8 +134,9 @@ Das geht auch, wenn beim Einrichten abgebrochen wurde und die Startdatei fehlt. 
 
 Neue Fassung ausliefern:
 
-1. `sha256sum launcher/macos/zkg-spiel.command` im gepruefteten Commit bilden.
-2. Datei nach `/Users/teambuild/zk-godot-test/start/zkg-spiel.command` kopieren und dort die Pruefsumme zuruecklesen. Dieser Schreibort ist eine Ergaenzung zu ADR 0007 (ADR-Entwurf 0009) und braucht vorher die Zustimmung des Nutzers.
-3. Dem Nutzer im Chat den Block oben schicken, `PRUEFSUMME` durch den Wert aus Schritt 1 ersetzt, dazu die zwei Punkte aus "Bevor du es benutzt" im Wortlaut.
+1. Aendert sich Client, Widget oder Asset-Liste: `STAND` in `launcher/macos/paket.py` auf den neuen Commit setzen und `PAKET_SUM` in der Startdatei nachziehen (`paket.py` nennt den Wert).
+2. Commit, dann `python3 launcher/macos/paket.py <neuer Ordner> --installiert <Ordner branch/ aus zkg-bundle.sh>`. Der Ordner enthaelt Paket, Pruefsummen, Nutzerblock und Anleitung.
+3. `zkg-spiel-paket.tar.gz` nach `/Users/teambuild/zk-godot-test/start/` kopieren und dort die Pruefsumme zuruecklesen (Kopierplan; Ergaenzung zu ADR 0007 in ADR 0009, dem Ablageort hat der Nutzer zugestimmt).
+4. Dem Nutzer im Chat `nutzer-block.sh` schicken, dazu die zwei Punkte aus "Bevor du es benutzt" im Wortlaut.
 
-Die Datei bindet den Stand unter `/usr/local/share/zkg-gui` ueber `MANIFEST_SUM`. Wird dort ein neuer Stand installiert, braucht es eine neue Startdatei mit neuer Pruefsumme.
+Die Startdatei bindet den Testaufbau unter `/usr/local/share/zkg-gui` ueber `MANIFEST_SUM` und den Ordner `programm` ueber `PAKET_SUM`. Aendert sich eines davon, braucht es eine neue Startdatei.
