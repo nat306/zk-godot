@@ -28,3 +28,7 @@ Das Spielende wird von außen ausgelöst: Prüfprogramm oder Starter legen `zkg_
 - Nur im Mock: Das Befehlsfeld `mock_fail` mit `order_rejected` oder `internal` erzwingt diese Fehlerantworten.
 
 Einheitenwerte, Katalog, Metallpunkte und Verhalten (Bewegung in gerader Linie, fester Bau-, Schadens- und Schusstakt, 16-Elmo-Bauraster) sind erfunden und stark vereinfacht. Ein grüner Lauf gegen den Mock sagt nichts über die echte Engine.
+
+## Messung (ZKG-71)
+
+- `python3 -B tests/probe/run.py window|headless --engine <Ordner> --data <Ordner> --out <neuer Ordner>` misst den Chili-Menü-Baum (`WG.Chili.Screen0`) im laufenden Zero-K mit dem nur lesenden Widget `tests/probe/zkg_probe.lua` (ZKG-71, ADR 0010 P0). Echter Engine-Lauf von etwa 5 Minuten, rund 5,5 GB RAM mit Fenster, nur einer gleichzeitig; kein Teil der normalen Tests.
