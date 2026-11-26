@@ -16,12 +16,14 @@ var panel: Control = null  # command_panel.gd: Anker links
 var tiles := {}   # Schluessel -> Tile
 var signature := ""
 var single := {}  # Einheit bei Einzelauswahl
+var drawn := []   # zuletzt gezeichnete Werte: neu gezeichnet wird nur bei Aenderung
 
 func setup(world: WorldState, pictures: Portraits, commands: Control) -> void:
 	state = world
 	portraits = pictures
 	panel = commands
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	theme = Style.tooltip_theme()
 	visible = false
 
 func _process(_delta: float) -> void:
@@ -62,9 +64,13 @@ func _process(_delta: float) -> void:
 			_show(tile, "picture", portraits.texture(queue[i]["def"]))
 			var making: Dictionary = single.get("producing", {})
 			_show(tile, "progress", making["build"] if i == 0 and making.get("def") == queue[i]["def"] else -1.0)
-	var left := 12.0 + (panel.size.x + 8.0 if panel.visible else 0.0)
-	position = Vector2(left, get_viewport_rect().size.y - size.y - 12)
-	queue_redraw()
+	var margin: float = panel.MARGIN
+	var left := margin + (panel.size.x + 8.0 if panel.visible else 0.0)
+	position = Vector2(left, get_viewport_rect().size.y - size.y - margin)
+	var values := [signature, size, single.get("hp"), single.get("build")]
+	if values != drawn:
+		drawn = values
+		queue_redraw()
 
 func _rebuild(keys: Array) -> void:
 	for child in get_children():
@@ -108,17 +114,16 @@ static func _show(tile: Control, field: String, value) -> void:
 		tile.queue_redraw()
 
 func _draw() -> void:
-	Style.box(self, Rect2(Vector2.ZERO, size), Style.PANEL, 12, Style.EDGE)
+	Style.panel(self, Rect2(Vector2.ZERO, size))
 	if single.is_empty():
 		return
 	var type: Dictionary = state.catalog.info(single["defid"])
-	Style.text(self, Vector2(94, 30), state.catalog.human(single["defid"]), 15, Style.TEXT, HORIZONTAL_ALIGNMENT_LEFT, 164)
+	Style.text(self, Vector2(94, 28), state.catalog.human(single["defid"]), 16, Style.TEXT, HORIZONTAL_ALIGNMENT_LEFT,
+		164, true)
 	if single.has("hp"):
 		var hp: float = single["hp"]
-		draw_rect(Rect2(94, 42, 156, 9), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(94, 42, 156 * hp, 9), Health.color(hp))
+		Style.bar(self, Rect2(94, 40, 156, 10), hp, Health.color(hp))
 		if type.get("health", 0.0) > 0.0:
-			Style.text(self, Vector2(94, 70), "%d / %d" % [roundi(hp * type["health"]), type["health"]], 12, Style.DIM)
+			Style.text(self, Vector2(94, 68), "%d / %d" % [roundi(hp * type["health"]), type["health"]], 12, Style.TEXT)
 	if single.has("build"):
-		draw_rect(Rect2(94, 76, 156, 5), Color(0, 0, 0, 0.6))
-		draw_rect(Rect2(94, 76, 156 * single["build"], 5), Style.ACCENT)
+		Style.bar(self, Rect2(94, 76, 156, 6), single["build"], Style.ACCENT)

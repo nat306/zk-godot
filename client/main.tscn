@@ -1,36 +1,7 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=3 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://view/hud.gd" id="2"]
-
-[sub_resource type="StyleBoxFlat" id="chip"]
-bg_color = Color(0.05, 0.07, 0.1, 0.72)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
-content_margin_left = 12.0
-content_margin_top = 5.0
-content_margin_right = 14.0
-content_margin_bottom = 5.0
-
-[sub_resource type="StyleBoxFlat" id="dot"]
-bg_color = Color(1, 1, 1, 1)
-corner_radius_top_left = 5
-corner_radius_top_right = 5
-corner_radius_bottom_right = 5
-corner_radius_bottom_left = 5
-
-[sub_resource type="StyleBoxFlat" id="toast"]
-bg_color = Color(0.45, 0.08, 0.07, 0.85)
-corner_radius_top_left = 14
-corner_radius_top_right = 14
-corner_radius_bottom_right = 14
-corner_radius_bottom_left = 14
-content_margin_left = 14.0
-content_margin_top = 5.0
-content_margin_right = 14.0
-content_margin_bottom = 5.0
 
 [node name="Main" type="Node3D"]
 script = ExtResource("1")
@@ -39,12 +10,15 @@ script = ExtResource("1")
 script = ExtResource("2")
 
 [node name="Chip" type="PanelContainer" parent="UI"]
-offset_left = 12.0
-offset_top = 12.0
-offset_right = 100.0
-offset_bottom = 44.0
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -96.0
+offset_top = 8.0
+offset_right = -8.0
+offset_bottom = 40.0
+grow_horizontal = 0
 mouse_filter = 2
-theme_override_styles/panel = SubResource("chip")
 
 [node name="Row" type="HBoxContainer" parent="UI/Chip"]
 layout_mode = 2
@@ -56,11 +30,9 @@ custom_minimum_size = Vector2(10, 10)
 layout_mode = 2
 size_flags_vertical = 4
 mouse_filter = 2
-theme_override_styles/panel = SubResource("dot")
 
 [node name="Text" type="Label" parent="UI/Chip/Row"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.86, 0.9, 0.95, 1)
 theme_override_font_sizes/font_size = 14
 
 [node name="Toast" type="Label" parent="UI"]
@@ -74,5 +46,4 @@ offset_right = 60.0
 offset_bottom = 100.0
 grow_horizontal = 2
 theme_override_font_sizes/font_size = 14
-theme_override_styles/normal = SubResource("toast")
 horizontal_alignment = 1

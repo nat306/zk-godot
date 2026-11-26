@@ -1,15 +1,30 @@
 extends RefCounted
-# Theme-Daten der Oberflaeche (ADR 0011): an einer Stelle Farben der heutigen Anzeige. Widgets lesen sie
-# ueber style.gd. Die Entwuerfe zur Auswahl stehen in theme_variants.gd und sind noch nicht eingebaut.
+# Theme der Oberflaeche (ADR 0011): Stil A "Glas" (Nutzerwahl, ZKG-89). Ruhige, durchscheinende Flaechen mit
+# runden Ecken und weichem Schatten, Akzent Eisblau; bewusst ohne Weichzeichner (Bildzeit).
+# Nur hier stehen Farben und Formmasse; Widgets lesen sie ueber style.gd.
+# Masse in Pixeln der Basisgroesse 1280 x 720.
 
-const PANEL := Color(0.045, 0.062, 0.095, 0.86)
-const EDGE := Color(0.45, 0.65, 0.85, 0.22)
-const TILE := Color(0.1, 0.135, 0.19, 0.95)
-const TILE_HOVER := Color(0.17, 0.24, 0.34, 0.98)
-const ACCENT := Color(0.35, 0.8, 1.0)
-const TEXT := Color(0.9, 0.94, 0.98)
-const DIM := Color(0.62, 0.69, 0.78)
-const METAL := Color(0.72, 0.82, 0.92)
-const ENERGY := Color(1.0, 0.82, 0.22)
-const GOOD := Color(0.38, 0.92, 0.5)
-const BAD := Color(1.0, 0.42, 0.36)
+const PANEL := Color(0.055, 0.078, 0.118, 0.80)
+const EDGE := Color(0.62, 0.80, 1.0, 0.16)
+const SHEEN := Color(1.0, 1.0, 1.0, 0.15)     # Lichtkante oben auf Flaechen
+const SHADOW := Color(0.0, 0.0, 0.0, 0.35)
+const SLOT := Color(1.0, 1.0, 1.0, 0.025)     # leerer Platz im Raster
+const TILE := Color(0.62, 0.76, 0.98, 0.085)
+const TILE_HOVER := Color(0.62, 0.78, 1.0, 0.19)
+const TILE_ACTIVE := Color(0.28, 0.72, 1.0, 0.34)
+const TRACK := Color(0.0, 0.0, 0.0, 0.45)     # Grund eines Balkens
+const BADGE := Color(0.02, 0.04, 0.07, 0.82)  # Taste und Anzahl auf Bildern
+const ACCENT := Color(0.40, 0.82, 1.0)
+const TEXT := Color(0.93, 0.96, 1.0)
+const DIM := Color(0.64, 0.72, 0.83)
+const KEY := Color(0.80, 0.91, 1.0)
+const METAL := Color(0.74, 0.84, 0.95)
+const ENERGY := Color(1.0, 0.82, 0.24)
+const GOOD := Color(0.40, 0.92, 0.55)
+const BAD := Color(1.0, 0.43, 0.38)
+
+const RADIUS := 10        # Flaechen
+const TILE_RADIUS := 6    # Kacheln
+const SHADOW_SIZE := 9
+const SHADOW_DROP := 3.0
+const EMBOLDEN := 0.6     # fette Schrift aus der Standardschrift

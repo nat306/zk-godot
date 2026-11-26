@@ -15,7 +15,7 @@ func setup(world: WorldState) -> void:
 	state = world
 	visible = false
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	position = Vector2(12, 56)
+	position = Vector2(8, 8)
 	size = Vector2(150, 30)
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -45,5 +45,5 @@ func _process(_delta: float) -> void:
 	queue_redraw()
 
 func _draw() -> void:
-	Style.box(self, Rect2(Vector2.ZERO, size), Style.PANEL, 10, Style.EDGE)
+	Style.panel(self, Rect2(Vector2.ZERO, size))
 	Style.text(self, Vector2(12, 20), text, 12, Style.TEXT, HORIZONTAL_ALIGNMENT_LEFT, size.x - 16)

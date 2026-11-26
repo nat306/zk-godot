@@ -1,24 +1,35 @@
 extends RefCounted
-# Gemeinsame Bausteine der Oberflaeche: Flaechen, Text und gezeichnete Symbole (keine Bilddateien).
-# Die Farben stehen in theme.gd.
+# Gemeinsame Bausteine der Oberflaeche: Flaechen, Balken, Text und gezeichnete Symbole (keine Bilddateien).
+# Farben und Masse stehen in theme.gd.
 
 const UiTheme := preload("res://widgets/shared/theme.gd")
 const PANEL := UiTheme.PANEL
 const EDGE := UiTheme.EDGE
+const SLOT := UiTheme.SLOT
 const TILE := UiTheme.TILE
 const TILE_HOVER := UiTheme.TILE_HOVER
+const TILE_ACTIVE := UiTheme.TILE_ACTIVE
+const TRACK := UiTheme.TRACK
+const BADGE := UiTheme.BADGE
 const ACCENT := UiTheme.ACCENT
 const TEXT := UiTheme.TEXT
 const DIM := UiTheme.DIM
+const KEY := UiTheme.KEY
 const METAL := UiTheme.METAL
 const ENERGY := UiTheme.ENERGY
 const GOOD := UiTheme.GOOD
 const BAD := UiTheme.BAD
+const RADIUS := UiTheme.RADIUS
+const TILE_RADIUS := UiTheme.TILE_RADIUS
 
 static var boxes := {}
+static var strong: FontVariation = null
+static var tips: Theme = null
 
-static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := 8, border := Color(0, 0, 0, 0), width := 1) -> void:
-	var key := "%s %d %s %d" % [color.to_html(), radius, border.to_html(), width]
+# Gecachte StyleBox: einmal je Aussehen angelegt, danach nur noch gezeichnet.
+static func stylebox(color: Color, radius := TILE_RADIUS, border := Color(0, 0, 0, 0), width := 1,
+		shadow := 0) -> StyleBoxFlat:
+	var key := "%s %d %s %d %d" % [color.to_html(), radius, border.to_html(), width, shadow]
 	if not boxes.has(key):
 		var s := StyleBoxFlat.new()
 		s.bg_color = color
@@ -26,14 +37,68 @@ static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := 8, bord
 		if border.a > 0.0:
 			s.border_color = border
 			s.set_border_width_all(width)
+		if shadow > 0:
+			s.shadow_size = shadow
+			s.shadow_color = UiTheme.SHADOW
+			s.shadow_offset = Vector2(0, UiTheme.SHADOW_DROP)
 		boxes[key] = s
-	canvas.draw_style_box(boxes[key], rect)
+	return boxes[key]
+
+static func box(canvas: CanvasItem, rect: Rect2, color: Color, radius := TILE_RADIUS, border := Color(0, 0, 0, 0),
+		width := 1) -> void:
+	canvas.draw_style_box(stylebox(color, radius, border, width), rect)
+
+# Glasflaeche eines Menues: durchscheinend, Rand, weicher Schatten, Lichtkante oben.
+static func panel(canvas: CanvasItem, rect: Rect2, fade := 1.0) -> void:
+	canvas.draw_style_box(stylebox(Color(PANEL, PANEL.a * fade), RADIUS, Color(EDGE, EDGE.a * fade), 1,
+		UiTheme.SHADOW_SIZE if fade >= 1.0 else 0), rect)
+	canvas.draw_line(rect.position + Vector2(RADIUS, 1.5), Vector2(rect.end.x - RADIUS, rect.position.y + 1.5),
+		Color(UiTheme.SHEEN, UiTheme.SHEEN.a * fade), 1.0)
+
+# Runder Balken, part 0..1.
+static func bar(canvas: CanvasItem, rect: Rect2, part: float, color: Color) -> void:
+	var radius := ceili(rect.size.y / 2.0)
+	box(canvas, rect, TRACK, radius)
+	if part > 0.0:
+		box(canvas, Rect2(rect.position, Vector2(maxf(rect.size.y, rect.size.x * minf(part, 1.0)), rect.size.y)),
+			color, radius)
+
+# Verlauf von durchsichtig (oben) nach color (unten), damit Schrift auf Bildern lesbar bleibt.
+static func shade(canvas: CanvasItem, rect: Rect2, color: Color) -> void:
+	var clear := Color(color, 0.0)
+	canvas.draw_polygon(PackedVector2Array([rect.position, Vector2(rect.end.x, rect.position.y),
+		rect.end - Vector2(0, 3), rect.end - Vector2(3, 0), Vector2(rect.position.x + 3, rect.end.y),
+		Vector2(rect.position.x, rect.end.y - 3)]), PackedColorArray([clear, clear, color, color, color, color]))
+
+static func bold_font() -> Font:
+	if strong == null:
+		strong = FontVariation.new()
+		strong.base_font = ThemeDB.fallback_font
+		strong.variation_embolden = UiTheme.EMBOLDEN
+	return strong
+
+static func text_width(value: String, size: int, bold := false) -> float:
+	var font: Font = bold_font() if bold else ThemeDB.fallback_font
+	return font.get_string_size(value, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 
 static func text(canvas: CanvasItem, at: Vector2, value: String, size: int, color := TEXT,
-		align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0) -> void:
-	var font := ThemeDB.fallback_font
-	canvas.draw_string_outline(font, at, value, align, width, size, 4, Color(0, 0, 0, 0.7 * color.a))
+		align := HORIZONTAL_ALIGNMENT_LEFT, width := -1.0, bold := false) -> void:
+	var font: Font = bold_font() if bold else ThemeDB.fallback_font
 	canvas.draw_string(font, at, value, align, width, size, color)
+
+# Tooltips im selben Stil; als theme eines Menues gesetzt, gilt es fuer dessen Kacheln.
+static func tooltip_theme() -> Theme:
+	if tips == null:
+		tips = Theme.new()
+		var s: StyleBoxFlat = stylebox(Color(PANEL, 0.98), TILE_RADIUS, EDGE).duplicate()
+		s.content_margin_left = 9.0
+		s.content_margin_right = 9.0
+		s.content_margin_top = 5.0
+		s.content_margin_bottom = 5.0
+		tips.set_stylebox("panel", "TooltipPanel", s)
+		tips.set_color("font_color", "TooltipLabel", TEXT)
+		tips.set_font_size("font_size", "TooltipLabel", 13)
+	return tips
 
 # Symbol "name" mittig in "at" mit halber Kantenlaenge r.
 static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color: Color) -> void:
@@ -49,6 +114,8 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 		for i in range(0, points.size(), 2):
 			list.append(p.call(points[i], points[i + 1]))
 		canvas.draw_colored_polygon(list, color)
+		list.append(list[0])
+		canvas.draw_polyline(list, color, 1.0, true)  # glatte Kanten ohne 2D-MSAA
 	match name:
 		"move":
 			line.call([-0.8, 0.0, 0.55, 0.0])
