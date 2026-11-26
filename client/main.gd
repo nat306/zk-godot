@@ -2,6 +2,7 @@ extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
 # Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v1).
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
+# Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)
 # Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
 # Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
@@ -11,6 +12,7 @@ const WorldView := preload("res://view/world_view.gd")
 const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const PlayTest := preload("res://play_test.gd")
+const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
 const ResourceBar := preload("res://ui/resource_bar.gd")
 const CommandPanel := preload("res://ui/command_panel.gd")
@@ -59,6 +61,11 @@ func _ready() -> void:
 		test = PlayTest.new()
 		add_child(test)
 		test.setup(self, _arg(args, "--ui-shots=", ""))
+	var couple := _arg(args, "--couple-test=", "")
+	if couple != "":
+		test = CoupleTest.new()
+		add_child(test)
+		test.setup(self, couple)
 	var shots := _arg(args, "--shots=", "")
 	if shots != "":
 		var run := Shots.new()

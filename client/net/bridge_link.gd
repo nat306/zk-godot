@@ -1,5 +1,5 @@
 extends RefCounted
-# Verbindung (protocol/PROTOCOL.md v0): lauscht auf 127.0.0.1:47800, rahmt Zeilen, liefert JSON-Objekte
+# Verbindung (protocol/PROTOCOL.md v1): lauscht auf 127.0.0.1:47800, rahmt Zeilen, liefert JSON-Objekte
 # und sendet fertige Nachrichten. Deutet keine Nachricht; kennt weder Szene noch Zustand.
 
 signal connected

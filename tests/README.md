@@ -2,9 +2,20 @@ Tests für Protokoll, Bridge, Client und Asset-Konverter:
 
 - `python3 -B tests/test_protocol.py` prüft den Vertrag v1: `protocol/examples/` und die JSON-Zeilen in `protocol/PROTOCOL.md` gegen die Pflichtfelder, die Beispiele gegen die Ausgabe der Mock-Bridge, dazu die Mock-Bridge selbst (alle Befehlstypen und Fehlercodes samt Prüfreihenfolge, im Prozess und über TCP). Ohne Godot.
 - `python3 -I tests/test_assets.py`: Konverter `tools/zk_assets` an eigenen Minidaten (S3O, Collada samt Achsen und Begleitdatei, Tangenten, Verdeckung, SMF/SMT, DDS, rapid, Negativfälle) und Herkunftszeile samt Hash für jede Datei in `assets-extern/`.
-- `e2e_driver.py` prüft die echte Bridge in einem laufenden Match. Er spricht noch Vertrag v0 und wird mit der Bridge auf v1 umgestellt (Paket B).
+- `GODOT=<Pfad> python3 -B tests/test_client.py`: der Anzeigeclient (`client/play_test.gd`) läuft headless gegen `mock_bridge.py --scene skirmish` und endet mit Exit 0. Braucht Godot 4.7 und den freien Port 47800. Frischer Klon: vorher einmal `<Godot> --headless --path client --import`.
 
-Abnahme eines Anzeigeclients (ersetzt den bisherigen Testmodus `--test-move`): `client/play_test.gd` läuft headless gegen `mock_bridge.py --scene skirmish` und endet mit Exit 0. Die Client-Prüfungen stehen in `tests/test_client.py`. Beide entstehen mit dem Client für v1 (Paket G); bis dahin versteht der Client im Repo nur v0 und läuft nicht gegen diese Mock-Bridge.
+## Mit echter Engine
+
+Beide Läufe brauchen `spring-headless` samt Datenordner mit Zero-K und Karte Red Comet; die Engine belegt etwa 5 GB RAM. Nur ein Lauf gleichzeitig (Port 47800).
+
+`python3 -B tests/couple_run.py client|driver --engine <Engine-Ordner> --data <Datenordner> --out <neuer Ordner> [--godot <Pfad>] [--libs <Ordner>] [--ai CircuitAI|CAI] [--timeout 900]`
+
+Der Starter braucht Linux (`/proc`) und mindestens 4500 MB verfügbaren Speicher. Er baut in `<out>/wd` einen eigenen Schreibordner (Bridge, `zkg_testende.lua`, Freischaltung lokaler Widgets, Startskript mit Gegner-KI), startet Prüfprogramm und Engine, schreibt `test.log`, `engine.log`, `infolog.txt` und `ram.txt` (Speicherverlauf) und beendet nur seine eigenen Prozesse. Sein Exit-Code ist der des Prüfprogramms.
+
+- `client`: echter Godot-Client mit `client/couple_test.gd` (`--couple-test=<Flaggendatei>`). Bedient die Oberfläche mit Maus- und Tastenereignissen (Bewegen, Angriff, Bauen, Fabrik, Spielende) und meldet je Punkt `KOPPLUNG PASS|FAIL|UNGEPRUEFT`; Exit 1 bei jedem FAIL. Headless: Darstellung am Bildschirm ist damit nicht geprüft.
+- `driver`: `e2e_driver.py` (Protokoll v1) spielt den Client und prüft jede Nachricht der Bridge gegen Vertrag und Sichtregeln, dazu Negativfälle, Befehlstypen und Reconnect. Allein aufrufbar: `python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]`; Engine dann selbst starten.
+
+Das Spielende wird von außen ausgelöst: Prüfprogramm oder Starter legen `zkg_ende.flag` an, das Test-Widget zerstört daraufhin alle eigenen Einheiten. Geprüft ist damit nur die Niederlage; das Widget gehört nicht in eine Spielinstallation.
 
 ## Mock-Bridge
 
