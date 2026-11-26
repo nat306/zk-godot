@@ -77,6 +77,11 @@ func unit_ids() -> Array:
 func unit(id: int) -> Dictionary:
 	return _world.units.get(id, {}).duplicate(true)
 
+# Schlanke Liste fuer Uebersichten, ohne tiefe Kopien: je Einheit "id", "defid", "team", "pos", "visibility".
+func marks() -> Array:
+	return _world.units.values().map(func(u): return {"id": u["id"], "defid": u.get("defid", ""),
+		"team": u.get("team", -1), "pos": u["pos"], "visibility": u["visibility"]})
+
 # Offene Ziele einer Einheit (Kopie).
 func orders(id: int) -> Array:
 	return _world.orders.get(id, []).duplicate(true)

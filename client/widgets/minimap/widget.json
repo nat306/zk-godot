@@ -1,0 +1,11 @@
+{
+  "id": "minimap",
+  "api": 1,
+  "platz": "minimap",
+  "ebene": 10,
+  "default": true,
+  "rechte": ["zustand", "absichten"],
+  "tasten": [],
+  "einstellungen": [],
+  "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_minimap.lua"], "version": "v1.14.10.3"}
+}

@@ -13,6 +13,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v1: stellt den Zustand dar und sendet 
 | Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` oder Einfg dreht in die eine, `]` oder Entf in die andere Richtung (R ist wie in Zero-K Reparieren), Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
 | Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt vorn einreihen, Rechtsklick entfernt |
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
+| Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl ([README](widgets/minimap/README.md)) |
 | Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
 | Esc | Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |

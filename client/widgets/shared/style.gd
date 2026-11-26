@@ -19,6 +19,10 @@ const METAL := UiTheme.METAL
 const ENERGY := UiTheme.ENERGY
 const GOOD := UiTheme.GOOD
 const BAD := UiTheme.BAD
+const MAP_GROUND := UiTheme.MAP_GROUND
+const MAP_SHADE := UiTheme.MAP_SHADE
+const MAP_VIEW := UiTheme.MAP_VIEW
+const MAP_SELECTED := UiTheme.MAP_SELECTED
 const RADIUS := UiTheme.RADIUS
 const TILE_RADIUS := UiTheme.TILE_RADIUS
 
