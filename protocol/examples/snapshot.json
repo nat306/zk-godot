@@ -1,0 +1,1 @@
+{"protocol_version":0,"msg":"snapshot","frame":120,"units":[{"id":101,"defid":"armcom","team":0,"pos":[512.0,30.0,640.0],"dir":1.57,"visibility":"own"},{"id":205,"defid":"corcom","team":1,"pos":[2048.0,30.0,1900.0],"dir":0.0,"visibility":"enemy"}]}
