@@ -6,8 +6,8 @@ Protokoll: `protocol/PROTOCOL.md`, Transport: ADR 0005 (TCP, 127.0.0.1:47800, Go
 
 ## Vorab ohne Spiel (jeder Host)
 
-1. Godot 4.7 starten, `client/project.godot` oeffnen, Projekt ausfuehren: Label "Warte auf Bridge ...".
-2. `python3 tests/mock_bridge.py` ausfuehren (etwa 10 s). Erwartung: Label zeigt `hello: Recoil-mock / Zero-K / Mock Map`, steigende `Frame`-Werte und zwei Koerper; Klick auf den blauen waehlt ihn, Klick auf den Boden bewegt ihn.
+1. Godot 4.7 starten, `client/project.godot` oeffnen, Projekt ausfuehren: unten links "Warte auf Bridge".
+2. `python3 tests/mock_bridge.py` ausfuehren (etwa 10 s). Erwartung: Konsole zeigt `hello: Recoil-mock / Zero-K / Mock Map`, unten links steigende `Frame`-Werte, eine blaue eigene Einheit (eine rote gegnerische weiter weg); Klick auf die blaue waehlt sie, Klick auf den Boden bewegt sie.
 
 ## Lokale Widgets ohne Oberflaeche freischalten
 
@@ -40,8 +40,8 @@ return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFir
 ## Erwartete Ausgabe
 
 - Godot-Konsole: `Bridge verbunden`, dann `hello: Recoil ... / Zero-K ... / <Karte>`; nach Klicks `Auswahl: ...`, `move gesendet: ...`, `status: <id>: accepted`.
-- Koerper je Einheit: blau eigene, gruen verbuendete, rot gegnerische, graue Kugel Radar.
-- Label: `hello: ...`, `Frame: N` (30 Frames je Spielsekunde), Einheitenzahl.
+- Laufroboter je Einheit: blau eigene, gruen verbuendete, rot gegnerische; Radar als schwebender grauer Oktaeder.
+- Unten links: `Frame N` (30 Frames je Spielsekunde).
 - Godot beenden: Widget versucht alle 2 s neu zu verbinden, ohne Fehler im Spiel. Godot wieder starten: Verbindung steht wieder, neues hello.
 
 ## Offen

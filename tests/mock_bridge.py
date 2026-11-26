@@ -61,6 +61,7 @@ class Bridge:
             p = self.units[uid]["pos"]
             dx, dz = t[0] - p[0], t[2] - p[2]
             d = math.hypot(dx, dz)
+            if d > 0: self.units[uid]["dir"] = round(math.atan2(dx, dz), 3)
             if d <= dist:
                 p[0], p[2] = t[0], t[2]
                 del self.targets[uid]
