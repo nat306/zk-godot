@@ -1,0 +1,8 @@
+; Godot 4.7 (ungetestet, ZKG-8 M1)
+config_version=5
+
+[application]
+
+config/name="ZK Godot Client"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7")
