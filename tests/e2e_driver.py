@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v1.
+"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v2.
 Spielt den Client auf 127.0.0.1:47800: jede Nachricht wird gegen den Vertrag und die Sichtregeln
-geprueft; dazu Negativfaelle, jeder Befehlstyp, Bauen (Fabrik, Solar, Mex), Produktion, Angriff,
-Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
+geprueft; dazu Negativfaelle, jeder Befehlstyp, Befehlskatalog und Zustandsbefehle, Bauen (Fabrik, Solar,
+Mex), abgebrochene Baustelle fortsetzen, Produktion, Angriff, Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
 
   python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]
   python3 -B tests/e2e_driver.py --widgets <infolog.txt der Engine>
 
---widgets: nur der Befehlsweg ueber die ZK-Widgets (Keep Target, Formationslast). Braucht das Test-Widget
+--widgets: nur der Befehlsweg ueber die ZK-Widgets (Keep Target, Formationslast, gespiegelte Auswahl,
+Widgetfehler). Braucht das Test-Widget
 tests/zkg_probe.lua in der Engine (schaltet Cheats ein), also nur ueber couple_run.py widgets.
 
 --end-wait: so viele Sekunden am Ende auf das Spielende warten (es muss von aussen eintreten).
@@ -48,6 +49,7 @@ class Bridge:
         self.known, self.order, self.seq, self.events = set(), [], 0, []
         self.seen_visible = {}  # unit -> Frame, in dem sie zuletzt eigen, verbuendet oder in Sicht war
         self.max_catalog = 0
+        self.descs = None  # letzte command_descs
 
     def violate(self, text):
         if text not in self.violations:
@@ -70,6 +72,8 @@ class Bridge:
             self.catalog, self.max_catalog = m, len(raw)
         elif kind == "mex_spots":
             self.mex = m
+        elif kind == "command_descs":
+            self.descs = m
         elif kind == "game":
             self.game = m
         elif kind == "snapshot":
@@ -143,13 +147,34 @@ class Bridge:
     def line(self, kind, units, **fields):
         self.seq += 1
         Bridge.next_id += 1
-        m = {"protocol_version": 1, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
+        m = {"protocol_version": 2, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
              "type": kind, "units": units}
         m.update(fields)
         return json.dumps({k: v for k, v in m.items() if v is not DROP}).encode()
 
     def command(self, kind, units, **fields):
         return self.raw(self.line(kind, units, **fields))
+
+    def select(self, units, **change):
+        """select senden; Antwort ist command_descs fuer genau diese Einheiten oder error."""
+        m = {"protocol_version": 2, "msg": "select", "units": units}
+        m.update(change)
+        self.conn.sendall(json.dumps(m).encode() + b"\n")
+        r = self.until(lambda m: m["msg"] == "error" and "command_id" not in m
+                       or m["msg"] == "command_descs" and m["units"] == units, 20)
+        assert r, "keine Antwort auf select"
+        return r
+
+    def desc(self, cid):
+        return next((c for c in (self.descs or {}).get("commands", []) if c["id"] == cid), {})
+
+    def desc_all(self):
+        return (self.descs or {}).get("commands", [])
+
+    def value(self, cid, want, seconds=8):
+        """Wartet, bis der Katalog der Engine den Zustandswert meldet."""
+        ok = lambda: self.desc(cid).get("value") == want
+        return ok() or self.until(lambda m: ok(), seconds) is not None
 
     def of(self, vis=None, defid=None, built=None):
         return sorted((u for u in self.units.values()
@@ -159,7 +184,8 @@ class Bridge:
 DROP = object()  # Feld aus dem Befehl weglassen
 
 def accepted(name, r, units=None):
-    ok = r.get("text") == "accepted" and (units is None or r.get("units") == units)
+    # Uebernimmt ein Widget, nennt die Antwort offered statt units.
+    ok = r.get("text") == "accepted" and (units is None or r.get("units", r.get("offered")) == units)
     return verdict(name, ok, json.dumps(r))
 
 def negatives(b, com, enemy_start):
@@ -168,12 +194,12 @@ def negatives(b, com, enemy_start):
     unknown = 31999
     cases = [
         ("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b"null"), ("bad_json", b"[" * 100),
-        ("bad_version", b.line("move", [com], target=far, protocol_version=0)),
+        ("bad_version", b.line("move", [com], target=far, protocol_version=1)),
         ("bad_message", b.line("move", [com], target=far, msg="status")),
         ("bad_id", b.line("move", [com], target=far, id="a b")),
         ("bad_id", b.line("move", [com], target=far, id="x" * 65)),
         ("bad_seq", b.line("stop", [com], seq=0)),
-        ("bad_seq", b'{"protocol_version":1,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
+        ("bad_seq", b'{"protocol_version":2,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
         ("bad_type", b.line("selfd", [com])),
         ("bad_units", b.line("stop", [])), ("bad_units", b.line("stop", [com, com])),
         ("bad_units", b.line("stop", [-1])), ("bad_units", b.line("stop", list(range(257)))),
@@ -200,6 +226,20 @@ def negatives(b, com, enemy_start):
         ("not_own_unit", b.line("move", [unknown], target=far)),
         ("not_capable", b.line("factory", [com], **{"def": "shieldraid"})),
         ("not_capable", b.line("build", [com], target=far, **{"def": "shieldraid"})),
+        ("bad_param", b.line("move", [com], target=far, right=1)),
+        ("bad_cmd", b.line("cmd", [com])), ("bad_cmd", b.line("cmd", [com], cmd=-5)),
+        ("bad_cmd", b.line("cmd", [com], cmd="45")), ("bad_cmd", b.line("cmd", [com], cmd=45.5)),
+        ("bad_param", b.line("cmd", [com], cmd=45, params=1)),
+        ("bad_param", b.line("cmd", [com], cmd=45, params=["1"])),
+        ("bad_param", b.line("cmd", [com], cmd=45, params=[0] * 9)),
+        ("bad_param", b.line("cmd", [com], cmd=45, params=[1], right=1)),
+        ("not_capable", b.line("cmd", [com], cmd=4711)),
+        ("not_own_unit", b.line("cmd", [unknown], cmd=45, params=[1])),
+        ("bad_value", b.line("cmd", [com], cmd=45)),
+        ("bad_value", b.line("cmd", [com], cmd=45, params=[3])),
+        ("bad_value", b.line("cmd", [com], cmd=45, params=[0.5])),
+        ("bad_value", b.line("cmd", [com], cmd=45, params=[1], right=True)),
+        ("bad_target_unit", b.line("cmd", [com], cmd=20, params=[unknown])),
     ]
     bad = []
     for code, line in cases:
@@ -277,16 +317,108 @@ def factory_tests(b, com, fac, options):
         raider, len(b.of("own", raider, True)), con, len(b.of("own", con, True)), queue_of(b, fac)))
     return raider
 
+FIRE_STATE, REPEAT, RETREAT, PRIORITY, REPAIR, RETREAT_ZONE = 45, 115, 34223, 34220, 40, 10001
+
+def catalog_tests(b, com):
+    """Befehlskatalog der Auswahl und Zustandsbefehle; Rueckgelesen wird ueber command_descs aus der Engine."""
+    r = b.select([com])
+    states = [c for c in r.get("commands", []) if "states" in c]
+    print("Katalog Commander: %d Befehle, davon %d Zustaende" % (len(r.get("commands", [])), len(states)))
+    for c in r.get("commands", []):
+        print("befehl", json.dumps({k: c[k] for k in c if k not in ("tooltip", "units")}))
+    have = {c["id"] for c in states}
+    if not verdict("Katalog: Zustandsbefehle aus der Engine", {FIRE_STATE, REPEAT, RETREAT, PRIORITY} <= have,
+                   "IDs %s" % sorted(have)):
+        return
+    for name, cid, values in (("Feuerzustand", FIRE_STATE, (0, 2)), ("Wiederholen", REPEAT, (1, 0)),
+                              ("Prioritaet", PRIORITY, (2, 0)), ("Rueckzug", RETREAT, (2, 0))):
+        before = b.desc(cid)["value"]
+        for want in values:
+            reply = b.command("cmd", [com], cmd=cid, params=[want])
+            ok = reply.get("text") == "accepted" and b.value(cid, want)
+            b.sleep(1)
+            verdict("cmd %s setzt %d" % (name, want), ok and b.desc(cid)["value"] == want,
+                    "vorher %s, Antwort %s, Stand %s" % (before, json.dumps(reply), b.desc(cid).get("value")))
+        # Schnell hintereinander: ZK darf nicht weiterzaehlen, der letzte Zielwert gilt.
+        replies = [b.command("cmd", [com], cmd=cid, params=[v]) for v in (values[0], values[0], values[1], values[1])]
+        b.sleep(2)
+        verdict("cmd %s schnell wiederholt bleibt absolut" % name,
+                all(x.get("text") == "accepted" for x in replies) and b.desc(cid)["value"] == values[1],
+                "Stand %s erwartet %d" % (b.desc(cid).get("value"), values[1]))
+        b.command("cmd", [com], cmd=cid, params=[before])
+        b.value(cid, before)
+    value = b.desc(FIRE_STATE)["value"]
+    r = b.command("cmd", [com], cmd=FIRE_STATE, params=[7])
+    b.sleep(1)
+    verdict("cmd ungueltiger Wert: bad_value ohne Wirkung", r.get("code") == "bad_value"
+            and b.desc(FIRE_STATE)["value"] == value, json.dumps(r))
+    widget = [c for c in b.desc_all() if c["source"] == "widget"]
+    print("widgeteigene Befehle:", [(c["id"], c["name"]) for c in widget])
+    if verdict("Katalog: widgeteigener Rueckzugsbereich", any(c["id"] == RETREAT_ZONE for c in widget), ""):
+        p = b.units[com]["pos"]
+        r = b.command("cmd", [com], cmd=RETREAT_ZONE, params=[p[0], p[1], p[2]])
+        verdict("cmd widgeteigen: Widget uebernimmt", r.get("via") == "widget" and r.get("offered") == 1
+                and "units" not in r, json.dumps(r))
+    for units in ([com, com], [-1], "x"):
+        r = b.select(units)
+        verdict("select %s: bad_units" % (units,), r.get("code") == "bad_units", json.dumps(r))
+    r = b.select([])
+    verdict("select leer: leerer Katalog", r.get("commands") == [], json.dumps(r)[:200])
+    accepted("cmd mit leeren params (Stop)", b.command("cmd", [com], cmd=0, params=[]))
+
+def resume(b, com):
+    """Abgebrochene Baustelle (Nutzertest 26.11.): Bau beginnen, halten, mit repair und cmd 40 fortsetzen."""
+    here = b.units[com]["pos"]
+    before = {u["id"] for u in b.of("own", "energyfusion")}
+    reply = {}
+    for spot in ring(here, (130, 180, 240, 320)):
+        reply = b.command("build", [com], target=spot, **{"def": "energyfusion"})
+        if reply.get("code") != "build_blocked":
+            break
+    if not accepted("Baustelle angenommen", reply, 1):
+        return
+    new = lambda: [u for u in b.of("own", "energyfusion") if u["id"] not in before]
+    if not verdict("Baustelle waechst", b.wait(lambda: bool(new()) and new()[0].get("build", 0) >= 0.03, 90),
+                   str(new()[:1])):
+        return
+    uid = new()[0]["id"]
+    share = lambda: b.units.get(uid, {}).get("build", 1.0)
+    for name, send in (("repair", lambda: b.command("repair", [com], target_unit=uid)),
+                       ("cmd 40", lambda: b.command("cmd", [com], cmd=REPAIR, params=[uid]))):
+        b.command("stop", [com])
+        b.sleep(2)
+        a = share()
+        b.sleep(3)
+        verdict("Baustelle steht nach Halt (vor %s)" % name, share() <= a, "%s -> %s" % (a, share()))
+        a = share()
+        accepted("Baustelle fortsetzen mit %s angenommen" % name, send(), 1)
+        grew = b.wait(lambda: share() >= a + 0.03, 40)
+        verdict("Baustelle waechst weiter nach %s" % name, grew, "%s -> %s" % (a, share()))
+        if name == "repair":
+            # Rechtsklick auf die Baustelle, an der schon gebaut wird: NoDuplicateOrders faengt ihn ab.
+            a = share()
+            r = b.command("repair", [com], target_unit=uid, right=True)
+            verdict("right erreicht die Widgets: doppelter Rechtsklick wird abgefangen",
+                    r.get("via") == "widget", json.dumps(r))
+            verdict("Baustelle waechst nach doppeltem Rechtsklick weiter",
+                    b.wait(lambda: share() >= a + 0.03, 40), "%s -> %s" % (a, share()))
+    b.command("stop", [com])
+
 def orders(b, com):
     start = list(b.units[com]["pos"])
     size = b.hello["map_size"]
     sx, sz = (1 if start[0] < size[0] / 2 else -1), (1 if start[2] < size[1] / 2 else -1)
     target = [start[0] + 350 * sx, 0, start[2] + 200 * sz]
     for kind in ("move", "fight", "patrol"):
-        begin = list(b.units[com]["pos"])
+        begin, hp = list(b.units[com]["pos"]), b.units[com].get("hp", 1)
         accepted(kind + " angenommen", b.command(kind, [com, 31999], target=target), 1)
         ok = b.wait(lambda: dist(b.units[com]["pos"], target) < 90, 30)
-        verdict(kind + " wirkt", ok, "von %s nach %s Ziel %s" % (begin, b.units[com]["pos"], target))
+        detail = "von %s nach %s Ziel %s" % (begin, b.units[com]["pos"], target)
+        # fight und patrol greifen Gegner unterwegs an: dann beweist ein ausbleibendes Ankommen nichts.
+        if not ok and kind != "move" and (b.of("enemy") or b.units[com].get("hp", 1) < hp):
+            unchecked(kind + " wirkt", "Gegner greift ein; " + detail)
+        else:
+            verdict(kind + " wirkt", ok, detail)
         if kind == "move":
             second = [target[0], 0, target[2] + 200 * sz]
             accepted("move queue", b.command("move", [com], target=start, queue=False), 1)
@@ -384,7 +516,7 @@ MOVING = ("10", "31109")  # CMD.MOVE; Zero-K macht daraus CMD_RAW_MOVE (cmd_raw_
 
 def probe(path):
     """Letzter Stand aus den ZKGP-Zeilen des Test-Widgets zkg_probe.lua."""
-    state = {"com": {}, "units": {}, "count": {"notify": "0", "selection": "0"}, "log": ""}
+    state = {"com": {}, "units": {}, "count": {"notify": "0", "selection": "0"}, "selected": None, "log": ""}
     with open(path, errors="replace") as f:
         state["log"] = f.read()
     for line in state["log"].split("\n")[:-1]:  # die letzte Zeile kann noch unvollstaendig sein
@@ -397,6 +529,8 @@ def probe(path):
             for w in words[1:]:
                 unit, cmd, x, z = w.split(":")
                 state["units"].setdefault(int(unit), set()).add((cmd, int(x), int(z)))
+        elif words[0] == "sel":
+            state["selected"] = sorted(int(w) for w in words[1:])
         elif words[0] == "count":
             state["count"] = dict(w.split("=") for w in words[1:])
     return state
@@ -467,6 +601,43 @@ def formation_load(b, log, units):
     verdict("W12 Formationslast: jede Einheit hat ihr Ziel in der Engine", len(got) == len(units),
             "%d von %d, Befehls-IDs %s" % (len(got), len(units), dict(kinds)))
 
+def mirror(b, log, com, army):
+    """Auswahlspiegelung (ADR 0011 W12): select erscheint in der Engine, Befehle an andere stellen sie nicht um."""
+    chosen = sorted(army[:3])
+    def engine(want, seconds=10):
+        end = time.monotonic() + seconds
+        while probe(log)["selected"] != want and time.monotonic() < end:
+            b.sleep(0.5)
+        return probe(log)["selected"] == want
+    b.select(chosen)
+    verdict("Spiegelung: select steht als Auswahl in der Engine", engine(chosen), str(probe(log)["selected"]))
+    accepted("Spiegelung: Befehl an andere Einheit", b.command("stop", [com]), 1)
+    b.sleep(2)
+    verdict("Spiegelung: Auswahl nach dem Befehl wie vorher", probe(log)["selected"] == chosen,
+            str(probe(log)["selected"]))
+    r = b.select([])
+    verdict("Spiegelung: leere Auswahl", r["msg"] == "command_descs" and engine([]),
+            "%s %s" % (r["msg"], probe(log)["selected"]))
+
+def widget_error(b, log, com):
+    """Befund B3 aus ZKG-78: scheitert widgetHandler:CommandNotify, gibt die Bridge nicht selbst aus."""
+    flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_fehler.flag")
+    here, size = list(b.units[com]["pos"]), b.hello["map_size"]
+    goal = [here[0] + (-300 if here[0] > size[0] / 2 else 300), 0, here[2]]
+    open(flag, "w").close()
+    b.sleep(1)
+    r = b.command("move", [com], target=goal)
+    b.sleep(3)
+    verdict("B3: Fehler in CommandNotify ergibt widget_error", r.get("code") == "widget_error", json.dumps(r))
+    verdict("B3: keine eigene Ausgabe der Bridge", dist(here, b.units[com]["pos"]) < 5,
+            "%s -> %s" % (here, b.units[com]["pos"]))
+    os.remove(flag)
+    b.sleep(1)
+    accepted("B3 Gegenprobe: ohne Fehler angenommen", b.command("move", [com], target=goal), 1)
+    verdict("B3 Gegenprobe: Einheit faehrt", b.wait(lambda: dist(here, b.units[com]["pos"]) > 40, 15),
+            "%s -> %s" % (here, b.units[com]["pos"]))
+    b.command("stop", [com])
+
 def paused_command(b, log, com):
     """Befehl waehrend der Pause: ohne ZK-Fenster muss die Bridge weiter senden und annehmen."""
     flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_pause.flag")
@@ -514,6 +685,8 @@ def widgets(args, srv):
             "%s Aufrufe beim Test-Widget" % count["notify"])
     verdict("W12 gespiegelte Auswahl erreicht SelectionChanged", int(count["selection"]) > selections,
             "%d Aufrufe vor den Befehlen, %s danach" % (selections, count["selection"]))
+    mirror(b, args.widgets, com, army)
+    widget_error(b, args.widgets, com)
     paused_command(b, args.widgets, com)
     b.sleep(1)
     state = probe(args.widgets)
@@ -523,7 +696,8 @@ def widgets(args, srv):
     print("von ZK entfernte Widgets:", removed)
     errors = [name for name in removed if name not in KNOWN_REMOVED] + [
         line for line in state["log"].split("\n")
-        if "CommandNotify-Fehler" in line or "Befehlsfehler" in line or "Error in CommandNotify" in line]
+        if "CommandNotify-Fehler" in line and "ZKG Testfehler" not in line
+        or "Befehlsfehler" in line or "Error in CommandNotify" in line]
     verdict("keine Widget- oder Befehlsfehler im infolog", not errors, "; ".join(errors[:5]))
     print("Uebernahmen durch Widgets:", state["log"].count("von einem Widget uebernommen"))
     b.file.close(); b.conn.close()
@@ -533,7 +707,7 @@ def run(args, srv):
     b = Bridge(srv)
     first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
     print("hello:", json.dumps(b.hello))
-    verdict("hello", b.hello["protocol_version"] == 1 and not b.hello["spectator"], "")
+    verdict("hello", b.hello["protocol_version"] == 2 and not b.hello["spectator"], "")
     types = b.catalog["units"]
     com_types = [n for n in types if n.startswith("dyn")]
     print("catalog: %d Bytes, %d Typen (%d dyn*), %d Waffen, %d Menueplaetze" % (
@@ -591,8 +765,10 @@ def run(args, srv):
     if mex and solar:
         print("economy nach Bau:", json.dumps(b.economy))
     b.command("stop", [com])
+    catalog_tests(b, com)
     orders(b, com)
     ground_attack(b, com)
+    resume(b, com)  # zuletzt: eine liegende Baustelle wuerde einen Bauer auf Patrouille festhalten
     repair(b, com, fac)
     army = [u["id"] for u in b.of("own", raider, True)] if raider else []
     enemies(b, army, enemy_start, args.enemy_wait)

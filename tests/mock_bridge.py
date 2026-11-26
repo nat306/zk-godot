@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v1, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
-catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot und events; beantwortet command.
+"""Mock der Bridge (Vertrag v2, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
+command und select.
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 1
+VERSION = 2
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -14,7 +15,30 @@ SNAPSHOT_HZ = 10
 BUILD_STEP = 0.05      # Baufortschritt je Takt (Bauplaetze, Fabriken, repair)
 FIRE_EVERY = 5         # Takte zwischen zwei Schuessen
 DAMAGE = 0.1           # Lebensanteil je Schuss
-COMMANDS = ("move", "fight", "patrol", "attack", "stop", "repair", "build", "factory")
+COMMANDS = ("move", "fight", "patrol", "attack", "stop", "repair", "build", "factory", "cmd")
+MAX_PARAMS = 8
+CMD_FLAGS = ("queue", "alt", "ctrl", "meta", "right")
+RIGHT_TYPES = ("move", "fight", "patrol", "attack", "repair")
+UNIT_TARGET_TYPES = ("icon_unit", "icon_unit_or_map", "icon_unit_or_area", "icon_unit_feature_or_area",
+                     "icon_unit_or_rectangle")
+MAX_UNIT_ID = 32000    # Parameter darunter bezeichnen in Einheitenbefehlen eine Einheit
+
+def command_desc(cid, name, action, kind, fits, states=None, value=0, hidden=False, tooltip=""):
+    return {"id": cid, "name": name, "action": action, "type": kind, "fits": fits, "states": states,
+            "value": value, "hidden": hidden, "tooltip": tooltip or name}
+
+# Befehlskatalog: Auswahl aus Zero-K (IDs und Zustandstexte), fits waehlt die Typen.
+UNIT_COMMANDS = (
+    command_desc(20, "Attack", "attack", "icon_unit_or_map", lambda t: "attack" in t["orders"]),
+    command_desc(31109, "Move", "rawmove", "icon_map", lambda t: t["mobile"]),
+    command_desc(34223, "Retreat", "retreat", "icon_mode", lambda t: t["mobile"],
+                 ["Retreat Off", "Retreat 30%", "Retreat 65%", "Retreat 99%"]),
+    command_desc(34220, "Priority", "priority", "icon_mode", lambda t: t["builder"],
+                 ["Low Priority", "Normal Priority", "High Priority"], 1),
+    command_desc(13921, "Auto Assist", "factoryGuard", "icon_mode", lambda t: t["factory"], ["Off", "On"]),
+)
+# Widgeteigene Knoepfe: gelten fuer die ganze Auswahl, nur ein Widget fuehrt sie aus.
+WIDGET_COMMANDS = (command_desc(10001, "Retreat Zone", "sethaven", "icon_map", lambda t: True),)
 GROUND = ("move", "fight", "patrol", "build")  # Befehle mit Pflichtfeld target
 
 def line(obj):
@@ -98,6 +122,7 @@ class Bridge:
         self.types = copy.deepcopy(UNIT_TYPES)
         self.units = {u["id"]: u for u in self.scene()}
         self.next_id = 1000
+        self.selected, self.states, self.last_descs = None, {}, None  # select; (unit, cmd) -> Wert
 
     def scene(self):
         return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
@@ -163,7 +188,46 @@ class Bridge:
         out.append(snap)
         if self.events:
             out.append(self.event_message())
+        if self.selected is not None:
+            descs = self.command_descs()
+            if self.desc_key(descs) != self.last_descs:
+                self.last_descs = self.desc_key(descs)
+                out.append(descs)
         return out
+
+    # ---- Auswahl und Befehlskatalog
+
+    def own(self, ids):
+        return [i for i in ids if i in self.units and self.units[i]["visibility"] == "own"]
+
+    def offered(self, uid):
+        t = self.types[self.units[uid]["defid"]]
+        return [d for d in UNIT_COMMANDS if d["fits"](t)]
+
+    def command_descs(self):
+        units = self.own(self.selected)
+        entries = {}
+        for uid in units:
+            for d in self.offered(uid):
+                e = entries.setdefault(d["id"], {"desc": d, "source": "unit", "units": []})
+                e["units"].append(uid)
+        for d in WIDGET_COMMANDS if units else ():
+            entries[d["id"]] = {"desc": d, "source": "widget", "units": list(units)}
+        commands = []
+        for e in entries.values():
+            d = e["desc"]
+            c = {"id": d["id"], "name": d["name"], "action": d["action"], "type": d["type"],
+                 "tooltip": d["tooltip"], "hidden": d["hidden"], "disabled": False, "source": e["source"],
+                 "units": e["units"]}
+            if d["states"]:
+                values = [self.states.get((u, d["id"]), d["value"]) for u in e["units"]]
+                c.update(states=list(d["states"]), value=values[0], mixed=len(set(values)) > 1)
+            commands.append(c)
+        return msg("command_descs", frame=self.frame, units=units, commands=commands)
+
+    @staticmethod
+    def desc_key(descs):
+        return json.dumps([descs["units"], descs["commands"]])
 
     def event_message(self):
         """Hoechstens MAX_EVENTS; Ueberzaehliges zaehlt dropped, Muendungen fallen zuerst weg."""
@@ -189,6 +253,13 @@ class Bridge:
         except Exception:
             return error("bad_json")
         if not is_number(m.get("protocol_version")) or m["protocol_version"] != VERSION: return error("bad_version")
+        if m.get("msg") == "select":
+            if self.spectator: return error("not_running")
+            if not self.unit_list(m.get("units"), 0): return error("bad_units")
+            self.selected = self.own([int(i) for i in m["units"]])
+            descs = self.command_descs()
+            self.last_descs = self.desc_key(descs)
+            return descs
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", cid): return error("bad_id")
@@ -201,9 +272,7 @@ class Bridge:
         if kind not in COMMANDS: return error("bad_type", cid)
         if self.phase != "running" or self.spectator: return error("not_running", cid)
         ids = m.get("units")
-        if not (isinstance(ids, list) and 1 <= len(ids) <= MAX_UNITS
-                and all(is_integer(i) and i >= 0 for i in ids) and len(set(ids)) == len(ids)):
-            return error("bad_units", cid)
+        if not self.unit_list(ids, 1): return error("bad_units", cid)
         ids = [int(i) for i in ids]
         ground = kind in GROUND
         if kind == "attack":  # genau eines von target und target_unit
@@ -223,27 +292,62 @@ class Bridge:
         name = m.get("def")
         if kind in ("build", "factory") and (not isinstance(name, str) or name not in self.types):
             return error("bad_def", cid)
-        flags = ("queue", "remove", "front") if kind == "factory" else ("queue",)
+        wanted = m.get("cmd")
+        if kind == "cmd" and not (is_integer(wanted) and 0 <= wanted < 2 ** 31): return error("bad_cmd", cid)
+        flags = (("queue", "remove", "front") if kind == "factory" else CMD_FLAGS if kind == "cmd"
+                 else ("queue", "right") if kind in RIGHT_TYPES else ("queue",))
         if any(f in m and not isinstance(m[f], bool) for f in flags): return error("bad_param", cid)
         facing, count = m.get("facing", 0), m.get("count", 1)
         if kind == "build" and not (is_integer(facing) and 0 <= facing <= 3): return error("bad_param", cid)
         if kind == "factory" and not (is_integer(count) and 1 <= count <= 100): return error("bad_param", cid)
-        own = [i for i in ids if i in self.units and self.units[i]["visibility"] == "own"]
-        able = [i for i in own if self.capable(self.units[i], kind, name)]
+        params = m.get("params", [])
+        if kind == "cmd" and not (isinstance(params, list) and len(params) <= MAX_PARAMS
+                                  and all(map(is_number, params))):
+            return error("bad_param", cid)
+        own = self.own(ids)
+        desc, widget = None, False
+        if kind == "cmd":
+            able = [i for i in own if any(d["id"] == wanted for d in self.offered(i))]
+            if able:
+                desc = next(d for d in self.offered(able[0]) if d["id"] == wanted)
+            elif own:
+                desc = next((d for d in WIDGET_COMMANDS if d["id"] == wanted), None)
+                if desc: able, widget = own, True
+        else:
+            able = [i for i in own if self.capable(self.units[i], kind, name)]
         if not able: return error("not_capable" if own else "not_own_unit", cid)
+        if desc and desc["states"]:
+            if not (len(params) == 1 and is_integer(params[0]) and 0 <= params[0] < len(desc["states"])) \
+                    or any(m.get(f) for f in ("alt", "ctrl", "meta", "right")):
+                return error("bad_value", cid)
+        elif desc and desc["type"] in UNIT_TARGET_TYPES and len(params) == 1 \
+                and is_integer(params[0]) and 0 <= params[0] < MAX_UNIT_ID and params[0] not in self.units:
+            return error("bad_target_unit", cid)
         pos = None
         if kind == "build":
             pos = self.snap(target)
             if self.blocked(name, pos, int(facing)): return error("build_blocked", cid)
         # Nur im Mock: das Feld mock_fail erzwingt die Fehler, die sonst nur die Engine ausloest.
-        if m.get("mock_fail") == "order_rejected": return error("order_rejected", cid)
+        if m.get("mock_fail") in ("order_rejected", "widget_error"): return error(m["mock_fail"], cid)
         if m.get("mock_fail") == "internal": return error("internal")
-        self.execute(kind, able, m, target if ground else None, other, pos)
-        reply = msg("status", text="accepted", command_id=cid, frame=self.frame, units=len(able))
+        # mock_fail "widget_takes": ein Widget uebernimmt einen Befehl, den sonst die Engine bekaeme.
+        widget = widget or m.get("mock_fail") == "widget_takes"
+        if kind == "cmd":
+            if desc["states"]:
+                for i in able: self.states[(i, desc["id"])] = int(params[0])
+        elif not widget:
+            self.execute(kind, able, m, target if ground else None, other, pos)
+        reply = msg("status", text="accepted", command_id=cid, frame=self.frame, via="widget" if widget else "engine")
+        reply["offered" if widget else "units"] = len(able)
         skipped = [i for i in ids if i not in able]
         if skipped: reply["skipped"] = skipped
         if pos: reply["pos"] = pos
         return reply
+
+    @staticmethod
+    def unit_list(ids, least):
+        return (isinstance(ids, list) and least <= len(ids) <= MAX_UNITS
+                and all(is_integer(i) and i >= 0 for i in ids) and len(set(ids)) == len(ids))
 
     def capable(self, u, kind, name):
         t = self.types[u["defid"]]

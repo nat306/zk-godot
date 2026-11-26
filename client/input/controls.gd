@@ -307,7 +307,8 @@ func _finish_drag(at: Vector2, shift: bool) -> void:
 		else:
 			_place_row(row, shift)
 	elif done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH:
-		if commands.formation(done["type"], Formation.plan(_movers(done["type"], shift), done["line"]), shift) > 0:
+		if commands.formation(done["type"], Formation.plan(_movers(done["type"], shift), done["line"]), shift,
+				done["right"]) > 0:
 			follow_start = false
 			if order != "" and not shift:
 				cancel_mode()

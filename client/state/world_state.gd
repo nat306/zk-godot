@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v1), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v2), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -14,11 +14,12 @@ signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
+signal commands_changed  # neuer Befehlskatalog in catalog.commands
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
-const PROTOCOL_VERSION := 1
+const PROTOCOL_VERSION := 2
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -60,6 +61,9 @@ func handle(msg: Dictionary) -> void:
 		"mex_spots":
 			catalog.load_spots(msg)
 			spots_changed.emit()
+		"command_descs":
+			catalog.load_command_descs(msg)
+			commands_changed.emit()
 		"game":
 			phase = _text(msg.get("phase"))
 			paused = msg.get("paused") == true
@@ -250,6 +254,7 @@ func remove_unit(id: int) -> void:
 
 # Verbindung verloren: alles Spielbezogene vergessen.
 func clear() -> void:
+	select([])  # einmal; je entfernter Einheit ginge sonst ein select in die Warteschlange
 	for id in units.keys():
 		remove_unit(id)
 	catalog.clear()
@@ -262,6 +267,7 @@ func clear() -> void:
 	snapshot_interval = 0.1
 	set_frame(0)
 	catalog_changed.emit()
+	commands_changed.emit()
 	spots_changed.emit()
 	economy_changed.emit()
 	game_changed.emit()
