@@ -1,8 +1,10 @@
 extends Node3D
-# Eine dargestellte Einheit: Modell, Teamring, Schild, Staub beim Laufen, weiche Bewegung zwischen Snapshots.
+# Eine dargestellte Einheit: Modell (im Bau als Nanoframe), Teamring, Schild, Staub beim Laufen, weiche
+# Bewegung zwischen Snapshots.
 
 const Shapes := preload("res://view/shapes.gd")
 const UnitModel := preload("res://view/unit_model.gd")
+const Nanoframe := preload("res://view/nanoframe.gd")
 const SHIELD_SHADER := preload("res://view/shield.gdshader")
 const SPAN_MARGIN := 1.1  # etwas laenger als der Snapshot-Abstand, damit Schwankungen nicht stocken
 const TELEPORT_DISTANCE := 600.0
@@ -24,15 +26,35 @@ var phase := 0.0
 var stride := 0.0
 var still := 0.0
 var clock := 0.0
-var unfinished := false
+var build := -1.0  # Baufortschritt 0..1; < 0: fertig
+var team := Color.WHITE
+var tall := 0.0     # Modellhoehe, erst fuer Baustellen bestimmt
+var frame := []     # Nanoframe: voriger Stand je Teil (nanoframe.gd)
+var frame_y := 0.0  # Bodenhoehe, fuer die die Bauhoehe gilt
 
-# Unfertige Einheiten halbtransparent.
-func set_unfinished(on: bool) -> void:
-	if on == unfinished:
+# Baufortschritt anzeigen (< 0: fertig). Im Bau: Nanoframe, kein Schild, keine Bewegung der Teile.
+func set_build(progress: float) -> void:
+	if progress == build:
 		return
-	unfinished = on
-	for m in model.find_children("*", "MeshInstance3D", true, false):
-		(m as MeshInstance3D).transparency = 0.55 if on else 0.0
+	var was := build >= 0.0
+	build = progress
+	if shield != null:
+		shield.visible = build < 0.0
+	if build < 0.0:
+		Nanoframe.restore(frame)
+		frame = []
+		return
+	if not was:
+		rig.animate(0.0, 0.0, 0.0)
+		tall = Nanoframe.height(model)
+		frame = Nanoframe.apply(model, team)
+		if dust != null:
+			dust.emitting = false
+	_show_build()
+
+func _show_build() -> void:
+	frame_y = position.y
+	Nanoframe.show_progress(frame, frame_y, tall, build)
 
 func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector3) -> void:
 	var built := UnitModel.build(unit, look, assets)
@@ -42,6 +64,7 @@ func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector
 	building = look["kind"] == "building" or look.get("building", false)
 	add_child(model)
 	var color := UnitModel.team_color(unit)
+	team = color
 	# Schmaler, durchscheinender Teamring dicht am Modell; in der Ferne uebernehmen die Symbole (unit_icons.gd).
 	var ring := radius * (0.7 if building else 0.9)
 	base = Shapes.instance(Shapes.ring(ring, ring + clampf(ring * 0.055, 0.9, 2.4)),
@@ -140,10 +163,13 @@ func animate(delta: float, far: float) -> void:
 	still = 0.0 if speed > 5.0 else still + delta
 	stride = move_toward(stride, 1.0 if still < 0.2 else 0.0, delta * 5.0)
 	phase += delta * rig.cadence * stride
-	rig.animate(stride, phase, clock)
 	if not building:
 		model.rotation.y = lerp_angle(turn_from, heading, t)
+	if build < 0.0:
+		rig.animate(stride, phase, clock)
+	elif position.y != frame_y:
+		_show_build()
 	if dust != null:
-		dust.emitting = stride > 0.5
+		dust.emitting = stride > 0.5 and build < 0.0
 	base.visible = far < 0.95
 	base.transparency = far
