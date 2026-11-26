@@ -4,13 +4,56 @@ extends RefCounted
 
 const WorldState := preload("res://state/world_state.gd")
 const MAX_UNITS := 256
+# Ratengrenzen der Bridge (zkg_bridge.lua): je Update hoechstens 32 Zeilen aus 8192 Byte Empfangspuffer.
+const BURST_LINES := 32
+const BURST_BYTES := 8000
+const BURST_MS := 50
 
 var state: WorldState
 var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
 var seq := 0
+var outbox: Array = []  # [Nachricht] wartet auf das naechste Zeitfenster; Reihenfolge = seq
+var burst_at := -BURST_MS
+var burst_lines := 0
+var burst_bytes := 0
 
 func _init(world: WorldState) -> void:
 	state = world
+
+# Neue oder verlorene Verbindung.
+func reset() -> void:
+	seq = 0
+	outbox.clear()
+	burst_at = -BURST_MS
+	burst_lines = 0
+	burst_bytes = 0
+
+# Wartende Befehle senden, soweit das Zeitfenster reicht (je Bild von main.gd aufgerufen).
+func pump(now := Time.get_ticks_msec()) -> void:
+	while not outbox.is_empty():
+		var msg: Dictionary = outbox[0]
+		if not state.can_command():
+			outbox.pop_front()
+			state.fail_command(msg["id"])
+			continue
+		if not _take(msg, now):
+			return
+		outbox.pop_front()
+		if not send.call(msg):
+			state.fail_command(msg["id"])
+
+# Platz im laufenden Zeitfenster belegen.
+func _take(msg: Dictionary, now: int) -> bool:
+	if now - burst_at >= BURST_MS:
+		burst_at = now
+		burst_lines = 0
+		burst_bytes = 0
+	var size := JSON.stringify(msg).to_utf8_buffer().size() + 1
+	if burst_lines >= BURST_LINES or (burst_lines > 0 and burst_bytes + size > BURST_BYTES):
+		return false
+	burst_lines += 1
+	burst_bytes += size
+	return true
 
 # Ausgewaehlte eigene Einheiten, deren Typ den Befehl annimmt.
 func able(type: String) -> Array:
@@ -49,17 +92,40 @@ func factory(def: String, count: int, remove := false, front := false) -> String
 		extra["front"] = true
 	return _send("factory", builders(def, true), extra, false, {})
 
-# Rechtsklick wie Zero-K: Gegner angreifen, beschaedigte oder unfertige eigene mit Bauer reparieren, sonst fahren.
-func context(target: int, point, queue := false) -> String:
+# Befehl je Einheit aus einer gezogenen Linie: pairs [[id, Ziel], ...]. Weitere Ziele derselben Einheit
+# werden angehaengt. Liefert die Anzahl der Befehle.
+func formation(type: String, pairs: Array, queue := false) -> int:
+	var able_now := {}
+	for id in able(type):
+		able_now[id] = true
+	var seen := {}
+	var count := 0
+	for pair in pairs:
+		var id: int = pair[0]
+		if able_now.has(id) and _send(type, [id], {"target": _list(pair[1])}, queue or seen.has(id),
+				{"target": pair[1]}) != "":
+			seen[id] = true
+			count += 1
+	return count
+
+# Befehl eines Rechtsklicks auf target (-1: Boden): "attack", "repair" oder "move".
+func context_type(target: int) -> String:
 	if state.units.has(target):
 		var u: Dictionary = state.units[target]
 		if u["visibility"] in ["enemy", "radar"] and not able("attack").is_empty():
-			return on_unit("attack", target, queue)
+			return "attack"
 		if u["visibility"] in ["own", "ally"] and (u.has("build") or u.get("hp", 1.0) < 0.999) \
 				and not able("repair").filter(func(id): return id != target).is_empty():
-			return on_unit("repair", target, queue)
-		if point == null:
-			point = u["pos"]
+			return "repair"
+	return "move"
+
+# Rechtsklick wie Zero-K: Gegner angreifen, beschaedigte oder unfertige eigene mit Bauer reparieren, sonst fahren.
+func context(target: int, point, queue := false) -> String:
+	var type := context_type(target)
+	if type != "move":
+		return on_unit(type, target, queue)
+	if point == null and state.units.has(target):
+		point = state.units[target]["pos"]
 	return "" if point == null else ground("move", point, queue)
 
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
@@ -74,8 +140,11 @@ func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Di
 	msg.merge(extra)
 	if queue:
 		msg["queue"] = true
-	if not send.call(msg):
-		return ""
+	if outbox.is_empty() and _take(msg, Time.get_ticks_msec()):
+		if not send.call(msg):
+			return ""
+	else:
+		outbox.append(msg)
 	print("%s gesendet: id=%s units=%s %s" % [type, id, units, JSON.stringify(extra)])
 	if type == "stop":
 		state.clear_orders(units)

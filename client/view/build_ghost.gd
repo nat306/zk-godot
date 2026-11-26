@@ -11,6 +11,7 @@ const PLAN := Color(0.4, 0.75, 1.0)
 var world: Node3D = null  # world_view.gd
 var cursor: Node3D = null
 var cursor_key := ""
+var row: Array = []       # Bauzeile beim Ziehen: [Schluessel, Node3D]
 var plans := {}           # Schluessel -> Node3D
 var spot_root: Node3D = null
 var spot_nodes := []      # [Node3D, Vector4]
@@ -34,6 +35,22 @@ func show_placement(placement) -> void:
 		add_child(cursor)
 	cursor.visible = true
 	cursor.position = world.ground(placement.position)
+
+# Bauzeile beim Ziehen (placement.line); leer: ausblenden.
+func show_row(placement, spots: Array) -> void:
+	while row.size() > spots.size():
+		row.pop_back()[1].queue_free()
+	for i in spots.size():
+		var good: bool = spots[i]["valid"]
+		var key := "%s %d %s" % [placement.def, placement.facing, good]
+		if i == row.size():
+			row.append(["", null])
+		if row[i][0] != key:
+			if row[i][1] != null:
+				row[i][1].queue_free()
+			row[i] = [key, _ghost(placement.def, placement.facing, GOOD if good else BAD, placement, 0.5)]
+			add_child(row[i][1])
+		row[i][1].position = world.ground(spots[i]["position"])
 
 # Geplante Bauplaetze, solange dort noch keine Einheit steht.
 func update_plans(placement) -> void:

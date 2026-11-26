@@ -12,6 +12,7 @@ const UnitIcons := preload("res://view/unit_icons.gd")
 const HealthBars := preload("res://view/health_bars.gd")
 const Effects := preload("res://view/effects.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
+const FormationPreview := preload("res://view/formation_preview.gd")
 const Placement := preload("res://input/placement.gd")
 const WorldState := preload("res://state/world_state.gd")
 const PICK_RADIUS_PX := 24.0
@@ -28,6 +29,7 @@ var rings := {}    # ausgewaehlte id -> Ring
 var effects: Effects
 var ghost: BuildGhost
 var planner: Placement
+var formation: FormationPreview
 var overlay: CanvasLayer  # Symbole und Balken ueber der Welt
 var icons: UnitIcons
 var clock := 0.0
@@ -47,6 +49,9 @@ func setup(world: WorldState) -> void:
 	ghost.world = self
 	add_child(ghost)
 	planner = Placement.new(state)
+	formation = FormationPreview.new()
+	formation.world = self
+	add_child(formation)
 	_add_vignette()
 	overlay = CanvasLayer.new()
 	overlay.layer = -1
@@ -102,8 +107,7 @@ func update(delta: float) -> void:
 	camera.update(delta)
 	terrain.set_view_distance(camera.distance)
 	var far := smoothstep(ICONS_FROM, ICONS_FULL, camera.distance)
-	# Befehlsmarken wachsen nur massvoll mit dem Abstand.
-	var mark_scale := clampf(camera.distance / 1600.0, 1.0, 2.0)
+	var marks := mark_scale()
 	for id in views:
 		views[id].animate(delta, far)
 	icons.strength = far
@@ -114,7 +118,7 @@ func update(delta: float) -> void:
 		var v: Node3D = views[id]
 		var ring: Node3D = rings[id]
 		ring.position = v.position + Vector3(0, 2.5, 0)
-		var pulse: float = v.radius * 1.2 * mark_scale * (1.0 + 0.03 * sin(clock * 5.0))
+		var pulse: float = v.radius * 1.2 * marks * (1.0 + 0.03 * sin(clock * 5.0))
 		ring.scale = Vector3(pulse, 1, pulse)
 		ring.rotation.y = clock * 0.9
 	var heads := {}  # ein Zielring je Befehl
@@ -130,7 +134,7 @@ func update(delta: float) -> void:
 			marker.head = chosen and not heads.has(order["command"])
 			if chosen:
 				heads[order["command"]] = true
-			marker.animate(delta, views[id].position, mark_scale)
+			marker.animate(delta, views[id].position, marks)
 	effects.animate(delta)
 	ghost.update_plans(planner)
 	ghost.animate(clock, state.selected.any(func(id):
@@ -186,6 +190,10 @@ func own_in_rect(rect: Rect2, prefer_mobile := true) -> Array:
 			inside.append(id)
 	var mobile := inside.filter(func(id): return not views[id].building)
 	return mobile if prefer_mobile and not mobile.is_empty() else inside
+
+# Befehlsmarken wachsen nur massvoll mit dem Abstand.
+func mark_scale() -> float:
+	return clampf(camera.distance / 1600.0, 1.0, 2.0)
 
 # Anzeigeposition: auf dem Gelaende, ohne Gelaende auf der Ebene y = 0.
 func ground(p: Vector3) -> Vector3:

@@ -5,6 +5,8 @@ extends RefCounted
 const WorldState := preload("res://state/world_state.gd")
 const GRID := 16.0
 const SPOT_RADIUS := 100.0
+const LINE_GAP := 4 * GRID  # Abstand in Bauzeilen (Zero-K-Voreinstellung "buildspacing" 4)
+const MAX_LINE_SPOTS := 100
 
 var state: WorldState
 var def := ""        # leer: nicht aktiv
@@ -58,6 +60,25 @@ func aim(point) -> void:
 		return
 	position = Vector3(snappedf(p.x, GRID), p.y, snappedf(p.z, GRID))
 	valid = _free(position)
+
+# Extraktoren stehen auf Metallpunkten und werden einzeln gesetzt.
+func lines() -> bool:
+	return active() and not state.catalog.info(def).get("extractor", false)
+
+# Bauplaetze einer gezogenen Reihe wie Zero-K: Schritt entlang der laengeren Achse (Gebaeudeseite plus
+# Abstand), die andere Achse anteilig. Liefert [{"position", "valid"}], der erste liegt am Anfang.
+func line(from: Vector3, to: Vector3) -> Array:
+	var side := size_of(def, facing)
+	var delta := Vector2(to.x - from.x, to.z - from.z)
+	var wide := absf(delta.x) >= absf(delta.y)
+	var reach := absf(delta.x if wide else delta.y)
+	var step := (side.x if wide else side.y) + LINE_GAP
+	var out := []
+	for i in mini(int(reach / step) + 1, MAX_LINE_SPOTS):
+		var p := from.lerp(to, i * step / reach if reach > 0.0 else 0.0)
+		var at := Vector3(snappedf(p.x, GRID), p.y, snappedf(p.z, GRID))
+		out.append({"position": at, "valid": _free(at)})
+	return out
 
 func _free(at: Vector3) -> bool:
 	var half := size_of(def, facing) * 0.5
