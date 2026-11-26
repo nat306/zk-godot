@@ -1,10 +1,15 @@
 #!/bin/bash
 # ZKG-80: baut spring-headless (macOS arm64) aus dem gepinnten Mac-Fork und packt es mit seinen Bibliotheken.
-# Aufruf: build.sh <Arbeitsordner>. Braucht die Homebrew-Pakete aus .github/workflows/headless-mac.yml.
+# Aufruf: build.sh <Arbeitsordner> [all|fetch|build]. fetch holt nur die Quellen (Netz), build baut ohne Netz.
+# Braucht die Homebrew-Pakete aus .github/workflows/headless-mac.yml und Xcode oder die Command Line Tools.
+# Lokal auf dem Mac nie direkt aufrufen, sondern ueber start-local.sh (Sandbox, Vorpruefung).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${1:?Arbeitsordner fehlt}"
+PHASE="${2:-all}"
+case "$PHASE" in all | fetch | build) ;; *) echo "Unbekannte Phase: $PHASE" >&2; exit 2 ;; esac
+BREW_PREFIX="${BREW_PREFIX:-/opt/homebrew}"
 mkdir -p "$WORK/logs" "$WORK/out"
 WORK="$(cd "$WORK" && pwd)"
 
@@ -22,10 +27,25 @@ checkout() { # url rev ziel
 	git -C "$3" checkout --quiet --detach "$2"
 	[ "$(git -C "$3" rev-parse HEAD)" = "$2" ]
 }
-checkout "$ENGINE_URL" "$ENGINE_REV" "$WORK/recoil"
-checkout "$PACKAGER_URL" "$PACKAGER_REV" "$WORK/zkmacos"
-git -C "$WORK/recoil" submodule sync --recursive --quiet
-git -C "$WORK/recoil" submodule update --init --recursive --quiet
+if [ "$PHASE" != build ]; then
+	checkout "$ENGINE_URL" "$ENGINE_REV" "$WORK/recoil"
+	checkout "$PACKAGER_URL" "$PACKAGER_REV" "$WORK/zkmacos"
+	git -C "$WORK/recoil" submodule sync --recursive --quiet
+	git -C "$WORK/recoil" submodule update --init --recursive --quiet
+fi
+if [ "$PHASE" = fetch ]; then
+	git -C "$WORK/recoil" submodule status --recursive > "$WORK/logs/submodules.txt"
+	echo 'Quellen geholt.'
+	exit 0
+fi
+# Ohne Netz nur auf dem gepinnten, vollstaendigen Stand bauen.
+[ "$(git -C "$WORK/recoil" rev-parse HEAD)" = "$ENGINE_REV" ] || { echo 'Engine-Stand fehlt (erst fetch).' >&2; exit 1; }
+[ "$(git -C "$WORK/zkmacos" rev-parse HEAD)" = "$PACKAGER_REV" ] || { echo 'Packager-Stand fehlt (erst fetch).' >&2; exit 1; }
+SUBMODULES="$(git -C "$WORK/recoil" submodule status --recursive)"
+if printf '%s\n' "$SUBMODULES" | grep '^[-+U]' >&2; then
+	echo 'Submodule unvollstaendig oder abweichend (erst fetch).' >&2
+	exit 1
+fi
 
 # Das Headless-Ziel hat keinen APPLE-Zweig (ZKG-72 6.1): Frameworks der Mac-Quellen nachlinken.
 HEADLESS="$WORK/recoil/rts/builds/headless/CMakeLists.txt"
@@ -34,15 +54,22 @@ if ! grep -q 'ZKG-80' "$HEADLESS"; then
 fi
 git -C "$WORK/recoil" diff > "$WORK/logs/engine.patch"
 
-GCC_BIN="$(brew --prefix gcc)/bin"
+# Ohne brew-Aufruf: brew gehoert einem anderen Konto und schreibt eigene Caches und Logs.
+GCC_BIN="$BREW_PREFIX/opt/gcc/bin"
 CC_PATH="$(find "$GCC_BIN" -name 'gcc-[0-9]*' | sort -V | tail -1)"
+[ -n "$CC_PATH" ] || { echo "Kein gcc unter $GCC_BIN." >&2; exit 1; }
 CXX_PATH="$GCC_BIN/g++-${CC_PATH##*-}"
 {
 	sw_vers
-	xcodebuild -version
+	xcode-select -p
+	# xcodebuild gibt es nur mit vollem Xcode, nicht mit den Command Line Tools.
+	case "$(xcode-select -p)" in *.app/*) xcodebuild -version ;; esac
+	xcrun --show-sdk-version
 	"$CXX_PATH" --version
 	cmake --version
-	brew list --formula --versions
+	for keg in "$BREW_PREFIX"/Cellar/*/*; do
+		echo "${keg#"$BREW_PREFIX"/Cellar/}"
+	done
 } > "$WORK/logs/toolchain.txt"
 
 ARGS=(-S "$WORK/recoil" -B "$WORK/build" -G Ninja
