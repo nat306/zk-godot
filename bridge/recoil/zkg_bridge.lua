@@ -1,11 +1,12 @@
--- ZKG Bridge (M2/M3): Loopback-TCP zum Godot-Client. Sendet hello, status, snapshot,
--- unit_created, unit_removed; nimmt command (move) fuer eigene Einheiten an.
--- Nur LuaUI, nichts Synchronisiertes, keine festen Pfade. Protokoll: protocol/PROTOCOL.md (v0).
+-- ZKG Bridge (Protokoll v1, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
+-- status, error; nimmt command fuer eigene Einheiten an. Nur LuaUI, nichts Synchronisiertes.
+-- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 
 function widget:GetInfo()
   return {
     name    = "ZKG Bridge",
-    desc    = "Zustand an den Godot-Client (127.0.0.1) und move-Befehle zurueck",
+    desc    = "Zustand an den Godot-Client (127.0.0.1) und Befehle zurueck",
     author  = "ZKG",
     date    = "2026-11-26",
     license = "see repository",
@@ -16,32 +17,50 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 0
+local PROTOCOL_VERSION = 1
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
+local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
+local MANY_UNITS = 200
+local MEX_INTERVAL = 1.0
 local RECONNECT_INTERVAL = 2.0
 
 local MAX_LINE = 4096                 -- laengste Client-Zeile
 local MAX_IN = 8192                   -- Empfangspuffer
 local MAX_LINES_PER_UPDATE = 32
-local OUT_SOFT = 256 * 1024           -- darueber: Snapshot-Zyklus auslassen
+local OUT_SOFT = 256 * 1024           -- darueber: Snapshot-Zyklus und Ereignisse auslassen
 local OUT_HARD = 4 * 1024 * 1024      -- darueber: Verbindung trennen
+local CATALOG_LIMIT = 256 * 1024
 local MAX_ID_LEN = 64
 local MAX_IDS = 4096                  -- gemerkte command-ids je Verbindung
 local MAX_SEQ = 2 ^ 53
+local MAX_UNITS = 256                 -- Einheiten je Befehl
+local MAX_COUNT = 100                 -- factory count
+local MAX_EVENTS = 256                -- Ereignisse je Nachricht
 
 local client = nil
 local connecting = false
 local connected = false
 local sinceStatus = 0
 local sinceSnapshot = 0
+local sinceMex = 0
 local sinceTry = RECONNECT_INTERVAL
 
 -- Zustand je Verbindung
 local inbuf, outbuf = "", ""
 local known = {}                      -- unitID -> true: dem Client gemeldet
+local snapshotInterval = SNAPSHOT_INTERVAL
 local lastSeq = 0
 local seenIds, idRing, idPos = {}, {}, 0
+local catalogSent, mexSent = false, false
+local lastGame = nil                  -- zuletzt gemeldeter Spielzustand
+local winners = nil                   -- nur wenn GameOver in dieser Verbindung kam
+local events, eventMuzzles, eventsDropped = {}, {}, 0
+
+-- Spieldaten, einmal je Widget-Lauf
+local catalogCache = nil
+local mexCache = nil
+local hiddenStorage = nil
 
 -- Verbindungszustand ins infolog, je Wechsel genau einmal: die Wiederholung alle 2 s bleibt still.
 local logState = nil
@@ -54,10 +73,17 @@ end
 local function resetSession()
   inbuf, outbuf = "", ""
   known = {}
+  snapshotInterval = SNAPSHOT_INTERVAL
   lastSeq = 0
   seenIds, idRing, idPos = {}, {}, 0
-  sinceStatus, sinceSnapshot = 0, 0
+  catalogSent, mexSent = false, false
+  lastGame, winners = nil, nil
+  events, eventMuzzles, eventsDropped = {}, {}, 0
+  sinceStatus, sinceSnapshot, sinceMex = 0, 0, 0
 end
+
+local function isFinite(n) return type(n) == "number" and n == n and n > -math.huge and n < math.huge end
+local function isInteger(n) return isFinite(n) and n == math.floor(n) end
 
 ---------------------------------------------------------------------------
 -- JSON
@@ -73,6 +99,32 @@ local function jsonStr(s)
   end)
   return '"' .. s .. '"'
 end
+
+-- Ganzzahlen ohne Nachkommastelle: das "%g" der Engine schreibt sonst "1.0".
+local function jsonNum(n)
+  if not isFinite(n) then return "0" end
+  if n == math.floor(n) and n > -2 ^ 31 and n < 2 ^ 31 then return string.format("%d", n) end
+  return string.format("%.10g", n)
+end
+local function jsonBool(b) return b and "true" or "false" end
+-- Liste bzw. Objekt aus bereits kodierten Teilen.
+local function jsonList(items) return "[" .. table.concat(items, ",") .. "]" end
+local function jsonObj(fields) return "{" .. table.concat(fields, ",") .. "}" end
+local function field(key, encoded) return jsonStr(key) .. ":" .. encoded end
+local function jsonStrList(strings)
+  local items = {}
+  for i = 1, #strings do items[i] = jsonStr(strings[i]) end
+  return jsonList(items)
+end
+local function jsonPos(x, y, z) return string.format("[%.2f,%.2f,%.2f]", x, y, z) end
+local function message(kind, fields)
+  local head = { field("protocol_version", jsonNum(PROTOCOL_VERSION)), field("msg", jsonStr(kind)) }
+  for i = 1, #fields do head[#head + 1] = fields[i] end
+  return jsonObj(head)
+end
+
+-- null bleibt unterscheidbar von "Feld fehlt".
+local NULL = {}
 
 -- Strenger Dekoder fuer die (nicht vertrauenswuerdigen) Client-Zeilen; wirft bei Fehlern.
 local ESCAPES = { ['"'] = '"', ["\\"] = "\\", ["/"] = "/", b = "\b", f = "\f", n = "\n", r = "\r", t = "\t" }
@@ -153,7 +205,7 @@ local function jsonDecode(text)
     end
     if text:find("^true", pos) then pos = pos + 4; return true end
     if text:find("^false", pos) then pos = pos + 5; return false end
-    if text:find("^null", pos) then pos = pos + 4; return nil end
+    if text:find("^null", pos) then pos = pos + 4; return NULL end
     return parseNumber()
   end
   local value = parseValue(1)
@@ -198,87 +250,439 @@ local function queueLine(line)
 end
 
 local function sendError(code, text, commandId)
-  local extra = commandId and (',"command_id":' .. jsonStr(commandId)) or ""
-  queueLine(string.format('{"protocol_version":%d,"msg":"error","code":%s,"text":%s%s}',
-    PROTOCOL_VERSION, jsonStr(code), jsonStr(text), extra))
-end
-
-local function sendHello()
-  local game = (Game and Game.gameName) or "unknown"
-  local map = (Game and Game.mapName) or "unknown"
-  local engine = (Engine and ("Recoil " .. tostring(Engine.version))) or "Recoil"
-  queueLine(string.format(
-    '{"protocol_version":%d,"msg":"hello","protocol":%d,"engine":%s,"game":%s,"map":%s,"map_size":[%d,%d]}',
-    PROTOCOL_VERSION, PROTOCOL_VERSION, jsonStr(engine), jsonStr(game), jsonStr(map),
-    Game.mapSizeX, Game.mapSizeZ))
+  local fields = { field("code", jsonStr(code)), field("text", jsonStr(text)) }
+  if commandId then fields[#fields + 1] = field("command_id", jsonStr(commandId)) end
+  queueLine(message("error", fields))
 end
 
 local function sendStatus()
-  local frame = Spring.GetGameFrame()
-  queueLine(string.format(
-    '{"protocol_version":%d,"msg":"status","text":%s,"frame":%d}',
-    PROTOCOL_VERSION, jsonStr("frame " .. frame), frame))
+  local frame = math.max(0, Spring.GetGameFrame())
+  queueLine(message("status", { field("text", jsonStr("frame " .. frame)), field("frame", jsonNum(frame)) }))
+end
+
+---------------------------------------------------------------------------
+-- Spieler und Teams
+---------------------------------------------------------------------------
+
+local function isSpectator() return Spring.GetSpectatingState() and true or false end
+
+-- Eigenes steuerbares Team oder nil (Zuschauer steuert nichts).
+local function ownTeam()
+  if isSpectator() then return nil end
+  return Spring.GetMyTeamID()
+end
+
+local function teamJson(teamID, allyTeam, isAI)
+  local luaAI = Spring.GetTeamLuaAI(teamID)
+  if luaAI == "" then luaAI = nil end
+  local ai = (isAI or luaAI) and true or false
+  local name
+  if ai then
+    local _, aiName = Spring.GetAIInfo(teamID)
+    name = (type(aiName) == "string" and aiName ~= "" and aiName ~= "UNKNOWN") and aiName or luaAI
+  else
+    local _, leader = Spring.GetTeamInfo(teamID, false)
+    if leader and leader >= 0 then name = Spring.GetPlayerInfo(leader, false) end
+  end
+  local r, g, b = Spring.GetTeamColor(teamID)
+  return jsonObj({
+    field("id", jsonNum(teamID)), field("ally_team", jsonNum(allyTeam)),
+    field("color", jsonList({ jsonNum(r or 1), jsonNum(g or 1), jsonNum(b or 1) })),
+    field("name", jsonStr(name or ("Team " .. teamID))), field("ai", jsonBool(ai)),
+  })
+end
+
+local function sendHello()
+  local game = tostring(Game.gameName or "unknown")
+  local version = Game.gameVersion
+  if version and version ~= "" and not game:find(version, 1, true) then game = game .. " " .. version end
+  local gaia = Spring.GetGaiaTeamID()
+  local teams = {}
+  for _, teamID in ipairs(Spring.GetTeamList()) do
+    if teamID ~= gaia then
+      local _, _, _, isAI, _, allyTeam = Spring.GetTeamInfo(teamID, false)
+      teams[#teams + 1] = teamJson(teamID, allyTeam, isAI)
+    end
+  end
+  queueLine(message("hello", {
+    field("engine", jsonStr(Engine and ("Recoil " .. tostring(Engine.version)) or "Recoil")),
+    field("game", jsonStr(game)),
+    field("map", jsonStr(Game.mapName or "unknown")),
+    field("map_size", jsonList({ jsonNum(Game.mapSizeX), jsonNum(Game.mapSizeZ) })),
+    field("my_team", jsonNum(ownTeam() or -1)),
+    field("my_ally_team", jsonNum(Spring.GetMyAllyTeamID())),
+    field("spectator", jsonBool(isSpectator())),
+    field("teams", jsonList(teams)),
+  }))
+end
+
+---------------------------------------------------------------------------
+-- Katalog
+---------------------------------------------------------------------------
+
+local function weaponDefsOf(ud)
+  local list, seen = {}, {}
+  for _, w in ipairs(ud.weapons or {}) do
+    local wd = WeaponDefs[w.weaponDef]
+    if wd and wd.type ~= "Shield" and not seen[wd.name] then
+      seen[wd.name] = true
+      list[#list + 1] = wd
+    end
+  end
+  return list
+end
+
+-- Befehle, die der Typ annimmt; gilt fuer den Katalog und die Pruefung der Befehle.
+local function ordersOf(ud)
+  local orders = {}
+  if ud.canMove then orders = { "move", "fight", "patrol" } end
+  if ud.canAttack and #weaponDefsOf(ud) > 0 then orders[#orders + 1] = "attack" end
+  orders[#orders + 1] = "stop"
+  if ud.canRepair or ud.isBuilder then orders[#orders + 1] = "repair" end
+  return orders
+end
+
+local function contains(list, value)
+  for i = 1, #list do
+    if list[i] == value then return true end
+  end
+  return false
+end
+
+-- Modul-Varianten der Commander (Name_010) unterscheiden sich nur in Modulen und Schilden. Alle
+-- Varianten sprengen die Kataloggrenze, deshalb stehen Katalog und Einheiten auf dem Grundtyp.
+local function catalogDef(defID)
+  local ud = UnitDefs[defID]
+  if not ud or not ud.customParams.dynamic_comm then return ud end
+  local base = ud.name:match("^(.-)_%d+$")
+  return base and UnitDefNames[base] or ud
+end
+
+-- Die Commander (Grundtypen) und alles, was von ihnen aus erreichbar baubar ist. Die alten festen
+-- Commander-Typen (commtype ohne dynamic_comm) bleiben aus demselben Grund draussen.
+local function catalogTypes()
+  local types, queue = {}, {}
+  local function add(defID)
+    if UnitDefs[defID] and not types[defID] then
+      types[defID] = true
+      queue[#queue + 1] = defID
+    end
+  end
+  for defID = 1, #UnitDefs do
+    if UnitDefs[defID].customParams.dynamic_comm then add(catalogDef(defID).id) end
+  end
+  local i = 1
+  while i <= #queue do
+    for _, option in ipairs(UnitDefs[queue[i]].buildOptions or {}) do add(option) end
+    i = i + 1
+  end
+  return queue
+end
+
+-- Reiter und Rasterplatz aus der Konfiguration des Zero-K-Integral-Menues.
+local function menuEntries(inCatalog)
+  local economy, defence, special, factory, units
+  local ok, err = pcall(function()
+    factory, economy, defence, special, units =
+      include("Configs/integral_menu_commands_processed.lua", nil, VFS.RAW_FIRST)
+  end)
+  if not ok or type(units) ~= "table" then
+    Spring.Echo("ZKG Bridge: Menue-Konfiguration nicht ladbar: " .. tostring(err))
+    return nil
+  end
+  local entries, taken = {}, {}
+  local function put(cmdID, tab, pos, factoryName)
+    local defID = type(cmdID) == "number" and -cmdID
+    if not defID or not inCatalog[defID] or taken[defID] or not (pos.row and pos.col) then return end
+    taken[defID] = true
+    local fields = { field("tab", jsonStr(tab)), field("row", jsonNum(pos.row)), field("col", jsonNum(pos.col)) }
+    if factoryName then fields[#fields + 1] = field("factory", jsonStr(factoryName)) end
+    entries[#entries + 1] = field(UnitDefs[defID].name, jsonObj(fields))
+  end
+  for _, tab in ipairs({ { "economy", economy }, { "defence", defence }, { "special", special }, { "factory", factory } }) do
+    for cmdID, pos in pairs(tab[2] or {}) do put(cmdID, tab[1], pos) end
+  end
+  -- Je Typ genau ein Eintrag: Fabriken vor ihren Ablegern (plates), sonst nach Name.
+  local builders = {}
+  for builderID in pairs(units) do
+    if UnitDefs[builderID] then builders[#builders + 1] = builderID end
+  end
+  local function rank(defID)
+    local ud = UnitDefs[defID]
+    return (ud.customParams.child_of_factory and "1" or "0") .. ud.name
+  end
+  table.sort(builders, function(a, b) return rank(a) < rank(b) end)
+  for _, builderID in ipairs(builders) do
+    local ud = UnitDefs[builderID]
+    for cmdID, pos in pairs(units[builderID]) do
+      if ud.isFactory then
+        put(cmdID, "units_factory", pos, ud.name)
+      else
+        put(cmdID, "units_mobile", pos)
+      end
+    end
+  end
+  return entries
+end
+
+local function weaponJson(wd)
+  local fields = { field("type", jsonStr(wd.type)), field("aoe", jsonNum(wd.damageAreaOfEffect or 0)) }
+  local v = wd.visuals
+  if v and v.colorR and v.colorG and v.colorB then
+    fields[#fields + 1] = field("color", jsonList({ jsonNum(v.colorR), jsonNum(v.colorG), jsonNum(v.colorB) }))
+  end
+  return jsonObj(fields)
+end
+
+local function buildCatalog()
+  local started = Spring.GetTimer()
+  local ids = catalogTypes()
+  local inCatalog, units, weapons, seenWeapons = {}, {}, {}, {}
+  for _, defID in ipairs(ids) do
+    inCatalog[defID] = true
+    local ud = UnitDefs[defID]
+    local options = {}
+    for _, option in ipairs(ud.buildOptions or {}) do
+      if UnitDefs[option] then options[#options + 1] = UnitDefs[option].name end
+    end
+    local names, listed = {}, {}
+    for _, wd in ipairs(weaponDefsOf(ud)) do
+      if not listed[wd.name] then
+        listed[wd.name] = true
+        names[#names + 1] = wd.name
+      end
+      if not seenWeapons[wd.name] then
+        seenWeapons[wd.name] = true
+        weapons[#weapons + 1] = field(wd.name, weaponJson(wd))
+      end
+    end
+    units[#units + 1] = field(ud.name, jsonObj({
+      field("human", jsonStr(ud.humanName)),
+      field("metal", jsonNum(ud.metalCost)),
+      field("energy", jsonNum(ud.energyCost)),
+      field("buildtime", jsonNum(ud.buildTime)),
+      field("health", jsonNum(ud.health)),
+      field("footprint", jsonList({ jsonNum(ud.xsize * 8), jsonNum(ud.zsize * 8) })),
+      field("mobile", jsonBool((ud.speed or 0) > 0)),
+      field("builder", jsonBool(ud.isBuilder)),
+      field("factory", jsonBool(ud.isFactory)),
+      field("extractor", jsonBool(ud.customParams.ismex or (ud.extractsMetal or 0) > 0)),
+      field("build_range", jsonNum(ud.isBuilder and ud.buildDistance or 0)),
+      field("build_options", jsonStrList(options)),
+      field("orders", jsonStrList(ordersOf(ud))),
+      field("weapons", jsonStrList(names)),
+    }))
+  end
+  local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
+  local menu = menuEntries(inCatalog)
+  if menu then fields[#fields + 1] = field("menu", jsonObj(menu)) end
+  local line = message("catalog", fields)
+  if #line >= CATALOG_LIMIT and menu then
+    fields[#fields] = nil
+    line = message("catalog", fields)
+  end
+  Spring.Echo(string.format("ZKG Bridge: Katalog %d Bytes, %d Typen, %d Menueplaetze, %.0f ms",
+    #line, #ids, menu and #menu or 0, 1000 * Spring.DiffTimers(Spring.GetTimer(), started)))
+  return line
+end
+
+local function sendCatalog()
+  catalogCache = catalogCache or buildCatalog()
+  queueLine(catalogCache)
+  catalogSent = true
+end
+
+---------------------------------------------------------------------------
+-- Metallpunkte und Spielzustand
+---------------------------------------------------------------------------
+
+-- Liefert nil, solange die Game-Rules-Params noch fehlen.
+local function buildMexSpots()
+  local count = Spring.GetGameRulesParam("mex_count")
+  if not count then return nil end
+  local spots = {}
+  for i = 1, count do -- -1: Metall ueberall, also keine Punkte
+    local x, y = Spring.GetGameRulesParam("mex_x" .. i), Spring.GetGameRulesParam("mex_y" .. i)
+    local z, metal = Spring.GetGameRulesParam("mex_z" .. i), Spring.GetGameRulesParam("mex_metal" .. i)
+    if not (x and y and z and metal) then return nil end
+    spots[i] = jsonList({ jsonNum(x), jsonNum(y), jsonNum(z), jsonNum(metal) })
+  end
+  return message("mex_spots", { field("spots", jsonList(spots)) })
+end
+
+local function sendMexSpots()
+  mexCache = mexCache or buildMexSpots()
+  if mexCache and connected then
+    queueLine(mexCache)
+    mexSent = true
+  end
+end
+
+local function isOver() return winners ~= nil or (Spring.IsGameOver() and true or false) end
+
+local function phase()
+  if isOver() then return "over" end
+  return Spring.GetGameFrame() > 0 and "running" or "pregame"
+end
+
+-- game bei jeder Aenderung von Phase, Pause, Tempo oder Spielende.
+local function updateGame()
+  local now = phase()
+  local speed, _, paused = Spring.GetGameSpeed()
+  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil) }, "|")
+  if key == lastGame then return end
+  lastGame = key
+  local fields = {
+    field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))),
+    field("phase", jsonStr(now)),
+    field("paused", jsonBool(paused)),
+    field("speed", jsonNum(speed or 1)),
+  }
+  if winners then
+    local list, set = {}, {}
+    for _, allyTeam in ipairs(winners) do
+      list[#list + 1] = jsonNum(allyTeam)
+      set[allyTeam] = true
+    end
+    fields[#fields + 1] = field("winners", jsonList(list))
+    if #list > 0 then
+      local gaiaAlly = select(6, Spring.GetTeamInfo(Spring.GetGaiaTeamID(), false))
+      local result = set[gaiaAlly] and "draw" or (set[Spring.GetMyAllyTeamID()] and "won" or "lost")
+      fields[#fields + 1] = field("result", jsonStr(result))
+    end
+  end
+  queueLine(message("game", fields))
+end
+
+local function greet()
+  sendHello()
+  updateGame()
+  sendCatalog()
+  sendMexSpots()
 end
 
 ---------------------------------------------------------------------------
 -- Einheiten
 ---------------------------------------------------------------------------
 
--- Eigenes steuerbares Team oder nil (Zuschauer steuert nichts).
-local function ownTeam()
-  if Spring.GetSpectatingState() then return nil end
-  return Spring.GetMyTeamID()
+-- own, ally, enemy, radar oder nil (nicht sichtbar). Zuschauer sehen nach der Allianz,
+-- aber kein Radar: mit Vollsicht liefert die Engine dort die wahre statt der Radarposition.
+local function visibilityOf(id, myTeam, myAllyTeam)
+  if myTeam and Spring.GetUnitTeam(id) == myTeam then return "own" end
+  if Spring.GetUnitAllyTeam(id) == myAllyTeam then return "ally" end
+  local los = Spring.GetUnitLosState(id, myAllyTeam)
+  if not los then return nil end
+  if los.los then return "enemy" end
+  if los.radar and myTeam then return "radar", los.typed end
+  return nil
 end
 
-local function unitJson(id, visibility)
+-- Bauwarteschlange in Reihenfolge, gleiche Nachbarn zusammengefasst.
+local function queueJson(id)
+  local merged = {}
+  for _, entry in ipairs(Spring.GetFullBuildQueue(id) or {}) do
+    for defID, count in pairs(entry) do
+      local ud = type(defID) == "number" and UnitDefs[defID]
+      if ud then
+        local last = merged[#merged]
+        if last and last.def == ud.name then
+          last.count = last.count + count
+        else
+          merged[#merged + 1] = { def = ud.name, count = count }
+        end
+      end
+    end
+  end
+  local items = {}
+  for i, e in ipairs(merged) do
+    items[i] = jsonObj({ field("def", jsonStr(e.def)), field("count", jsonNum(e.count)) })
+  end
+  return jsonList(items)
+end
+
+local function unitJson(id, visibility, typed)
   local x, y, z = Spring.GetUnitPosition(id)
   if not x then return nil end
+  local radar = visibility == "radar"
   local defName, team, dir = "", -1, 0
-  -- Radar-Kontakte bleiben anonym: Typ, Team und Richtung gibt nur Sicht preis.
-  if visibility ~= "radar" then
+  local ud = nil
+  -- Radar-Kontakte: Typ nur, wenn die Engine ihn kennt; Team und Richtung gibt nur Sicht preis.
+  if not radar or typed then
     local defID = Spring.GetUnitDefID(id)
-    if defID and UnitDefs[defID] then defName = UnitDefs[defID].name end
+    ud = defID and UnitDefs[defID]
+    if ud then defName = catalogDef(defID).name end
+  end
+  if not radar then
     team = Spring.GetUnitTeam(id) or -1
     local fx, _, fz = Spring.GetUnitDirection(id)
     if fx then dir = math.atan2(fx, fz) end
   end
-  return string.format('{"id":%d,"defid":%s,"team":%d,"pos":[%.2f,%.2f,%.2f],"dir":%.3f,"visibility":"%s"}',
-    id, jsonStr(defName), team, x, y, z, dir, visibility)
+  local fields = {
+    field("id", jsonNum(id)), field("defid", jsonStr(defName)), field("team", jsonNum(team)),
+    field("pos", jsonPos(x, y, z)), field("dir", string.format("%.3f", dir)),
+    field("visibility", jsonStr(visibility)),
+  }
+  if not radar then
+    local health, maxHealth, _, _, build = Spring.GetUnitHealth(id)
+    -- Verborgener Schaden: auch dann weglassen, wenn die Engine ihn liefert (Zuschauer).
+    local hidden = visibility == "enemy" and (not ud or ud.hideDamage)
+    if health and maxHealth and maxHealth > 0 and not hidden then
+      fields[#fields + 1] = field("hp", string.format("%.2f", math.max(0, math.min(1, health / maxHealth))))
+    end
+    if build and build < 1 then
+      fields[#fields + 1] = field("build", string.format("%.3f", math.max(0, build)))
+    end
+    if visibility == "own" and ud and ud.isFactory then
+      fields[#fields + 1] = field("queue", queueJson(id))
+      local target = not (build and build < 1) and Spring.GetUnitIsBuilding(id)
+      local targetDef = target and UnitDefs[Spring.GetUnitDefID(target) or -1]
+      if targetDef then
+        local progress = select(5, Spring.GetUnitHealth(target))
+        fields[#fields + 1] = field("producing", jsonObj({
+          field("def", jsonStr(targetDef.name)),
+          field("build", string.format("%.3f", math.max(0, math.min(1, progress or 0)))),
+        }))
+      end
+    end
+  end
+  return jsonObj(fields)
 end
 
--- Liste {id, json}: eigene ueber GetTeamUnits, fremde nur bei Verbuendeten, LOS oder Radar.
 local function collectUnits()
   local list = {}
-  local mine = ownTeam()
+  local myTeam = ownTeam()
   local myAllyTeam = Spring.GetMyAllyTeamID()
-  local function add(id, visibility)
-    local json = unitJson(id, visibility)
-    if json then list[#list + 1] = { id = id, json = json } end
-  end
-  if mine then
-    for _, id in ipairs(Spring.GetTeamUnits(mine) or {}) do add(id, "own") end
-  end
   for _, id in ipairs(Spring.GetAllUnits() or {}) do
-    local team = Spring.GetUnitTeam(id)
-    if not (mine and team == mine) then
-      if Spring.GetUnitAllyTeam(id) == myAllyTeam then
-        add(id, "ally")
-      else
-        local los = Spring.GetUnitLosState(id, myAllyTeam)
-        if los and los.los then
-          add(id, "enemy")
-        elseif los and los.radar then
-          add(id, "radar")
-        end
-      end
+    if not Spring.GetUnitIsDead(id) then
+      local visibility, typed = visibilityOf(id, myTeam, myAllyTeam)
+      local json = visibility and unitJson(id, visibility, typed)
+      if json then list[#list + 1] = { id = id, json = json } end
     end
   end
   return list
 end
 
+local function loadHiddenStorage()
+  local env = { Game = Game } -- die Datei liest Game.gameSpeed
+  pcall(VFS.Include, "LuaRules/Configs/constants.lua", env, VFS.ZIP)
+  return tonumber(env.HIDDEN_STORAGE) or 0
+end
+
+local function resourceJson(team, kind)
+  local current, storage, pull, income, expense = Spring.GetTeamResources(team, kind)
+  if not current then return nil end
+  -- Zero-K haelt je Rohstoff einen versteckten Speicher; das Spielfenster zieht ihn ab.
+  hiddenStorage = hiddenStorage or loadHiddenStorage()
+  storage = math.max(0, storage - hiddenStorage)
+  return jsonObj({
+    field("current", jsonNum(math.min(current, storage))), field("storage", jsonNum(storage)),
+    field("income", jsonNum(income)), field("expense", jsonNum(expense)), field("pull", jsonNum(pull)),
+  })
+end
+
 local function sendSnapshot()
-  if #outbuf > OUT_SOFT then return end -- Client haengt: known bleibt, Differenz folgt spaeter
-  local frame = Spring.GetGameFrame()
+  if not catalogSent or #outbuf > OUT_SOFT then return end -- Client haengt: Differenz folgt spaeter
+  local frame = math.max(0, Spring.GetGameFrame())
   local list = collectUnits()
   local now, units = {}, {}
   for i, u in ipairs(list) do
@@ -287,27 +691,93 @@ local function sendSnapshot()
   end
   for id in pairs(known) do
     if not now[id] then
-      queueLine(string.format('{"protocol_version":%d,"msg":"unit_removed","frame":%d,"id":%d}',
-        PROTOCOL_VERSION, frame, id))
+      queueLine(message("unit_removed", { field("frame", jsonNum(frame)), field("id", jsonNum(id)) }))
     end
   end
   for _, u in ipairs(list) do
     if not known[u.id] then
-      queueLine(string.format('{"protocol_version":%d,"msg":"unit_created","frame":%d,"unit":%s}',
-        PROTOCOL_VERSION, frame, u.json))
+      queueLine(message("unit_created", { field("frame", jsonNum(frame)), field("unit", u.json) }))
     end
   end
   known = now
-  queueLine(string.format('{"protocol_version":%d,"msg":"snapshot","frame":%d,"units":[%s]}',
-    PROTOCOL_VERSION, frame, table.concat(units, ",")))
+  snapshotInterval = #list >= MANY_UNITS and SLOW_SNAPSHOT_INTERVAL or SNAPSHOT_INTERVAL
+  local fields = { field("frame", jsonNum(frame)) }
+  local team = ownTeam()
+  if team then
+    local metal, energy = resourceJson(team, "metal"), resourceJson(team, "energy")
+    if metal and energy then
+      fields[#fields + 1] = field("economy", jsonObj({ field("metal", metal), field("energy", energy) }))
+    end
+  end
+  fields[#fields + 1] = field("units", jsonList(units))
+  queueLine(message("snapshot", fields))
+end
+
+-- "destroyed" nur, wenn die Einheit in diesem Moment eigen, verbuendet oder in Sicht war.
+local function unitDestroyed(id, team)
+  if not connected or not known[id] then return end
+  local myAllyTeam = Spring.GetMyAllyTeamID()
+  local allied = team and select(6, Spring.GetTeamInfo(team, false)) == myAllyTeam
+  if not allied then
+    local los = Spring.GetUnitLosState(id, myAllyTeam)
+    if not (los and los.los) then return end -- der naechste Snapshot meldet sie ohne Grund ab
+  end
+  known[id] = nil
+  queueLine(message("unit_removed", {
+    field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))), field("id", jsonNum(id)),
+    field("reason", jsonStr("destroyed")),
+  }))
+end
+
+---------------------------------------------------------------------------
+-- Ereignisse
+---------------------------------------------------------------------------
+
+-- Das Gadget filtert den Ort, liefert aber auch unsichtbare Urheber und Zuschauern alles:
+-- Ort und Urheber werden hier erneut gegen die Sicht der eigenen Allianz geprueft.
+local function addEvent(kind, px, py, pz, weaponID, ownerID)
+  if not catalogSent or #outbuf > OUT_SOFT then return end
+  local wd = weaponID and WeaponDefs[weaponID]
+  if not wd or not (px and py and pz) then return end
+  local myAllyTeam = Spring.GetMyAllyTeamID()
+  local allied = ownerID and Spring.GetUnitAllyTeam(ownerID) == myAllyTeam
+  if not (allied or Spring.IsPosInLos(px, py, pz, myAllyTeam)) then return end
+  local slot = #events + 1
+  if slot > MAX_EVENTS then
+    eventsDropped = eventsDropped + 1
+    if kind == "muzzle" or #eventMuzzles == 0 then return end
+    slot = table.remove(eventMuzzles) -- Einschlag verdraengt Muendungsfeuer
+  end
+  local fields = {
+    field("k", jsonStr(kind)), field("pos", jsonPos(px, py, pz)), field("weapon", jsonStr(wd.name)),
+  }
+  if ownerID then
+    local visible = allied
+    if not visible then
+      local los = Spring.GetUnitLosState(ownerID, myAllyTeam)
+      visible = los and los.los
+    end
+    if visible then fields[#fields + 1] = field("unit", jsonNum(ownerID)) end
+  end
+  events[slot] = jsonObj(fields)
+  if kind == "muzzle" then eventMuzzles[#eventMuzzles + 1] = slot end
+end
+
+-- Bei vollem Sendepuffer werden die Ereignisse verworfen, nicht nachgeholt.
+local function sendEvents()
+  if #events == 0 and eventsDropped == 0 then return end
+  if #outbuf <= OUT_SOFT then
+    queueLine(message("events", {
+      field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))),
+      field("events", jsonList(events)), field("dropped", jsonNum(eventsDropped)),
+    }))
+  end
+  events, eventMuzzles, eventsDropped = {}, {}, 0
 end
 
 ---------------------------------------------------------------------------
 -- Befehle
 ---------------------------------------------------------------------------
-
-local function isFinite(n) return type(n) == "number" and n == n and n > -math.huge and n < math.huge end
-local function isInteger(n) return isFinite(n) and n == math.floor(n) end
 
 local function rememberId(id)
   idPos = idPos % MAX_IDS + 1
@@ -316,50 +786,188 @@ local function rememberId(id)
   seenIds[id] = true
 end
 
+local ENGINE_CMD = { move = "MOVE", fight = "FIGHT", patrol = "PATROL", attack = "ATTACK",
+                     stop = "STOP", repair = "REPAIR" }
+local NEEDS_GROUND = { move = true, fight = true, patrol = true }
+local COMMAND_TYPES = { move = true, fight = true, patrol = true, attack = true, stop = true,
+                        repair = true, build = true, factory = true }
+
+local function isUnitID(n) return isInteger(n) and n >= 0 and n < Game.maxUnits end
+
+local function parseUnits(list)
+  if type(list) ~= "table" or type(list.n) ~= "number" or list.n < 1 or list.n > MAX_UNITS then return nil end
+  local ids, seen = {}, {}
+  for i = 1, list.n do
+    local id = list[i]
+    if not (isInteger(id) and id >= 0) or seen[id] then return nil end
+    seen[id] = true
+    ids[i] = id
+  end
+  return ids
+end
+
+local function parseTarget(t)
+  if type(t) ~= "table" or t.n ~= 3 or not (isFinite(t[1]) and isFinite(t[2]) and isFinite(t[3])) then return nil end
+  if t[1] < 0 or t[1] > Game.mapSizeX or t[3] < 0 or t[3] > Game.mapSizeZ then return nil end
+  return t[1], t[2], t[3]
+end
+
+-- Nur gemeldete Ziele: repair eigene und verbuendete, attack Gegner in Sicht oder Radar.
+local function allowedTarget(id, kind)
+  if not isUnitID(id) then return false end
+  local visibility = visibilityOf(id, ownTeam(), Spring.GetMyAllyTeamID())
+  if not visibility or Spring.GetUnitIsDead(id) then return false end
+  if kind == "repair" then return visibility == "own" or visibility == "ally" end
+  return visibility == "enemy" or visibility == "radar"
+end
+
+local function capable(unitID, kind, buildDefID)
+  local ud = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+  if not ud then return false end
+  if kind == "build" or kind == "factory" then
+    return (ud.isFactory and true or false) == (kind == "factory")
+      and contains(ud.buildOptions or {}, buildDefID)
+  end
+  return contains(ordersOf(ud), kind)
+end
+
+-- Zerlegt count in 20er (Ctrl), 5er (Shift) und einzelne Aufrufe.
+local function factoryOrder(unitID, buildDefID, count, base)
+  local accepted = false
+  for _, step in ipairs({ { 20, CMD.OPT_CTRL }, { 5, CMD.OPT_SHIFT }, { 1, 0 } }) do
+    while count >= step[1] do
+      count = count - step[1]
+      if Spring.GiveOrderToUnit(unitID, -buildDefID, {}, base + step[2]) then accepted = true end
+    end
+  end
+  return accepted
+end
+
 local function handleCommand(msg)
   local id = msg.id
-  if type(id) ~= "string" or #id < 1 or #id > MAX_ID_LEN or not id:match("^[%w_%.:%-]+$") then
+  if type(id) ~= "string" or #id < 1 or #id > MAX_ID_LEN or not id:match("^[A-Za-z0-9_%.:%-]+$") then
     return sendError("bad_id", "id: 1-64 Zeichen aus A-Z a-z 0-9 _ . : -")
   end
   if seenIds[id] then return sendError("duplicate_id", "id schon verwendet", id) end
   local seq = msg.seq
-  if not isInteger(seq) or seq < 1 or seq > MAX_SEQ or seq <= lastSeq then
+  if not isInteger(seq) or seq <= lastSeq or seq > MAX_SEQ then
     return sendError("bad_seq", "seq muss eine aufsteigende Ganzzahl ab 1 sein", id)
   end
   lastSeq = seq
   rememberId(id)
-  if msg.type ~= "move" then return sendError("bad_type", "nur move ist erlaubt", id) end
-  local unit = msg.unit
-  if not isInteger(unit) or unit < 0 or unit >= Game.maxUnits then
-    return sendError("bad_unit", "unit ist keine Einheiten-ID", id)
+  local kind = msg.type
+  if type(kind) ~= "string" or not COMMAND_TYPES[kind] then return sendError("bad_type", "unbekannter type", id) end
+  local myTeam = ownTeam()
+  if not myTeam or phase() ~= "running" then
+    return sendError("not_running", "Befehle nur im laufenden Spiel und nicht als Zuschauer", id)
   end
-  local t = msg.target
-  if type(t) ~= "table" or t.n ~= 3 or not (isFinite(t[1]) and isFinite(t[2]) and isFinite(t[3])) then
-    return sendError("bad_target", "target braucht drei endliche Zahlen", id)
+  local ids = parseUnits(msg.units)
+  if not ids then return sendError("bad_units", "units: 1-256 verschiedene ganze Zahlen ab 0", id) end
+
+  local ground = NEEDS_GROUND[kind] or kind == "build"
+  if kind == "attack" then
+    if (msg.target ~= nil) == (msg.target_unit ~= nil) then
+      return sendError("bad_target", "attack braucht genau eines von target und target_unit", id)
+    end
+    ground = msg.target ~= nil
   end
-  local x, z = t[1], t[3]
-  if x < 0 or x > Game.mapSizeX or z < 0 or z > Game.mapSizeZ then
-    return sendError("bad_target", "target liegt ausserhalb der Karte", id)
+  local x, y, z
+  if ground then
+    x, y, z = parseTarget(msg.target)
+    if not x then return sendError("bad_target", "target: drei endliche Zahlen innerhalb der Karte", id) end
   end
+  local targetUnit
+  if kind == "repair" or (kind == "attack" and not ground) then
+    targetUnit = msg.target_unit
+    if not allowedTarget(targetUnit, kind) then
+      return sendError("bad_target_unit", "kein erlaubtes sichtbares Ziel", id)
+    end
+  end
+  local buildDef
+  if kind == "build" or kind == "factory" then
+    buildDef = type(msg.def) == "string" and UnitDefNames[msg.def]
+    if not buildDef then return sendError("bad_def", "def fehlt oder ist unbekannt", id) end
+  end
+  local flags = kind == "factory" and { "queue", "remove", "front" } or { "queue" }
+  for _, name in ipairs(flags) do
+    if msg[name] ~= nil and type(msg[name]) ~= "boolean" then
+      return sendError("bad_param", name .. " muss ein bool sein", id)
+    end
+  end
+  local facing, count = msg.facing, msg.count
+  if facing == nil then facing = 0 end
+  if count == nil then count = 1 end
+  if kind == "build" and not (isInteger(facing) and facing >= 0 and facing <= 3) then
+    return sendError("bad_param", "facing: 0 bis 3", id)
+  end
+  if kind == "factory" and not (isInteger(count) and count >= 1 and count <= MAX_COUNT) then
+    return sendError("bad_param", "count: 1 bis 100", id)
+  end
+
   -- Gleiche Antwort fuer fremde, unsichtbare und nicht vorhandene Einheiten.
-  local mine = ownTeam()
-  if not mine or Spring.GetUnitTeam(unit) ~= mine then
-    return sendError("not_own_unit", "unit " .. unit .. " is not owned", id)
+  local own, able, skipped = 0, {}, {}
+  for _, unitID in ipairs(ids) do
+    local usable = false
+    if isUnitID(unitID) and Spring.GetUnitTeam(unitID) == myTeam and not Spring.GetUnitIsDead(unitID) then
+      own = own + 1
+      usable = capable(unitID, kind, buildDef and buildDef.id)
+    end
+    if usable then able[#able + 1] = unitID else skipped[#skipped + 1] = unitID end
   end
-  local y = Spring.GetGroundHeight(x, z)
-  if not Spring.GiveOrderToUnit(unit, CMD.MOVE, { x, y, z }, 0) then
-    return sendError("order_rejected", "Engine lehnt den Befehl ab", id)
+  if #able == 0 then
+    if own > 0 then return sendError("not_capable", "keine eigene Einheit kann den Befehl", id) end
+    return sendError("not_own_unit", "keine eigene Einheit in units", id)
   end
-  queueLine(string.format(
-    '{"protocol_version":%d,"msg":"status","text":"accepted","command_id":%s,"frame":%d}',
-    PROTOCOL_VERSION, jsonStr(id), Spring.GetGameFrame()))
+
+  local params = {}
+  if kind == "build" then
+    x, y, z = Spring.Pos2BuildPos(buildDef.id, x, Spring.GetGroundHeight(x, z), z, facing)
+    if not x or Spring.TestBuildOrder(buildDef.id, x, y, z, facing) == 0 then
+      return sendError("build_blocked", "Bauplatz nicht bebaubar", id)
+    end
+    params = { x, y, z, facing }
+  elseif targetUnit then
+    params = { targetUnit }
+  elseif ground then
+    params = { x, Spring.GetGroundHeight(x, z), z }
+  end
+
+  local options = msg.queue and CMD.OPT_SHIFT or 0
+  local done = 0
+  for _, unitID in ipairs(able) do
+    local ok
+    if kind == "factory" then
+      ok = factoryOrder(unitID, buildDef.id, count,
+        (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
+    elseif kind == "build" then
+      ok = Spring.GiveOrderToUnit(unitID, -buildDef.id, params, options)
+    else
+      ok = Spring.GiveOrderToUnit(unitID, CMD[ENGINE_CMD[kind]], params, options)
+    end
+    if ok then done = done + 1 else skipped[#skipped + 1] = unitID end
+  end
+  if done == 0 then return sendError("order_rejected", "Engine lehnt den Befehl ab", id) end
+
+  local fields = {
+    field("text", jsonStr("accepted")), field("command_id", jsonStr(id)),
+    field("frame", jsonNum(Spring.GetGameFrame())), field("units", jsonNum(done)),
+  }
+  if #skipped > 0 then
+    local list = {}
+    for i, unitID in ipairs(skipped) do list[i] = jsonNum(unitID) end
+    fields[#fields + 1] = field("skipped", jsonList(list))
+  end
+  if kind == "build" then fields[#fields + 1] = field("pos", jsonPos(x, y, z)) end
+  queueLine(message("status", fields))
 end
 
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
-  if not ok or type(msg) ~= "table" then return sendError("bad_json", "Zeile ist kein JSON-Objekt") end
+  if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
+    return sendError("bad_json", "Zeile ist kein JSON-Objekt")
+  end
   if msg.protocol_version ~= PROTOCOL_VERSION then
-    return sendError("bad_version", "protocol_version muss 0 sein")
+    return sendError("bad_version", "protocol_version muss " .. PROTOCOL_VERSION .. " sein")
   end
   if msg.msg ~= "command" then return sendError("bad_message", "nur command ist erlaubt") end
   handleCommand(msg)
@@ -409,7 +1017,7 @@ local function onConnected()
   resetSession()
   connecting, connected = false, true
   logOnce("connected", string.format("verbunden mit %s:%d", HOST, PORT))
-  sendHello()
+  greet()
 end
 
 local function tryConnect()
@@ -450,16 +1058,22 @@ function widget:Update(dt)
   if connected then
     receive()
     if not connected then return end
+    updateGame()
+    if not mexSent then
+      sinceMex = sinceMex + dt
+      if sinceMex >= MEX_INTERVAL then sinceMex = 0; sendMexSpots() end
+    end
     sinceStatus = sinceStatus + dt
     if sinceStatus >= STATUS_INTERVAL then
       sinceStatus = 0
       sendStatus()
     end
     sinceSnapshot = sinceSnapshot + dt
-    if sinceSnapshot >= SNAPSHOT_INTERVAL then
-      sinceSnapshot = sinceSnapshot - SNAPSHOT_INTERVAL
-      if sinceSnapshot >= SNAPSHOT_INTERVAL then sinceSnapshot = 0 end -- kein Nachholen
+    if sinceSnapshot >= snapshotInterval then
+      sinceSnapshot = sinceSnapshot - snapshotInterval
+      if sinceSnapshot >= snapshotInterval then sinceSnapshot = 0 end -- kein Nachholen
       sendSnapshot()
+      sendEvents()
     end
     flush()
   else
@@ -470,6 +1084,27 @@ function widget:Update(dt)
       if not ok then connectFailed(err) end
     end
   end
+end
+
+---------------------------------------------------------------------------
+-- Call-ins der Engine
+---------------------------------------------------------------------------
+
+function widget:GameOver(winningAllyTeams)
+  if connected then winners = winningAllyTeams or {} end
+end
+
+function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
+  unitDestroyed(unitID, unitTeam)
+end
+
+-- Beide Call-ins liefert das Zero-K-Gadget "Explosion and muzzle fire events".
+function widget:Barrelfire(px, py, pz, weaponID, ownerID)
+  addEvent("muzzle", px, py, pz, weaponID, ownerID)
+end
+
+function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
+  addEvent("impact", px, py, pz, weaponID, ownerID)
 end
 
 function widget:Shutdown()

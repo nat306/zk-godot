@@ -1,125 +1,496 @@
 #!/usr/bin/env python3
-"""End-to-End gegen die echte Bridge (laufendes Match): spielt den Client auf 127.0.0.1:47800.
-Negativfaelle, move einer eigenen Einheit, Reconnect. Fremde reale Einheit: Startskript mit
-verbuendeter KI (sichtbar als `ally`). Exit 0 nur, wenn alle Pruefungen bestehen."""
-import collections, json, math, socket, sys, time
+"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v1.
+Spielt den Client auf 127.0.0.1:47800: jede Nachricht wird gegen den Vertrag und die Sichtregeln
+geprueft; dazu Negativfaelle, jeder Befehlstyp, Bauen (Fabrik, Solar, Mex), Produktion, Angriff,
+Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
 
-class Bridge:
-    def __init__(self, srv):
-        self.conn, _ = srv.accept(); self.conn.settimeout(30)
-        self.file = self.conn.makefile("rb")
-        self.units, self.frame, self.count = {}, 0, collections.Counter()
+  python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]
 
-    def read(self):
-        raw = self.file.readline()
-        assert raw, "Bridge getrennt"
-        m = json.loads(raw)
-        self.count[m["msg"]] += 1
-        if m["msg"] == "snapshot":
-            self.frame, self.units = m["frame"], {u["id"]: u for u in m["units"]}
-        return m
+--end-wait: so viele Sekunden am Ende auf das Spielende warten (es muss von aussen eintreten).
+Die Sichtpruefung kennt nur, was die Bridge meldet; die wahre Sichtlage der Engine kennt sie nicht."""
+import argparse, collections, json, math, os, socket, sys, time
 
-    def until(self, cond, seconds):
-        end = time.monotonic() + seconds
-        while time.monotonic() < end:
-            m = self.read()
-            if cond(m): return m
-        raise AssertionError("Zeit abgelaufen")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from test_protocol import check
 
-    def ask(self, raw):
-        self.conn.sendall(raw + b"\n")
-        return self.until(lambda m: m["msg"] == "error" or "command_id" in m, 20)
+results = collections.OrderedDict()
 
-    def of(self, vis):
-        return sorted((u for u in self.units.values() if u["visibility"] == vis), key=lambda u: u["id"])
+def report(name, state, detail=""):
+    results[name] = state
+    print("%s %s%s" % (state, name, ": " + detail if detail else ""), flush=True)
+    return state == "PASS"
 
-def command(cid, seq, unit, target, **change):
-    m = {"protocol_version": 0, "msg": "command", "id": cid, "seq": seq, "type": "move",
-         "unit": unit, "target": target}
-    m.update(change)
-    return json.dumps(m).encode()
+def verdict(name, ok, detail=""):
+    return report(name, "PASS" if ok else "FAIL", detail)
+
+def unchecked(name, detail):
+    report(name, "UNGEPRUEFT", detail)
 
 def dist(a, b):
     return math.hypot(a[0] - b[0], a[2] - b[2])
 
-def main():
-    srv = socket.socket(); srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    srv.bind(("127.0.0.1", 47800)); srv.listen(1); srv.settimeout(240)
+class Bridge:
+    """Eine Verbindung: Nachrichten lesen, Stand fuehren, Vertrag und Sicht mitpruefen."""
+    violations, event_kinds = [], collections.Counter()
+    event_weapons, removed_reasons = collections.Counter(), collections.Counter()
+    next_id, unknown = 0, set()
+
+    def __init__(self, srv):
+        self.conn, _ = srv.accept()
+        self.file = self.conn.makefile("rb")
+        self.units, self.frame, self.count = {}, 0, collections.Counter()
+        self.hello = self.catalog = self.mex = self.game = self.economy = None
+        self.known, self.order, self.seq, self.events = set(), [], 0, []
+        self.seen_visible = {}  # unit -> Frame, in dem sie zuletzt eigen, verbuendet oder in Sicht war
+        self.max_catalog = 0
+
+    def violate(self, text):
+        if text not in self.violations:
+            self.violations.append(text)
+            print("VERSTOSS", text, flush=True)
+
+    def read(self, timeout=30):
+        self.conn.settimeout(timeout)
+        raw = self.file.readline()
+        assert raw, "Bridge getrennt"
+        m = json.loads(raw)
+        kind = m.get("msg")
+        self.count[kind] += 1
+        self.order.append(kind) if len(self.order) < 50 else None
+        for e in check(m, str(kind)):
+            self.violate(e)
+        if kind == "hello":
+            self.hello = m
+        elif kind == "catalog":
+            self.catalog, self.max_catalog = m, len(raw)
+        elif kind == "mex_spots":
+            self.mex = m
+        elif kind == "game":
+            self.game = m
+        elif kind == "snapshot":
+            if not self.catalog:
+                self.violate("snapshot vor catalog")
+            self.frame, self.economy = m["frame"], m.get("economy")
+            self.units = {u["id"]: u for u in m["units"]}
+            for u in m["units"]:
+                self.check_sight(u)
+            if set(self.units) != self.known:
+                self.violate("snapshot passt nicht zu unit_created/unit_removed")
+        elif kind == "unit_created":
+            self.known.add(m["unit"]["id"])
+            self.check_sight(m["unit"])
+        elif kind == "unit_removed":
+            if m["id"] not in self.known:
+                self.violate("unit_removed fuer unbekannte Einheit")
+            self.known.discard(m["id"])
+            self.removed_reasons[m.get("reason", "-")] += 1
+        elif kind == "events":
+            for e in m["events"]:
+                self.event_kinds[e["k"]] += 1
+                self.event_weapons[e["weapon"]] += 1
+                if "unit" in e:
+                    # Der Urheber muss eigen, verbuendet oder in Sicht (nicht nur Radar) sein.
+                    u = self.units.get(e["unit"])
+                    if u and u["visibility"] == "radar" and m["frame"] - self.seen_visible.get(e["unit"], -999) > 30:
+                        self.violate("Ereignis nennt Radarkontakt als Urheber")
+                self.events.append((m["frame"], e))
+        return m
+
+    def check_sight(self, u):
+        if self.catalog and u["defid"] and u["defid"] not in self.catalog["units"]:
+            self.unknown.add(u["defid"])
+        radar = u["visibility"] == "radar"
+        if not radar:
+            self.seen_visible[u["id"]] = self.frame
+        if u["defid"] == "" and not radar:
+            self.violate("defid leer ausserhalb von radar")
+        if self.hello and u["visibility"] == "own" and u["team"] != self.hello["my_team"]:
+            self.violate("own mit fremdem Team")
+        if self.hello and u["visibility"] in ("enemy", "ally"):
+            allies = {t["id"]: t["ally_team"] for t in self.hello["teams"]}
+            mine = self.hello["my_ally_team"]
+            if u["team"] in allies and (allies[u["team"]] == mine) != (u["visibility"] == "ally"):
+                self.violate("visibility passt nicht zum ally_team")
+
+    def until(self, cond, seconds):
+        """Liest, bis cond(Nachricht) wahr ist; None nach Ablauf."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            m = self.read()
+            if cond(m):
+                return m
+        return None
+
+    def wait(self, cond, seconds):
+        """Wartet auf einen Zustand nach einem Snapshot."""
+        return self.until(lambda m: m["msg"] == "snapshot" and cond(), seconds) is not None
+
+    def sleep(self, seconds):
+        end = time.monotonic() + seconds
+        self.until(lambda m: time.monotonic() >= end, seconds + 20)
+
+    def raw(self, line):
+        self.conn.sendall(line + b"\n")
+        r = self.until(lambda m: m["msg"] == "error" or "command_id" in m, 20)
+        assert r, "keine Antwort"
+        return r
+
+    def line(self, kind, units, **fields):
+        self.seq += 1
+        Bridge.next_id += 1
+        m = {"protocol_version": 1, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
+             "type": kind, "units": units}
+        m.update(fields)
+        return json.dumps({k: v for k, v in m.items() if v is not DROP}).encode()
+
+    def command(self, kind, units, **fields):
+        return self.raw(self.line(kind, units, **fields))
+
+    def of(self, vis=None, defid=None, built=None):
+        return sorted((u for u in self.units.values()
+                       if (vis is None or u["visibility"] == vis) and (defid is None or u["defid"] == defid)
+                       and (built is None or ("build" not in u) == built)), key=lambda u: u["id"])
+
+DROP = object()  # Feld aus dem Befehl weglassen
+
+def accepted(name, r, units=None):
+    ok = r.get("text") == "accepted" and (units is None or r.get("units") == units)
+    return verdict(name, ok, json.dumps(r))
+
+def negatives(b, com, enemy_start):
+    here = b.units[com]["pos"]
+    far = [here[0], here[1], here[2]]
+    unknown = 31999
+    cases = [
+        ("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b"null"), ("bad_json", b"[" * 100),
+        ("bad_version", b.line("move", [com], target=far, protocol_version=0)),
+        ("bad_message", b.line("move", [com], target=far, msg="status")),
+        ("bad_id", b.line("move", [com], target=far, id="a b")),
+        ("bad_id", b.line("move", [com], target=far, id="x" * 65)),
+        ("bad_seq", b.line("stop", [com], seq=0)),
+        ("bad_seq", b'{"protocol_version":1,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
+        ("bad_type", b.line("selfd", [com])),
+        ("bad_units", b.line("stop", [])), ("bad_units", b.line("stop", [com, com])),
+        ("bad_units", b.line("stop", [-1])), ("bad_units", b.line("stop", list(range(257)))),
+        ("bad_units", b.line("stop", "1")), ("bad_units", b.line("stop", {"n": 1})),
+        ("bad_units", b.line("stop", [None])),
+        ("bad_target", b.line("move", [com], target=[1, 2])),
+        ("bad_target", b.line("move", [com], target=[-5, 0, 10])),
+        ("bad_target", b.line("move", [com])),
+        ("bad_target", b.line("attack", [com])),
+        ("bad_target", b.line("attack", [com], target=far, target_unit=com)),
+        ("bad_target", b.line("build", [com], **{"def": "energysolar"})),
+        ("bad_target_unit", b.line("attack", [com], target_unit=com)),
+        ("bad_target_unit", b.line("attack", [com], target_unit=unknown)),
+        ("bad_target_unit", b.line("repair", [com], target_unit=unknown)),
+        ("bad_target_unit", b.line("repair", [com], target_unit=1e300)),
+        ("bad_def", b.line("build", [com], target=far, **{"def": "gibtsnicht"})),
+        ("bad_def", b.line("factory", [com])),
+        ("bad_param", b.line("move", [com], target=far, queue=1)),
+        ("bad_param", b.line("build", [com], target=far, facing=4, **{"def": "energysolar"})),
+        ("bad_param", b.line("factory", [com], count=0, **{"def": "shieldraid"})),
+        ("bad_param", b.line("factory", [com], count=101, **{"def": "shieldraid"})),
+        ("bad_param", b.line("factory", [com], remove=None, **{"def": "shieldraid"})),
+        ("not_own_unit", b.line("stop", [unknown])),
+        ("not_own_unit", b.line("move", [unknown], target=far)),
+        ("not_capable", b.line("factory", [com], **{"def": "shieldraid"})),
+        ("not_capable", b.line("build", [com], target=far, **{"def": "shieldraid"})),
+    ]
+    bad = []
+    for code, line in cases:
+        r = b.raw(line)
+        if r.get("code") != code:
+            bad.append("%s statt %s fuer %s" % (r.get("code", r.get("text")), code, line[:120]))
+    first = b.line("stop", [com])
+    b.raw(first)
+    again = b.raw(first)
+    if again.get("code") != "duplicate_id":
+        bad.append("duplicate_id fehlt: %s" % again)
+    old = b.raw(b.line("stop", [com], seq=1))
+    if old.get("code") != "bad_seq":
+        bad.append("bad_seq fehlt: %s" % old)
+    verdict("negativfaelle", not bad, "%d Faelle; %s" % (len(cases) + 2, "; ".join(bad) or "alle Codes wie erwartet"))
+
+def ring(center, radii, step=16):
+    for r in radii:
+        for k in range(16):
+            a = k * math.pi / 8
+            yield [round((center[0] + r * math.cos(a)) / step) * step, center[1],
+                   round((center[2] + r * math.sin(a)) / step) * step]
+
+def build(b, name, com, defid, spots, facing=0, queue=False, seconds=150):
+    """Baut defid an der ersten angenommenen Stelle und wartet, bis es fertig ist."""
+    before = {u["id"] for u in b.of("own", defid)}
+    reply = None
+    for spot in spots:
+        if not (0 < spot[0] < b.hello["map_size"][0] and 0 < spot[2] < b.hello["map_size"][1]):
+            continue
+        reply = b.command("build", [com], target=spot, facing=facing, queue=queue, **{"def": defid})
+        if reply.get("code") != "build_blocked":
+            break
+    if not accepted(name + " angenommen", reply, 1):
+        return None
+    pos = reply["pos"]
+    new = lambda: [u for u in b.of("own", defid) if u["id"] not in before and dist(u["pos"], pos) < 24]
+    if not verdict(name + " erscheint an status.pos", b.wait(lambda: bool(new()), 90),
+                   "pos=%s %s" % (pos, new()[:1])):
+        return None
+    uid = new()[0]["id"]
+    progress = new()[0].get("build")
+    done = b.wait(lambda: uid in b.units and "build" not in b.units[uid], seconds)
+    verdict(name + " wird fertig", done, "erster build=%s Stand=%s" % (progress, b.units.get(uid)))
+    return uid if done else None
+
+def queue_of(b, fac):
+    return [(e["def"], e["count"]) for e in b.units.get(fac, {}).get("queue", [])]
+
+def expect_queue(b, name, fac, want):
+    ok = b.wait(lambda: queue_of(b, fac) == want, 8)
+    verdict(name, ok, "queue=%s erwartet=%s" % (queue_of(b, fac), want))
+
+def factory_tests(b, com, fac, options):
+    con, raider = options[0], "shieldraid" if "shieldraid" in options else options[1]
+    other = "shieldriot" if "shieldriot" in options else options[2]
+    r = b.command("factory", [fac], count=7, **{"def": raider})
+    accepted("factory count 7", r, 1)
+    expect_queue(b, "factory Warteschlange 7", fac, [(raider, 7)])
+    ok = b.wait(lambda: b.units.get(fac, {}).get("producing", {}).get("def") == raider, 10)
+    verdict("factory producing", ok, str(b.units.get(fac, {}).get("producing")))
+    accepted("factory remove 2", b.command("factory", [fac], count=2, remove=True, **{"def": raider}), 1)
+    expect_queue(b, "factory remove 2 wirkt", fac, [(raider, 5)])
+    accepted("factory 27 (20+5+1+1)", b.command("factory", [fac], count=27, **{"def": other}), 1)
+    expect_queue(b, "factory 27 wirkt", fac, [(raider, 5), (other, 27)])
+    accepted("factory remove 27", b.command("factory", [fac], count=27, remove=True, **{"def": other}), 1)
+    expect_queue(b, "factory remove 27 wirkt", fac, [(raider, 5)])
+    accepted("factory front", b.command("factory", [fac], front=True, **{"def": con}), 1)
+    ok = b.wait(lambda: queue_of(b, fac)[:1] == [(con, 1)], 8)
+    verdict("factory front wirkt", ok, "queue=%s" % queue_of(b, fac))
+    accepted("factory Sammelpunkt move",
+             b.command("move", [fac], target=[b.units[fac]["pos"][0], 0, b.units[fac]["pos"][2] - 300]), 1)
+    ok = b.wait(lambda: len(b.of("own", raider, True)) >= 2, 150)
+    verdict("factory produziert", ok, "fertige %s: %d, fertige %s: %d, queue=%s" % (
+        raider, len(b.of("own", raider, True)), con, len(b.of("own", con, True)), queue_of(b, fac)))
+    return raider
+
+def orders(b, com):
+    start = list(b.units[com]["pos"])
+    size = b.hello["map_size"]
+    sx, sz = (1 if start[0] < size[0] / 2 else -1), (1 if start[2] < size[1] / 2 else -1)
+    target = [start[0] + 350 * sx, 0, start[2] + 200 * sz]
+    for kind in ("move", "fight", "patrol"):
+        begin = list(b.units[com]["pos"])
+        accepted(kind + " angenommen", b.command(kind, [com, 31999], target=target), 1)
+        ok = b.wait(lambda: dist(b.units[com]["pos"], target) < 90, 30)
+        verdict(kind + " wirkt", ok, "von %s nach %s Ziel %s" % (begin, b.units[com]["pos"], target))
+        if kind == "move":
+            second = [target[0], 0, target[2] + 200 * sz]
+            accepted("move queue", b.command("move", [com], target=start, queue=False), 1)
+            accepted("move queue angehaengt", b.command("move", [com], target=second, queue=True), 1)
+            ok = b.wait(lambda: dist(b.units[com]["pos"], start) < 90, 30)
+            ok2 = ok and b.wait(lambda: dist(b.units[com]["pos"], second) < 90, 30)
+            verdict("queue wirkt (beide Ziele nacheinander)", ok2, "pos=%s" % b.units[com]["pos"])
+        target = [start[0] + 50 * sx, 0, start[2] + 350 * sz] if kind == "move" else [start[0], 0, start[2]]
+    b.command("move", [com], target=[start[0] + 600 * sx, 0, start[2]])
+    b.sleep(1)
+    accepted("stop angenommen", b.command("stop", [com]), 1)
+    b.sleep(2)
+    p = list(b.units[com]["pos"])
+    b.sleep(3)
+    verdict("stop wirkt", dist(p, b.units[com]["pos"]) < 3, "Bewegung danach %.1f" % dist(p, b.units[com]["pos"]))
+
+def ground_attack(b, com):
+    p = b.units[com]["pos"]
+    mark = len(b.events)
+    accepted("attack Boden angenommen", b.command("attack", [com], target=[p[0] + 120, 0, p[2] - 60]), 1)
+    own = lambda k: [e for _, e in b.events[mark:] if e.get("unit") == com and e["k"] == k]
+    b.wait(lambda: own("muzzle") and own("impact"), 25)
+    verdict("events muzzle vom eigenen Commander", bool(own("muzzle")), str(own("muzzle")[:1]))
+    if own("impact"):
+        verdict("events impact vom eigenen Commander", True, str(own("impact")[:1]))
+    else:  # das Zero-K-Gadget meldet Einschlaege nur fuer Waffen mit Einschlageffekt
+        unchecked("events impact vom eigenen Commander", "kein Einschlag fuer %s" % sorted(
+            {e["weapon"] for e in own("muzzle")}))
+    b.command("stop", [com])
+
+def enemies(b, army, enemy_start, seconds):
+    """Schickt die Armee zum Gegner, greift den ersten gemeldeten Gegner an."""
+    seen = lambda: b.of("enemy") + b.of("radar")
+    if not army:
+        unchecked("attack target_unit", "keine eigene Kampfeinheit")
+        return
+    accepted("fight zum Gegner", b.command("fight", army, target=enemy_start))
+    if not b.wait(lambda: bool(seen()), seconds):
+        unchecked("attack target_unit", "kein Gegner in %d s gesehen" % seconds)
+        return
+    radar = len(b.of("radar"))
+    target = (b.of("enemy") or seen())[0]
+    mark = len(b.events)
+    alive = [i for i in army if i in b.units]
+    r = b.command("attack", alive, target_unit=target["id"])
+    if r.get("code") == "bad_target_unit":  # zwischen Snapshot und Befehl verschwunden
+        b.wait(lambda: bool(b.of("enemy")), 30)
+        target, alive = (b.of("enemy") or [target])[0], [i for i in army if i in b.units]
+        r = b.command("attack", alive, target_unit=target["id"])
+    accepted("attack target_unit angenommen", r)
+    print("Gegner:", json.dumps(target), "Radarkontakte:", radar)
+    end = time.monotonic() + 90
+    fight = lambda: any(f > start and e.get("unit") in army for f, e in b.events[mark:])
+    start = b.frame
+    while time.monotonic() < end and not fight():
+        b.sleep(2)
+        alive = [i for i in army if i in b.units]
+        if seen() and alive:
+            b.command("attack", alive, target_unit=(b.of("enemy") or seen())[0]["id"])
+    events = [e for _, e in b.events[mark:]]
+    own = [e for e in events if e.get("unit") in army]
+    print("Ereignisse seit dem Angriff: %d, von der Armee: %d, ohne Urheber: %d" % (
+        len(events), len(own), sum("unit" not in e for e in events)))
+    if own:
+        verdict("attack Wirkung (die Armee feuert)", True, str(own[:2]))
+    else:
+        unchecked("attack Wirkung (die Armee feuert)", "kein Schuss der Armee in 90 s, noch %d Einheiten" %
+                  len([i for i in army if i in b.units]))
+
+def repair(b, com, fac):
+    hurt = [u for u in b.of("own") + b.of("ally") if u["id"] != com and u.get("hp", 1) < 1]
+    target = hurt[0]["id"] if hurt else fac
+    if target is None:
+        unchecked("repair", "kein Ziel")
+        return
+    before = b.units[target].get("hp")
+    accepted("repair angenommen", b.command("repair", [com], target_unit=target), 1)
+    if not hurt:
+        unchecked("repair Wirkung", "keine beschaedigte eigene Einheit")
+        return
+    ok = b.wait(lambda: target in b.units and b.units[target].get("hp", 0) > before, 40)
+    verdict("repair wirkt", ok, "hp %s -> %s" % (before, b.units.get(target, {}).get("hp")))
+
+def first_messages(b, name):
+    b.until(lambda m: m["msg"] == "snapshot", 120)
+    kinds = [k for k in b.order if k != "status"]
+    ok = kinds[0] == "hello" and "game" in kinds and "catalog" in kinds[:kinds.index("snapshot")]
+    verdict(name, ok, str(kinds[:6]))
+
+def run(args, srv):
     print("warte auf Bridge", flush=True)
     b = Bridge(srv)
-    print("hello:", json.dumps(b.read()))
-    b.until(lambda m: m["msg"] == "snapshot" and b.frame >= 150 and b.of("own") and b.of("ally"), 150)
+    first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
+    print("hello:", json.dumps(b.hello))
+    verdict("hello", b.hello["protocol_version"] == 1 and not b.hello["spectator"], "")
+    types = b.catalog["units"]
+    com_types = [n for n in types if n.startswith("dyn")]
+    print("catalog: %d Bytes, %d Typen (%d dyn*), %d Waffen, %d Menueplaetze" % (
+        b.max_catalog, len(types), len(com_types), len(b.catalog["weapons"]), len(b.catalog.get("menu", {}))))
+    verdict("Ganzzahlen ohne Nachkommastelle", all(type(v) is int for v in (
+        b.hello["protocol_version"], b.hello["my_team"], b.hello["map_size"][0])), str(b.hello["map_size"]))
+    verdict("catalog Groesse unter 256 KiB", b.max_catalog < 256 * 1024, "%d Bytes" % b.max_catalog)
+    menu = b.catalog.get("menu", {})
+    sample = {n: menu.get(n) for n in ("staticmex", "energysolar", "factoryshield", "shieldraid", "striderhub",
+                                        "turretlaser", "striderfunnelweb", "athena")}
+    verdict("catalog menu", all(menu.get(n) for n in ("staticmex", "energysolar", args.factory)), json.dumps(sample))
+    for n in ("staticmex", "energysolar", args.factory, "shieldcon", "shieldraid"):
+        print("typ", n, json.dumps(types.get(n)))
+    verdict("catalog build_options vollstaendig",
+            all(set(t["build_options"]) <= set(types) and set(t["weapons"]) <= set(b.catalog["weapons"])
+                for t in types.values()))
+    b.until(lambda m: b.game and b.game["phase"] == "running" and b.mex is not None, 150)
+    verdict("game running", bool(b.game) and b.game["phase"] == "running", json.dumps(b.game))
+    verdict("mex_spots", bool(b.mex and b.mex["spots"]), "%d Punkte" % len(b.mex["spots"] if b.mex else []))
+    b.wait(lambda: b.frame > 60 and any(u["defid"].startswith("dyn") for u in b.of("own")), 90)
+    com = next(u["id"] for u in b.of("own") if u["defid"].startswith("dyn"))
+    verdict("Commander im Katalog", b.units[com]["defid"] in types, json.dumps(b.units[com]))
+    verdict("Start: kein Gegner ohne Sicht", not b.of("enemy") and not b.of("radar"),
+            "enemy=%d radar=%d" % (len(b.of("enemy")), len(b.of("radar"))))
+    print("economy:", json.dumps(b.economy))
+    verdict("economy", bool(b.economy) and 0 <= b.economy["metal"]["storage"] < 5000, json.dumps(b.economy))
     t0, n0, f0 = time.monotonic(), b.count["snapshot"], b.frame
-    b.until(lambda m: time.monotonic() - t0 >= 5, 20)
+    b.sleep(5)
     dt = time.monotonic() - t0
-    print("Rate: %.1f snapshot/s, %.1f Frames/s" % ((b.count["snapshot"] - n0) / dt, (b.frame - f0) / dt))
-    print("Sicht:", dict(collections.Counter(u["visibility"] for u in b.units.values())),
-          "unit_created:", b.count["unit_created"], "unit_removed:", b.count["unit_removed"])
-    own, ally = b.of("own")[0], b.of("ally")[0]
-    print("eigene:", json.dumps(own)); print("fremde (verbuendet):", json.dumps(ally))
-    start, other = list(own["pos"]), list(ally["pos"])
-    size = 3000.0
-    target = [start[0] + (400 if start[0] < size else -400), start[1], start[2] + (400 if start[2] < size else -400)]
-    cases = [
-        ("fremde Einheit", command("n1", 1, ally["id"], target), "not_own_unit"),
-        ("nicht vorhanden", command("n2", 2, 31999, target), "not_own_unit"),
-        ("id doppelt", command("n1", 3, own["id"], target), "duplicate_id"),
-        ("seq alt", command("n3", 2, own["id"], target), "bad_seq"),
-        ("seq 1e999", b'{"protocol_version":0,"msg":"command","id":"n4","seq":1e999,"type":"move"}', "bad_seq"),
-        ("id Zeichen", command("a b", 4, own["id"], target), "bad_id"),
-        ("type", command("n5", 5, own["id"], target, type="attack"), "bad_type"),
-        ("unit Text", command("n6", 6, "1", target), "bad_unit"),
-        ("target kurz", command("n7", 7, own["id"], [1, 2]), "bad_target"),
-        ("target ausserhalb", command("n8", 8, own["id"], [-5, 0, 10]), "bad_target"),
-        ("version", command("n9", 9, own["id"], target, protocol_version=1), "bad_version"),
-        ("msg", command("n10", 10, own["id"], target, msg="status"), "bad_message"),
-        ("kein JSON", b"{kaputt", "bad_json"),
-        ("tief", b"[" * 100, "bad_json"),
-    ]
-    failed = 0
-    for name, raw, code in cases:
-        r = b.ask(raw)
-        ok = r["msg"] == "error" and r["code"] == code
-        failed += not ok
-        print("%s negativ %s: %s" % ("PASS" if ok else "FAIL", name, json.dumps(r)))
-    t0 = time.monotonic()
-    b.until(lambda m: time.monotonic() - t0 >= 3, 20)
-    moved_ally = dist(b.units[ally["id"]]["pos"], other)
-    moved_own = dist(b.units[own["id"]]["pos"], start)
-    print("nach Ablehnungen: eigene bewegt %.1f, fremde bewegt %.1f (KI steuert sie selbst)" % (moved_own, moved_ally))
-    failed += moved_own > 1
-    start = list(b.units[own["id"]]["pos"])
-    print("Start: unit=%d frame=%d pos=%s" % (own["id"], b.frame, start))
-    r = b.ask(command("m1", 20, own["id"], target))
-    print("gesendet target=%s Antwort: %s" % (target, json.dumps(r)))
-    failed += r.get("text") != "accepted"
-    t0 = last = time.monotonic()
-    while time.monotonic() - t0 < 40:
-        b.until(lambda m: m["msg"] == "snapshot", 20)
-        pos = b.units[own["id"]]["pos"]
-        if time.monotonic() - last >= 1 or dist(pos, target) < 40:
-            last = time.monotonic()
-            print("pos: frame=%d pos=%s rest=%.1f" % (b.frame, pos, dist(pos, target)))
-        if dist(pos, target) < 40: break
-    ok = dist(b.units[own["id"]]["pos"], target) < 80
-    failed += not ok
-    print("%s Ziel erreicht" % ("PASS" if ok else "FAIL"))
-    r = b.ask(b"x" * 5000)
-    ok = r["code"] == "line_too_long" and b.file.read() is not None
-    failed += not ok
-    print("%s ueberlange Zeile: %s, danach getrennt" % ("PASS" if ok else "FAIL", r["code"]))
+    rate = (b.count["snapshot"] - n0) / dt
+    verdict("Takt", 3 <= rate <= 12, "%.1f snapshot/s, %.1f Frames/s" % (rate, (b.frame - f0) / dt))
+    start = list(b.units[com]["pos"])
+    size = b.hello["map_size"]
+    enemy_start = [size[0] - start[0], 0, size[1] - start[2]]
+    negatives(b, com, enemy_start)
+    b.sleep(1)
+    verdict("Ablehnungen ohne Wirkung", dist(start, b.units[com]["pos"]) < 3, "")
+
+    toward = 1 if start[2] < size[1] / 2 else -1
+    fac = build(b, "build Fabrik", com, args.factory,
+                ring([start[0], start[1], start[2] + 130 * toward], (0, 64, 128, 200)),
+                facing=0 if toward > 0 else 2)
+    raider = None
+    if fac:
+        raider = factory_tests(b, com, fac, types[args.factory]["build_options"])
+        r = b.command("build", [com], target=b.units[fac]["pos"], **{"def": "energysolar"})
+        verdict("build_blocked auf der Fabrik", r.get("code") == "build_blocked", json.dumps(r))
+    spots = sorted(b.mex["spots"], key=lambda s: dist(s, b.units[com]["pos"]))
+    mex = build(b, "build Mex auf Metallpunkt", com, "staticmex", [s[:3] for s in spots[:3]])
+    if mex:
+        d = min(dist(b.units[mex]["pos"], s) for s in spots)
+        verdict("Mex steht auf dem Punkt", d < 24, "Abstand %.1f" % d)
+    here = b.units[com]["pos"]
+    solar = build(b, "build Solar (queue)", com, "energysolar", ring(here, (110, 160, 230, 300)), queue=True)
+    if mex and solar:
+        print("economy nach Bau:", json.dumps(b.economy))
+    b.command("stop", [com])
+    orders(b, com)
+    ground_attack(b, com)
+    repair(b, com, fac)
+    army = [u["id"] for u in b.of("own", raider, True)] if raider else []
+    enemies(b, army, enemy_start, args.enemy_wait)
+    print("Sicht am Ende:", dict(collections.Counter(u["visibility"] for u in b.units.values())),
+          "unit_removed:", dict(b.removed_reasons))
+
+    r = b.raw(b"x" * 5000)
+    rest = b.file.read()
+    verdict("line_too_long mit Trennung", r.get("code") == "line_too_long" and rest is not None, json.dumps(r))
     b.file.close(); b.conn.close()
+    old = b
     b = Bridge(srv)
-    first = b.read()
-    b.until(lambda m: m["msg"] == "snapshot", 20)
-    r = b.ask(command("m1", 1, own["id"], target))
-    ok = first["msg"] == "hello" and b.count["unit_created"] >= len(b.units) and r.get("text") == "accepted"
-    failed += not ok
-    print("%s Reconnect: hello, unit_created=%d, Einheiten=%d, seq 1 wieder angenommen" %
-          ("PASS" if ok else "FAIL", b.count["unit_created"], len(b.units)))
-    b.file.close(); b.conn.close(); srv.close()
-    print("ERGEBNIS:", "PASS" if not failed else "FAIL (%d)" % failed)
-    return 1 if failed else 0
+    first_messages(b, "Reconnect: hello zuerst, catalog vor snapshot")
+    b.until(lambda m: b.mex is not None and b.count["snapshot"] >= 2, 20)
+    ok = b.mex is not None and b.count["unit_created"] >= len(b.units) > 0
+    verdict("Reconnect: Stand neu", ok, "unit_created=%d Einheiten=%d" % (b.count["unit_created"], len(b.units)))
+    accepted("Reconnect: id und seq neu", b.raw(old.line("stop", [com], id="e2e-1", seq=1)), 1)
+    b.seq = 1
+    if args.end_wait:
+        print("warte auf Spielende", flush=True)
+        if b.until(lambda m: m["msg"] == "game" and m["phase"] == "over", args.end_wait):
+            verdict("game over", "result" in b.game and "winners" in b.game, json.dumps(b.game))
+            r = b.command("stop", [com])
+            verdict("nach Spielende not_running", r.get("code") == "not_running", json.dumps(r))
+        else:
+            unchecked("game over", "kein Spielende in %d s" % args.end_wait)
+    else:
+        unchecked("game over", "--end-wait 0")
+    print("Ereignisse:", dict(Bridge.event_kinds), "Waffen:", dict(Bridge.event_weapons.most_common(12)))
+    b.file.close(); b.conn.close()
+    print("gemeldete Typen ohne Katalogeintrag:", sorted(Bridge.unknown))
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    p.add_argument("--factory", default="factoryshield")
+    p.add_argument("--end-wait", type=int, default=0)
+    p.add_argument("--enemy-wait", type=int, default=240)
+    args = p.parse_args()
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 47800))
+    srv.listen(1)
+    srv.settimeout(300)
+    try:
+        run(args, srv)
+    except Exception as e:  # Abbruch zaehlt als Fehler, die bisherigen Ergebnisse bleiben sichtbar
+        verdict("Ablauf", False, "%s: %s" % (type(e).__name__, e))
+    finally:
+        srv.close()
+    verdict("Vertrag und Sicht in allen Nachrichten", not Bridge.violations, "; ".join(Bridge.violations[:10]))
+    tally = collections.Counter(results.values())
+    print("ERGEBNIS: %s (%s)" % ("FAIL" if tally["FAIL"] else "PASS",
+                                 ", ".join("%s %d" % (k, v) for k, v in sorted(tally.items()))))
+    return 1 if tally["FAIL"] else 0
 
 if __name__ == "__main__":
     sys.exit(main())
