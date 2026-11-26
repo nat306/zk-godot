@@ -1,1 +1,1 @@
-{"protocol_version":0,"msg":"error","code":"not_own_unit","text":"unit 205 is not owned","command_id":"c1"}
+{"protocol_version":1,"msg":"error","code":"not_own_unit","text":"not_own_unit","command_id":"g1764180000-1"}
