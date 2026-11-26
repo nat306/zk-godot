@@ -1,0 +1,19 @@
+;; ZKG-80: Schadensbegrenzung fuer den lokalen Bau (sandbox-exec). Keine harte Sicherheitsgrenze.
+;; Parameter: ROOT (Bauordner), SRC und STATE (Skripte und Laufzustand, fuer den Bau schreibgeschuetzt),
+;; DEVROOT (Command Line Tools oder Xcode.app).
+;; Spaetere Regeln gehen frueheren vor. In der Bauphase haengt start-local.sh (deny network*) an.
+(version 1)
+(allow default)
+
+(deny file-write*)
+(allow file-write* (subpath (param "ROOT")))
+(deny file-write* (literal (param "ROOT")) (subpath (param "SRC")) (subpath (param "STATE")))
+(allow file-write-data (literal "/dev/null") (literal "/dev/zero") (literal "/dev/dtracehelper") (subpath "/dev/fd"))
+
+;; Keine Inhalte aus Benutzerordnern, Programmen oder anderen Laufwerken (Metadaten bleiben lesbar).
+(deny file-read-data (subpath "/Users") (subpath "/Volumes") (subpath "/Applications"))
+(allow file-read-data (subpath (param "ROOT")) (subpath (param "DEVROOT")))
+
+;; Naheliegende Wege, einen Prozess ausserhalb der Sandbox zu starten.
+(deny appleevent-send)
+(deny process-exec (literal "/bin/launchctl") (literal "/usr/bin/open") (literal "/usr/bin/osascript"))
