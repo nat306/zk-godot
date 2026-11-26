@@ -1,0 +1,18 @@
+[GAME]
+{
+  GameType=zk:stable;
+  MapName=Red Comet;
+  IsHost=1;
+  HostIP=127.0.0.1;
+  HostPort=8453;
+  MyPlayerName=Aufnahme;
+  StartPosType=3;
+  [PLAYER0] { Name=Aufnahme; Team=0; Spectator=0; }
+  [AI0] { Name=Leer1; ShortName=NullAI; Team=1; Host=0; }
+  [AI1] { Name=Leer2; ShortName=NullAI; Team=2; Host=0; }
+  [TEAM0] { TeamLeader=0; AllyTeam=0; RgbColor=0.2 0.5 1; Side=Cybernetic; StartPosX=5600; StartPosZ=400; }
+  [TEAM1] { TeamLeader=0; AllyTeam=0; RgbColor=0.2 0.85 0.35; Side=Cybernetic; StartPosX=5600; StartPosZ=700; }
+  [TEAM2] { TeamLeader=0; AllyTeam=1; RgbColor=1 0.25 0.2; Side=Cybernetic; StartPosX=5600; StartPosZ=1000; }
+  [ALLYTEAM0] { NumAllies=0; }
+  [ALLYTEAM1] { NumAllies=0; }
+}

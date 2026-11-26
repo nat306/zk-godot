@@ -3,6 +3,7 @@ extends Node3D
 # Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v0).
 # Testmodus: godot --headless --path client -- --test-move
 # Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
+# Bilder aus Zero-K-Zustand: godot --path client -- --state-shots=<Ordner> --shots=<Ausgabe> (state_shots.gd)
 # Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
 const BridgeLink := preload("res://net/bridge_link.gd")
@@ -12,6 +13,7 @@ const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const MoveTest := preload("res://move_test.gd")
 const Shots := preload("res://shots.gd")
+const StateShots := preload("res://state_shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
 const Shapes := preload("res://view/shapes.gd")
 const UnitModel := preload("res://view/unit_model.gd")
@@ -44,6 +46,12 @@ func _ready() -> void:
 		add_child(test)
 		test.setup(state)
 	var shots := _arg(args, "--shots=", "")
+	var recorded := _arg(args, "--state-shots=", "")
+	if recorded != "":  # ohne Bridge, belegt keinen Port
+		var replay := StateShots.new()
+		add_child(replay)
+		replay.setup(state, view, controls, hud, recorded, shots if shots != "" else recorded.path_join("godot"))
+		return
 	if shots != "":
 		var run := Shots.new()
 		add_child(run)
