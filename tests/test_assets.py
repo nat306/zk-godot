@@ -5,7 +5,7 @@ import csv, gzip, hashlib, json, os, struct, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
-import images, rapid, s3o, smf  # noqa: E402
+import dae, images, rapid, s3o, smf  # noqa: E402
 
 EXTERN = os.path.join(ROOT, "assets-extern")
 
@@ -66,9 +66,72 @@ def test_s3o_rejects_broken():
     assert raises(s3o.triangles, 7, [0, 1, 2])
 
 
-def test_edge_mask_marks_borders():
-    mask = s3o.edge_mask(s3o.parse(make_s3o()), 32)
-    assert mask[31][16] > 0 and mask[8][24] == 0  # Rand markiert, ebene Diagonale des Quads nicht
+def test_tangents_and_normal_texture():
+    # Ebenes Quad (Normale +y), glTF-u entlang +x, glTF-v (nach unten) entlang +z:
+    # Bitangente = cross(N, T) * w muss im Bild nach oben zeigen (-z), also w = +1.
+    verts = [(0, 0, 0, 0, 1, 0, 0, 0), (1, 0, 0, 0, 1, 0, 1, 0), (1, 0, 1, 0, 1, 0, 1, 1), (0, 0, 1, 0, 1, 0, 0, 1)]
+    uvs = [(v[6], v[7]) for v in verts]
+    t = s3o.tangents(verts, [(0, 1, 2), (0, 2, 3)], uvs)
+    assert all(abs(a[0] - 1) < 1e-6 and abs(a[1]) < 1e-6 and abs(a[2]) < 1e-6 and a[3] == 1.0 for a in t), t
+    flipped = s3o.tangents(verts, [(0, 1, 2), (0, 2, 3)], [(u, 1 - v) for u, v in uvs])
+    assert all(a[3] == -1.0 for a in flipped)  # v umgedreht: Bitangente andersherum
+    m = s3o.parse(make_s3o())
+    g = json.loads(s3o.to_gltf(m, {"color": "c.png", "metal_rough": "m.png", "emissive": "e.png", "normal": "n.png"}, "x")[0])
+    assert g["materials"][0]["normalTexture"] == {"index": 3} and g["images"][3] == {"uri": "n.png"}
+    assert "TANGENT" in g["meshes"][0]["primitives"][0]["attributes"]
+    g = json.loads(s3o.to_gltf(m, {"color": "c.png", "metal_rough": "m.png", "emissive": "e.png"}, "x")[0])
+    assert "normalTexture" not in g["materials"][0] and len(g["images"]) == 3
+
+
+DAE = b"""<?xml version="1.0" encoding="utf-8"?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+ <asset><up_axis>Z_UP</up_axis></asset>
+ <library_geometries><geometry id="g-mesh"><mesh>
+  <source id="g-pos"><float_array id="g-pos-a" count="9">0 0 0 1 0 0 0 1 0</float_array>
+   <technique_common><accessor source="#g-pos-a" count="3" stride="3"/></technique_common></source>
+  <source id="g-nrm"><float_array id="g-nrm-a" count="3">0 0 1</float_array>
+   <technique_common><accessor source="#g-nrm-a" count="1" stride="3"/></technique_common></source>
+  <source id="g-uv"><float_array id="g-uv-a" count="6">0 0 1 0 0 1</float_array>
+   <technique_common><accessor source="#g-uv-a" count="3" stride="2"/></technique_common></source>
+  <vertices id="g-vtx"><input semantic="POSITION" source="#g-pos"/></vertices>
+  <polylist count="1"><input semantic="VERTEX" source="#g-vtx" offset="0"/><input semantic="NORMAL" source="#g-nrm" offset="1"/>
+   <input semantic="TEXCOORD" source="#g-uv" offset="2" set="0"/><vcount>3</vcount><p>0 0 0 1 0 1 2 0 2</p></polylist>
+ </mesh></geometry></library_geometries>
+ <library_visual_scenes><visual_scene id="Scene" name="Scene">
+  <node id="Base" name="Base"><matrix>1 0 0 0 0 1 0 0 0 0 1 -30 0 0 0 1</matrix>
+   <node id="Arm" name="ArmLeft"><translate>12 0 0</translate><rotate>0 0 1 90</rotate>
+    <instance_geometry url="#g-mesh"/></node></node>
+ </visual_scene></library_visual_scenes>
+</COLLADA>"""
+
+
+def test_dae_to_model():
+    m = dae.parse(DAE, 'return { tex1 = "a.dds", tex2 = "b.dds", radius = 30, height = 50,\n'
+                       ' pieces = { Scene = { offset = {0.0, 31.0, 0.0}, } } }')
+    assert (m["tex1"], m["tex2"], m["radius"]) == ("a.dds", "b.dds", 30.0)
+    assert [p["name"] for p in m["pieces"]] == ["Scene", "Base", "ArmLeft"]
+    scene, base, arm = m["pieces"]
+    assert scene["offset"] == (0.0, 31.0, 0.0)
+    assert tuple(round(v, 6) for v in base["offset"]) == (0, -30, 0)  # Z_UP -30 -> y -30
+    assert tuple(round(v, 6) for v in arm["offset"]) == (12, 0, 0)
+    # Drehung 90 Grad um z (Blender) ist eingerechnet: Blender-x -> Blender-y -> Recoil -z; Normale z -> y.
+    p1 = arm["verts"][1]
+    assert tuple(round(v, 6) for v in p1[:3]) == (0, 0, -1), p1
+    assert tuple(round(v, 6) for v in p1[3:6]) == (0, 1, 0)
+    assert arm["tris"] == [(0, 1, 2)] and p1[6:] == (1.0, 0.0)
+    assert raises(dae.parse, b'<!DOCTYPE x [<!ENTITY a "b">]>' + DAE[38:])
+    broken = DAE.replace(b"<p>0 0 0 1 0 1 2 0 2</p>", b"<p>0 0 0 1 0 1 9 0 2</p>")
+    assert raises(dae.parse, broken)
+
+
+def test_occlusion_darkens_pits():
+    sx, sz = 40, 40
+    hs = [0.0] * (sx * sz)
+    for z in range(16, 24):
+        for x in range(16, 24):
+            hs[z * sx + x] = -60.0
+    rows = smf.occlusion(hs, sx, sz)
+    assert rows[20][20] < 200 and rows[2][2] == 255, (rows[20][20], rows[2][2])
 
 
 def test_dxt_roundtrip_and_png():
@@ -157,8 +220,11 @@ def test_extern_has_origin_for_every_file():
             assert r["abgeleitet_von"] and r["werkzeug"], rel
     m = json.load(open(os.path.join(EXTERN, "manifest.json")))
     for defid, model in m["models"].items():
-        for key in ("gltf", "color", "other", "detail"):
+        for key in ("gltf", "color", "other"):
             assert model["dir"] + model[key] in listed, (defid, key)
+        assert ("normal" in model) != ("detail" in model), defid  # genau eine Reliefquelle
+        assert model["dir"] + model.get("normal", model.get("detail", "")) in listed, defid
+    assert m["maps"]["Red Comet"]["dir"] + m["maps"]["Red Comet"]["occlusion"] in listed
 
 
 if __name__ == "__main__":

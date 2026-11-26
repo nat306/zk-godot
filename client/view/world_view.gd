@@ -32,6 +32,7 @@ func setup(world: WorldState) -> void:
 	selection.add_child(Shapes.instance(Shapes.ring(1.0, 1.2, 4, 0.7), Shapes.glow(Color(0.55, 0.95, 1.0) * 1.6)))
 	selection.visible = false
 	add_child(selection)
+	_add_vignette()
 	state.map_changed.connect(_on_map)
 	state.unit_added.connect(_on_unit)
 	state.unit_changed.connect(_on_unit)
@@ -40,6 +41,19 @@ func setup(world: WorldState) -> void:
 	state.order_added.connect(_on_order)
 	state.order_removed.connect(_on_order_removed)
 	_on_map()
+
+# Leichte Randabdunklung (wie ein Objektiv): lenkt den Blick zur Bildmitte; liegt unter dem HUD.
+func _add_vignette() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	var rect := ColorRect.new()
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var m := ShaderMaterial.new()
+	m.shader = preload("res://view/vignette.gdshader")
+	rect.material = m
+	layer.add_child(rect)
+	add_child(layer)
 
 func has_terrain() -> bool:
 	return terrain.has_relief()

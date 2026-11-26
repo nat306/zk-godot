@@ -1,13 +1,18 @@
 extends Node3D
 # Gelaende, Himmel und Licht. Mit Kartendaten aus assets-extern: Hoehenfeld in Bloecken, Farbtextur,
-# Licht und Himmel nach SMD, Bruchkante am Kartenrand. Ohne: flache Flaeche wie bisher (Rueckfall).
+# Verdeckung, Licht und Himmel nach SMD, gerundeter Kometenrand statt Kante, Gestein und Brocken im All.
+# Ohne: flache Flaeche wie bisher (Rueckfall).
 
+const Decor := preload("res://view/decor.gd")
 const CHUNK := 64        # Felder je Block und Achse
-const EDGE_DEPTH := 900.0
+const RIM_WIDTH := 1700.0  # Breite des abfallenden Kometenrands ausserhalb der Karte
+const RIM_DROP := 1300.0
+const RIM_RINGS := 16
 
 var assets: RefCounted
 var environment: Environment
 var sun: DirectionalLight3D
+var fill: DirectionalLight3D
 var flat: MeshInstance3D
 var relief: Node3D = null
 var heights := PackedFloat32Array()
@@ -27,6 +32,11 @@ func setup(external: RefCounted) -> void:
 	sun.directional_shadow_blend_splits = true
 	sun.shadow_blur = 1.5
 	add_child(sun)
+	# Gegenlicht aus dem Nebel: trennt Einheiten und Kanten vom Boden, ohne Schatten.
+	fill = DirectionalLight3D.new()
+	fill.shadow_enabled = false
+	fill.light_energy = 0.0
+	add_child(fill)
 	var surface := ShaderMaterial.new()
 	surface.shader = preload("res://view/ground.gdshader")
 	flat = MeshInstance3D.new()
@@ -60,6 +70,10 @@ func set_map(name: String, size: Vector2) -> void:
 
 func set_view_distance(distance: float) -> void:
 	sun.directional_shadow_max_distance = clampf(distance * 2.4, 400.0, 9000.0)
+	# Dunst erst hinter dem Blickpunkt: nah klar, die Ferne tritt zurueck (auch in der Uebersicht).
+	if environment.fog_enabled:
+		environment.fog_depth_begin = maxf(1800.0, distance * 1.15)
+		environment.fog_depth_end = maxf(11000.0, distance * 3.0)
 
 # Bodenhoehe (bilinear zwischen den Hoehenpunkten), 0 ohne Gelaende.
 func height_at(x: float, z: float) -> float:
@@ -122,6 +136,9 @@ func _build(m: Dictionary) -> bool:
 	material.set_shader_parameter("normal_tex", normal)
 	material.set_shader_parameter("map_size", map_size)
 	material.set_shader_parameter("normal_size", Vector2(grid))
+	var occlusion: Texture2D = assets.texture(m, "occlusion", false) if m.has("occlusion") else null
+	material.set_shader_parameter("occlusion_tex", occlusion)
+	material.set_shader_parameter("has_occlusion", occlusion != null)
 	relief = Node3D.new()
 	add_child(relief)
 	var cells := Vector2i(grid.x - 1, grid.y - 1)
@@ -131,14 +148,13 @@ func _build(m: Dictionary) -> bool:
 			node.mesh = _chunk(cx, cz, mini(CHUNK, cells.x - cx), mini(CHUNK, cells.y - cz))
 			node.material_override = material
 			relief.add_child(node)
-	var edge := MeshInstance3D.new()
-	edge.mesh = _edge()
-	var edge_material := ShaderMaterial.new()
-	edge_material.shader = preload("res://view/terrain_edge.gdshader")
-	edge_material.set_shader_parameter("depth", EDGE_DEPTH)
-	edge.material_override = edge_material
-	edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	relief.add_child(edge)
+	var rim := MeshInstance3D.new()
+	rim.mesh = _rim()
+	rim.material_override = material
+	relief.add_child(rim)
+	var decor := Decor.new()
+	relief.add_child(decor)
+	decor.setup(self, color)
 	return true
 
 func _chunk(cx: int, cz: int, w: int, d: int) -> ArrayMesh:
@@ -172,32 +188,77 @@ func _chunk(cx: int, cz: int, w: int, d: int) -> ArrayMesh:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
-# Senkrechte Wand entlang des Kartenrands bis EDGE_DEPTH unter null.
-func _edge() -> ArrayMesh:
-	var ring := []
-	for x in grid.x:
-		ring.append(Vector2i(x, 0))
-	for z in range(1, grid.y):
-		ring.append(Vector2i(grid.x - 1, z))
-	for x in range(grid.x - 2, -1, -1):
-		ring.append(Vector2i(x, grid.y - 1))
-	for z in range(grid.y - 2, -1, -1):
-		ring.append(Vector2i(0, z))
+# Rand des Kometen: Ringe um die Karte (Ecken gerundet), die nach aussen gekruemmt abfallen und
+# unregelmaessig ausfransen, unten zu einer Spitze geschlossen. Ring 0 liegt genau auf dem Kartenrand.
+func _rim() -> ArrayMesh:
+	var loop := []  # [Gitterpunkt, Normale nach aussen]
+	var sides := [[Vector2i(0, 0), Vector2i(1, 0), grid.x - 1, Vector2(0, -1)],
+		[Vector2i(grid.x - 1, 0), Vector2i(0, 1), grid.y - 1, Vector2(1, 0)],
+		[Vector2i(grid.x - 1, grid.y - 1), Vector2i(-1, 0), grid.x - 1, Vector2(0, 1)],
+		[Vector2i(0, grid.y - 1), Vector2i(0, -1), grid.y - 1, Vector2(-1, 0)]]
+	for i in sides.size():
+		var side: Array = sides[i]
+		for k in side[2]:
+			loop.append([side[0] + side[1] * k, side[3]])
+		# Ecke: gleicher Punkt, Normale dreht um 90 Grad.
+		var corner: Vector2i = side[0] + side[1] * side[2]
+		var a: Vector2 = side[3]
+		var b: Vector2 = sides[(i + 1) % 4][3]
+		for j in 9:
+			var t := j / 8.0
+			loop.append([corner, a.slerp(b, t).normalized()])
+	var n := loop.size()
+	var edge_h := PackedFloat32Array()
+	edge_h.resize(n)
+	for i in n:
+		var g: Vector2i = loop[i][0]
+		edge_h[i] = heights[g.y * grid.x + g.x]
+	var smooth_h := PackedFloat32Array()
+	smooth_h.resize(n)
+	for i in n:
+		var sum := 0.0
+		for j in range(-24, 25):
+			sum += edge_h[(i + j + n) % n]
+		smooth_h[i] = sum / 49.0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4711
+	var phases := []
+	for _k in 6:
+		phases.append(rng.randf() * TAU)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var centre := Vector3(map_size.x / 2.0, 0, map_size.y / 2.0)
-	for i in ring.size() - 1:
-		var a: Vector2i = ring[i]
-		var b: Vector2i = ring[i + 1]
-		var ta := Vector3(a.x * step, heights[a.y * grid.x + a.x], a.y * step)
-		var tb := Vector3(b.x * step, heights[b.y * grid.x + b.x], b.y * step)
-		var ba := Vector3(ta.x, -EDGE_DEPTH, ta.z)
-		var bb := Vector3(tb.x, -EDGE_DEPTH, tb.z)
-		var out := Vector3(ta.x - centre.x, 0, ta.z - centre.z).normalized()
-		for v in [[ta, 0.0], [tb, 0.0], [bb, 1.0], [ta, 0.0], [bb, 1.0], [ba, 1.0]]:
-			st.set_normal(out)
-			st.set_uv(Vector2(0, v[1]))
-			st.add_vertex(v[0])
+	for r in RIM_RINGS + 1:
+		var f := float(r) / RIM_RINGS
+		for i in n:
+			var g: Vector2i = loop[i][0]
+			var normal: Vector2 = loop[i][1]
+			var s := float(i) / n * TAU
+			var wobble := 0.0
+			for k in phases.size():
+				wobble += sin(s * (3 + k * 5) + phases[k]) / (1.0 + k)
+			var reach := RIM_WIDTH * pow(f, 1.4) * (1.0 + 0.28 * wobble)
+			var drop := RIM_DROP * pow(f, 2.2) * (1.0 + 0.2 * wobble)
+			var rough := (sin(s * 61.0 + r * 1.7) + sin(s * 23.0 - r * 2.3)) * 22.0 * f
+			var h := lerpf(edge_h[i], smooth_h[i], minf(1.0, f * 4.0)) - drop + rough
+			var p := Vector2(g.x * step, g.y * step) + normal * reach
+			st.set_uv(Vector2(f, 0))
+			st.add_vertex(Vector3(p.x, h, p.y))
+	var bottom := (RIM_RINGS + 1) * n
+	st.set_uv(Vector2(1, 1))
+	st.add_vertex(Vector3(map_size.x / 2.0, -RIM_DROP * 2.6, map_size.y / 2.0))
+	for r in RIM_RINGS:
+		for i in n:
+			var a := r * n + i
+			var b := r * n + (i + 1) % n
+			var c := a + n
+			var d := b + n
+			for v in [a, c, b, b, c, d]:
+				st.add_index(v)
+	var last := RIM_RINGS * n
+	for i in n:
+		for v in [last + i, bottom, last + (i + 1) % n]:
+			st.add_index(v)
+	st.generate_normals()
 	return st.commit()
 
 # Licht und Himmel nach SMD; Karten mit VoidWater liegen im All.
@@ -206,6 +267,11 @@ func _map_look(light: Dictionary) -> void:
 	sun.look_at_from_position(Vector3.ZERO, -dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
 	sun.light_color = _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lightened(0.15)
 	sun.light_energy = 1.6
+	var nebula := _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6))
+	fill.look_at_from_position(Vector3.ZERO, Vector3(dir.x, -0.35, dir.z).normalized(), Vector3.UP)
+	fill.light_color = nebula.lerp(Color(0.55, 0.7, 1.0), 0.55)
+	fill.light_energy = 0.35
+	fill.light_specular = 0.6
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = preload("res://view/space_sky.gdshader")
 	sky_material.set_shader_parameter("nebula_a", _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6)))
@@ -223,10 +289,12 @@ func _map_look(light: Dictionary) -> void:
 	var fog := _color(light.get("FogColor"), Color(0.7, 0.6, 0.6))
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
-	environment.fog_light_color = fog.darkened(0.35)
-	environment.fog_depth_begin = 3500.0
-	environment.fog_depth_end = 16000.0
-	environment.fog_density = 0.35
+	# Dunst in den Farben von Nebel und Himmel: Tiefe nach hinten, Ferne nicht flach.
+	environment.fog_light_color = fog.lerp(nebula, 0.35).darkened(0.45)
+	environment.fog_depth_begin = 1800.0
+	environment.fog_depth_end = 11000.0
+	environment.fog_depth_curve = 1.6
+	environment.fog_density = 0.6
 	environment.fog_sky_affect = 0.0
 	_post()
 
@@ -246,6 +314,7 @@ func _classic_look() -> void:
 	sun.rotation_degrees = Vector3(-48, 38, 0)
 	sun.light_color = Color(1.0, 0.93, 0.82)
 	sun.light_energy = 1.35
+	fill.light_energy = 0.0
 	_post()
 
 # Nachbearbeitung: Tonemapping, Bloom auf Leuchtteilen, Umgebungsverdeckung (nur Forward+).

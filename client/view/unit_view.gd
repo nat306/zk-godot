@@ -57,6 +57,9 @@ func _add_shield(size: float, color: Color) -> void:
 	m.shader = SHIELD_SHADER
 	m.set_shader_parameter("tint", color.lerp(Color(0.5, 0.85, 1.0), 0.5))
 	shield = Shapes.instance(sphere, m)
+	# Flache Kuppel: Reichweite am Boden wie im Spiel, aber weniger Wand im Bild.
+	shield.scale = Vector3(1.0, 0.55, 1.0)
+	shield.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shield)
 
 func _add_dust(color: Color) -> void:

@@ -28,6 +28,7 @@ static func build(unit: Dictionary, look: Dictionary, assets: RefCounted) -> Dic
 		"model":
 			var node: Node3D = assets.instance_model(look["model"])
 			if node != null:
+				_hide_unused(node)
 				_paint(node, look["model"], color, assets)
 				var rig := PieceRig.new()
 				rig.setup(node, look["pose"], look.get("building", false))
@@ -41,6 +42,20 @@ static func build(unit: Dictionary, look: Dictionary, assets: RefCounted) -> Dic
 			return _walker_unit(color, 0.66)
 	return _walker_unit(color, look["radius"] / 18.0 * 0.42)
 
+# Teile, die das Spielskript im Normalfall versteckt: Varianten fuers Wasser (float) und weit weggeschobene
+# Teile (Solar: echtes Modell bei y = 90000 bis zum Ausklappen, sichtbar sind die fake*-Teile).
+static func _hide_unused(node: Node3D) -> void:
+	for n in node.find_children("*", "MeshInstance3D", true, false):
+		var name := String(n.name).to_lower()
+		var y := 0.0
+		var p: Node = n
+		while p != null and p != node:
+			y += (p as Node3D).position.y
+			p = p.get_parent()
+		# Nur die eigene Flaeche entfernen: Kinder (z. B. fake*-Teile unter dem Solar-base) bleiben sichtbar.
+		if name in ["float", "flaot"] or absf(y) > 5000.0:
+			(n as MeshInstance3D).mesh = null
+
 # Teamfarben-Material auf alle Flaechen des Modells.
 static func _paint(node: Node, defid: String, color: Color, assets: RefCounted) -> void:
 	var key := "%s %s" % [defid, color.to_html()]
@@ -50,7 +65,12 @@ static func _paint(node: Node, defid: String, color: Color, assets: RefCounted) 
 		m.shader = TEAM_SHADER
 		m.set_shader_parameter("color_tex", assets.texture(info, "color"))
 		m.set_shader_parameter("other_tex", assets.texture(info, "other"))
-		m.set_shader_parameter("detail_tex", assets.texture(info, "detail"))
+		var normal: Texture2D = assets.texture(info, "normal") if info.has("normal") else null
+		var detail: Texture2D = assets.texture(info, "detail") if info.has("detail") and normal == null else null
+		m.set_shader_parameter("normal_tex", normal)
+		m.set_shader_parameter("has_normal", normal != null)
+		m.set_shader_parameter("detail_tex", detail)
+		m.set_shader_parameter("has_detail", detail != null)
 		m.set_shader_parameter("team", color)
 		materials[key] = m
 	for child in node.find_children("*", "MeshInstance3D", true, false):
@@ -192,46 +212,92 @@ class Rig:
 			float_node.rotation.y = clock
 
 
-# Gangbild fuer konvertierte Modelle nach Teilnamen (thigh/leg/knee/foot, Seite l/r, vorn/hinten f/b).
+# Gangbild fuer konvertierte Modelle nach Teilnamen (Oberschenkel, Unterschenkel, Fuss; Seite l/r vorn oder
+# hinten im Namen, auch "left"/"right"). Gebaeude: drehende Teile (Rotor, Radarkopf, Bauarm).
 class PieceRig extends Rig:
+	const KNEE_WORDS := ["shin", "calf", "loleg", "lower", "knee"]
+	const THIGH_WORDS := ["thigh", "upleg", "hip"]
+	const SPINNERS := {"fan": [Vector3.FORWARD, 2.6], "head": [Vector3.UP, 1.1], "aim": [Vector3.UP, 0.35]}
 	var thighs := []  # [Node3D, Versatz]
 	var knees := []
 	var feet := []
+	var spinners := []  # [Node3D, Achse, Geschwindigkeit]
 	var base: Node3D = null
 	var base_rest := Vector3.ZERO
 	var head: Node3D = null
-	var glows := []
+	var pump: Node3D = null
+	var pump_rest := Vector3.ZERO
 	var pose := {}
 
 	func setup(root: Node3D, values: Dictionary, building: bool) -> void:
 		pose = values
 		cadence = float(pose.get("cadence", 9.0))
-		for n in root.find_children("*", "Node3D", true, false):
+		var nodes := root.find_children("*", "Node3D", true, false)
+		if building:
+			for n in nodes:
+				var key := String(n.name).to_lower()
+				if SPINNERS.has(key):
+					spinners.append([n, SPINNERS[key][0], SPINNERS[key][1]])
+				# Metallextraktor wie im Spielskript in Betrieb: Klappen auf, Stampfer pumpt, Ofen und Bohrer drehen.
+				match key:
+					"hinge_r":
+						n.rotation.z = deg_to_rad(-120.0)
+					"hinge_l":
+						n.rotation.z = deg_to_rad(120.0)
+					"tamper":
+						pump = n
+						pump_rest = n.position
+					"furnace", "drill1":
+						spinners.append([n, Vector3.UP, 1.4])
+			return
+		var kneeish := []
+		for n in nodes:
+			var name := String(n.name).to_lower()
+			if _has_any(name, KNEE_WORDS) or name.ends_with("_leg") or name in ["lleg", "rleg"] or name.begins_with("leg"):
+				kneeish.append(n)
+		for n in nodes:
 			var name := String(n.name).to_lower()
 			var offset := _offset(name)
-			if name.contains("thigh"):
+			if n in kneeish:
+				# Ein "Unterschenkel" mit weiterem Unterschenkel darunter ist der Oberschenkel.
+				var lower := kneeish.any(func(k): return k != n and n.is_ancestor_of(k))
+				(thighs if lower else knees).append([n, offset])
+			elif _has_any(name, THIGH_WORDS):
 				thighs.append([n, offset])
-			elif name.contains("knee") or name.ends_with("_leg") or name.contains("shin"):
-				knees.append([n, offset])
-			elif name.contains("foot"):
+			elif name.contains("foot") and not name.contains("toe"):
 				feet.append([n, offset])
-			elif name == "base" and base == null and not building:
+			elif (name == "base" or name == "pelvis") and base == null:
 				base = n
 				base_rest = n.position
-			elif name == "head" or name == "turret":
-				head = n
+			elif name == "head" or name == "turret" or name == "torso":
+				if head == null or name == "head":
+					head = n
 		_apply(0.0, 0.0, 0.0)
+
+	static func _has_any(name: String, words: Array) -> bool:
+		for w in words:
+			if name.contains(w):
+				return true
+		return false
 
 	# Zweibeiner: links 0, rechts PI. Vierbeiner: Diagonalpaare gleich.
 	static func _offset(name: String) -> float:
-		var left := name.begins_with("l")
-		var back := name.length() > 1 and name[1] == "b"
+		for prefix in ["lower", "upper"]:
+			name = name.trim_prefix(prefix)
+		var left := name.contains("left") or name.begins_with("l") or (name.ends_with("l") and not name.contains("right"))
+		if name.contains("right"):
+			left = false
+		var back := (name.length() > 1 and name[1] == "b") or name.contains("rr") or name.contains("rl")
 		return (0.0 if left else PI) + (PI if back else 0.0)
 
 	func animate(stride: float, phase: float, clock: float) -> void:
 		_apply(stride, phase, clock)
 
 	func _apply(stride: float, phase: float, clock: float) -> void:
+		for s in spinners:
+			(s[0] as Node3D).basis = Basis(s[1], clock * s[2])
+		if pump != null:
+			pump.position = pump_rest + Vector3(0, 30.0 + 10.0 * sin(clock * 2.2), 0)
 		var swing := deg_to_rad(float(pose.get("swing", 26.0))) * stride
 		var lift := deg_to_rad(float(pose.get("lift", 24.0))) * stride
 		for t in thighs:
