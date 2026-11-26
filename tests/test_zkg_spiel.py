@@ -1,0 +1,743 @@
+#!/usr/bin/env python3
+"""Linux-Tests fuer launcher/macos/zkg-spiel.command und den Einrichtungsblock (ZKG-57).
+
+Die Datei laeuft in einer Kopie, in der nur die festen Orte, Ports und Wartezeiten ersetzt sind. Mac-Befehle
+(stat -f, ls -lde, find -acl, ps, netstat, codesign, file, chflags, chmod -N, cp -X) und Engine/Godot sind
+nachgebaut. Belegt die Skriptlogik, nicht das Verhalten von macOS, Zero-K oder Godot.
+Aufruf: python3 tests/test_zkg_spiel.py [-k Name]   (ZKG_BASH=<Pfad> fuer eine andere bash)
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+START = os.path.join(REPO, "launcher", "macos", "zkg-spiel.command")
+README = os.path.join(REPO, "launcher", "macos", "README.md")
+BASH = os.environ.get("ZKG_BASH", "/bin/bash")
+
+COMMON = r'''#!/usr/bin/python3 -I
+import os, sys, json
+T = %(T)r
+def lines(name):
+    try:
+        return open(T + "/fake/" + name).read().splitlines()
+    except FileNotFoundError:
+        return []
+def table(name):
+    return dict(l.split("\t", 1) for l in lines(name))
+'''
+
+FAKES = {
+    "stat": r'''
+fmt, p = sys.argv[2], sys.argv[3]
+st = os.lstat(p)
+inside = p.startswith(T + "/")
+if fmt == "%u":
+    print(table("owner").get(p, st.st_uid if p.startswith(T + "/home") else 0))
+elif fmt == "%Lp":
+    print(oct(st.st_mode & 0o777)[2:] if inside else "755")
+elif fmt == "%Sf":
+    print("uchg" if p in lines("uchg") else "-")
+else:
+    sys.exit(1)
+''',
+    "ls": r'''
+acl = [l.split("\t", 1) for l in lines("acl")]
+for p in sys.argv[2:]:
+    print("drwx------  2 u  g  64 " + p)
+    for q, a in acl:
+        if q == p:
+            print(" 0: " + a)
+''',
+    "find": r'''
+args = sys.argv[1:]
+if "-acl" in args:
+    for q in [l.split("\t", 1)[0] for l in lines("acl")]:
+        if q == args[0] or q.startswith(args[0] + "/"):
+            os.system("%s/bin/ls -lde '%s'" % (T, q))
+    sys.exit(0)
+for i in range(len(args) - 1):
+    if args[i] == "-user" and args[i + 1] == "0":
+        args[i + 1] = str(os.getuid())
+os.execv("/usr/bin/find", ["find"] + args)
+''',
+    "ps": r'''
+if sys.argv[1:] == ["-axo", "pid=,user=,comm="]:
+    if lines("psfail"):
+        sys.exit(1)
+    print("    1 root /sbin/launchd")
+    for l in lines("ps"):
+        print(l)
+    for l in lines("ps_godot"):
+        if os.path.exists("/proc/" + l.split()[0]):
+            print(l)
+    sys.exit(0)
+os.execv("/usr/bin/ps", ["ps"] + sys.argv[1:])
+''',
+    "netstat": r'''
+print("Active Internet connections")
+print("udp4       0      0  *.5353                 *.*")
+for l in lines("netstat"):
+    print(l)
+''',
+    "codesign": r'''
+if lines("codesign_fail"):
+    sys.exit(1)
+if sys.argv[1] == "-dv":
+    sys.stderr.write("Identifier=org.godotengine.godot\nTeamIdentifier=%s\n" % (lines("team") or ["6K46PWY5DM"])[0])
+''',
+    "file": r'''
+print((lines("arch") or ["Mach-O 64-bit dynamically linked shared library arm64"])[0])
+''',
+    "id": r'''
+if lines("root"):
+    print(0)
+else:
+    os.execv("/usr/bin/id", ["id"] + sys.argv[1:])
+''',
+    "chflags": r'''
+flag, paths = sys.argv[1], sys.argv[2:]
+cur = set(lines("uchg"))
+for p in paths:
+    if not os.path.exists(p):
+        sys.exit(1)
+    cur.add(p) if flag == "uchg" else cur.discard(p)
+open(T + "/fake/uchg", "w").write("".join(p + "\n" for p in sorted(cur)))
+''',
+    "chmod": r'''
+if sys.argv[1] == "-N":
+    rest = [l for l in lines("acl") if l.split("\t", 1)[0] not in sys.argv[2:]]
+    open(T + "/fake/acl", "w").write("".join(l + "\n" for l in rest))
+else:
+    os.execv("/usr/bin/chmod", ["chmod"] + sys.argv[1:])
+''',
+    "cp": r'''
+os.execv("/usr/bin/cp", ["cp"] + [a for a in sys.argv[1:] if a != "-X"])
+''',
+    "open": "",
+}
+
+GODOT = r'''
+import signal, socket, time
+mode = (lines("godot_mode") or ["run"])[0]
+json.dump({"argv": sys.argv, "env": dict(os.environ), "pid": os.getpid()}, open(T + "/fake/godot.json", "w"))
+print("Assets: fake")
+if mode == "exit":
+    sys.exit(1)
+if mode == "ignoreterm":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if mode == "zk_appears":
+    open(T + "/fake/ps", "a").write("  77 stefafn /Applications/Zero-K.app/Contents/MacOS/Zero-K\n")
+# wie auf dem Mac erscheint auch das eigene Godot in der Prozessliste
+open(T + "/fake/ps_godot", "w").write("%%d tester %%s\n" %% (os.getpid(), sys.argv[0]))
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+if mode != "nolisten":
+    s.bind(("127.0.0.1", %(PORT)d))
+    s.listen(4)
+end = time.time() + (2.5 if mode == "closes" else 60)
+while time.time() < end:
+    time.sleep(0.1)
+'''
+
+SPRING = r'''
+import signal, socket, time
+mode = (lines("spring_mode") or ["quit"])[0]
+a = sys.argv[1:]
+w = a[a.index("--write-dir") + 1]
+json.dump({"argv": sys.argv, "env": dict(os.environ), "pid": os.getpid(), "cwd": os.getcwd(),
+           "script": open(a[-1]).read()}, open(T + "/fake/spring.json", "w"))
+if mode == "ignoreterm":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+log = open(w + "/infolog.txt", "w")
+if mode == "crash":
+    log.write('Fatal: [ExitSpringProcess] errorMsg="Failed to load FontFile" \x1b[31m\n')
+    sys.exit(21)
+socket.create_connection(("127.0.0.1", %(PORT)d)).close()
+log.write("ZKG Bridge: verbunden mit 127.0.0.1\n")
+log.flush()
+if mode == "touches":
+    open(os.path.join(a[a.index("--isolation-dir") + 1], "neu.txt"), "w").write("x")
+time.sleep(2.5 if mode in ("quit", "touches") else 60)
+'''
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def sha(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def alive(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
+def tree(root):
+    out = {}
+    for d, _, files in os.walk(root):
+        for n in files:
+            out[os.path.relpath(os.path.join(d, n), root)] = sha(os.path.join(d, n))
+    return out
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.T = tempfile.mkdtemp(prefix="zkg-spiel-")
+        T = self.T
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+        self.addCleanup(self.cleanup)
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        self.home = T + "/home/Test Nutzer"
+        self.hier = self.home + "/ZKG-Spiel"
+        self.daten = self.hier + "/daten"
+        self.share = T + "/share/zkg-gui"
+        self.app = T + "/Applications/Zero-K.app"
+        self.zk = self.home + "/Library/Application Support/Zero-K"
+        os.makedirs(T + "/fake")
+        os.makedirs(T + "/tmp")
+        common = COMMON % {"T": T}
+        for name, body in FAKES.items():
+            write(T + "/bin/" + name, common + body, 0o755)
+        self.godot = self.share + "/Godot.app/Contents/MacOS/Godot"
+        write(self.godot, common + GODOT % {"PORT": self.port}, 0o755)
+        write(self.app + "/Contents/MacOS/spring", common + SPRING % {"PORT": self.port}, 0o755)
+        res = self.app + "/Contents/Resources"
+        write(res + "/fontconfig.conf", "x")
+        os.makedirs(res + "/data/base")
+        os.makedirs(res + "/data/fonts")
+        os.makedirs(res + "/data/AI/Interfaces/C/0.1")
+        self.ai = res + "/data/AI/Skirmish/1052188CircuitAINormal64/stable"
+        write(self.ai + "/AIInfo.lua", "x")
+        write(self.ai + "/libSkirmishAI.dylib", "x")
+        write(self.zk + "/packages/p", "paket")
+        files = {"client/project.godot": "projekt", "client/main.gd": "code",
+                 "bridge/recoil/zkg_bridge.lua": "widget",
+                 "assets-extern/original/maps/red_comet/red_comet.sd7": "karte"}
+        manifest = ""
+        for rel, text in files.items():
+            write(self.share + "/" + rel, text)
+            manifest += "%s  %s\n" % (sha(self.share + "/" + rel), rel)
+        write(self.share + "/zkg-manifest.sha256", manifest)
+        os.makedirs(self.daten, mode=0o700)
+        os.chmod(self.hier, 0o700)
+        os.chmod(self.daten, 0o700)
+        self.script = self.hier + "/zkg-spiel.command"
+        self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
+        self.fake("uchg", self.hier, self.script)
+
+    def install_copy(self, dest, manifest_sum):
+        with open(START) as f:
+            text = f.read()
+        subst = {"PATH": self.T + "/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SHARE": self.share, "APP": self.app,
+                 "MANIFEST_SUM": manifest_sum, "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3}
+        for k, v in subst.items():
+            text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
+            self.assertEqual(n, 1, k)
+        write(dest, text, 0o500)
+
+    def cleanup(self):
+        for name in ("godot.json", "spring.json"):
+            j = self.json(name)
+            if j and alive(j["pid"]):
+                os.kill(j["pid"], signal.SIGKILL)
+                self.fail("Prozess blieb zurueck: " + name)
+        for d, dirs, files in os.walk(self.T):
+            for n in dirs:
+                if not os.path.islink(os.path.join(d, n)):
+                    os.chmod(os.path.join(d, n), 0o700)
+        shutil.rmtree(self.T)
+
+    def fake(self, name, *rows):
+        write(self.T + "/fake/" + name, "".join(r + "\n" for r in rows))
+
+    def json(self, name):
+        try:
+            with open(self.T + "/fake/" + name) as f:
+                return json.load(f)
+        except (FileNotFoundError, ValueError):
+            return None
+
+    def env(self):
+        return {"HOME": self.home, "USER": "tester", "LOGNAME": "tester", "TMPDIR": self.T + "/tmp",
+                "PATH": "/usr/bin:/bin", "DYLD_INSERT_LIBRARIES": "/boese", "SPRING_WRITEDIR": "/boese",
+                "BASH_ENV": self.T + "/boese.sh"}
+
+    def popen(self):
+        def reset():
+            for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM):
+                signal.signal(s, signal.SIG_DFL)
+        write(self.T + "/boese.sh", "touch '%s/boese.lief'\n" % self.T)
+        return subprocess.Popen([BASH, "-p", self.script], env=self.env(), stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace", preexec_fn=reset)
+
+    def run_start(self):
+        p = self.popen()
+        out = p.communicate(timeout=60)[0]
+        return p.returncode, out
+
+    def refused(self, text):
+        rc, out = self.run_start()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("ABBRUCH", out)
+        self.assertIn(text, out)
+        self.assertIsNone(self.json("godot.json"), out)
+        self.assertIsNone(self.json("spring.json"), out)
+        return out
+
+    def wait_file(self, name):
+        end = time.time() + 30
+        while time.time() < end:
+            j = self.json(name)
+            if j:
+                return j
+            time.sleep(0.1)
+        self.fail("kein " + name)
+
+
+class Normalfall(Base):
+    def test_spiel_endet_durch_zero_k(self):
+        before = tree(self.zk)
+        share_before = tree(self.share)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        for text in ("Gegner: CircuitAI", "Spiel und 3D-Fenster sind verbunden", "in diesem Lauf: ja",
+                     "geaenderte Eintraege: 0", "Fertig."):
+            self.assertIn(text, out)
+        self.assertEqual(tree(self.zk), before)
+        self.assertEqual(tree(self.share), share_before)
+        s, g = self.json("spring.json"), self.json("godot.json")
+        w = self.daten + "/zk-write"
+        self.assertEqual(s["argv"][1:], ["--isolation-dir", self.zk, "--write-dir", w, "--config",
+                                         w + "/springsettings.cfg", self.daten + "/script.txt"])
+        res = self.app + "/Contents/Resources"
+        self.assertEqual(s["env"]["SPRING_DATADIR"], self.zk + ":" + res + "/data")
+        self.assertEqual(s["env"]["FONTCONFIG_FILE"], res + "/fontconfig.conf")
+        self.assertEqual(s["env"]["XDG_CACHE_HOME"], w + "/cache")
+        for e in (s["env"], g["env"]):
+            for k in ("SPRING_WRITEDIR", "DYLD_INSERT_LIBRARIES", "BASH_ENV"):
+                self.assertNotIn(k, e)
+        self.assertFalse(os.path.exists(self.T + "/boese.lief"))
+        self.assertIn(self.share + "/client", g["argv"])
+        for text in ("StartPosType=3;", "MapName=Red Comet;", "GameType=zk:stable;",
+                     "ShortName=1052188CircuitAINormal64;", "Version=stable;"):
+            self.assertIn(text, s["script"])
+        self.assertEqual(s["script"].count("{"), s["script"].count("}"))
+        with open(w + "/maps/red_comet.sd7") as f:
+            self.assertEqual(f.read(), "karte")
+        with open(w + "/LuaUI/Widgets/zkg_bridge.lua") as f:
+            self.assertEqual(f.read(), "widget")
+        with open(w + "/LuaUI/Config/ZK_data.lua") as f:
+            self.assertIn("useLocalWidgets = true", f.read())
+        with open(w + "/springsettings.cfg") as f:
+            self.assertIn("LogFlushLevel = 0", f.read())
+        self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
+        logs = os.listdir(self.daten + "/logs")
+        self.assertEqual(len(logs), 1)
+        got = set(os.listdir(self.daten + "/logs/" + logs[0]))
+        self.assertLessEqual({"start.log", "godot.log", "zero-k.log", "infolog.txt", "script.txt",
+                              "startdatei.sha256", "zero-k-ordner-geaendert.txt"}, got)
+        self.assertFalse(alive(g["pid"]))
+
+    def test_zweiter_lauf_behaelt_einstellungen(self):
+        self.assertEqual(self.run_start()[0], 0)
+        cfg = self.daten + "/zk-write/springsettings.cfg"
+        data = self.daten + "/zk-write/LuaUI/Config/ZK_data.lua"
+        write(cfg, "Fullscreen = 1\n", 0o600)
+        write(data, 'return { ["Local Widgets Config"] = {}, eigenes = 1 }\n', 0o600)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        with open(cfg) as f:
+            self.assertEqual(f.read(), "Fullscreen = 1\n")
+        with open(data) as f:
+            self.assertIn("eigenes", f.read())
+
+    def test_aenderung_im_zero_k_ordner_wird_gemeldet(self):
+        self.fake("spring_mode", "touches")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, "geaenderte Eintraege: [1-9]")
+
+    def cai(self, why):
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn(why, out)
+        script = self.json("spring.json")["script"]
+        self.assertIn("ShortName=CAI;", script)
+        self.assertNotIn("Version=", script)
+
+    def test_cai_wenn_bibliothek_fehlt(self):
+        os.remove(self.ai + "/libSkirmishAI.dylib")
+        self.cai("nicht gefunden")
+
+    def test_cai_wenn_falsche_architektur(self):
+        self.fake("arch", "Mach-O 64-bit dynamically linked shared library x86_64")
+        self.cai("nicht gefunden")
+
+    def test_cai_auf_wunsch(self):
+        write(self.daten + "/bot-cai", "")
+        self.cai("gewaehlt")
+
+    def test_verwaiste_sperre(self):
+        p = subprocess.Popen(["true"])
+        p.wait()
+        write(self.daten + "/lauf.lock/pid", "%d\n" % p.pid)
+        os.chmod(self.daten + "/lauf.lock", 0o700)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_deny_acl_ist_zulaessig(self):
+        self.fake("acl", self.hier + "\tgroup:everyone deny delete")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+
+class Ablehnung(Base):
+    def nothing_written(self):
+        self.assertEqual(os.listdir(self.daten), [])
+
+    def running(self, row):
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.fake("ps", "%d %s" % (other.pid, row))
+        out = self.refused("laeuft bereits")
+        self.assertIn("Prozess %d" % other.pid, out)
+        self.assertIsNone(other.poll(), "fremder Prozess wurde beendet")
+        self.nothing_written()
+
+    def test_zero_k_laeuft(self):
+        self.running("stefafn /Applications/Zero-K.app/Contents/MacOS/Zero-K")
+
+    def test_engine_anderes_konto(self):
+        self.running("teambuild /irgendwo/mit leerzeichen/spring")
+
+    def test_headless_laeuft(self):
+        self.running("teambuild spring-headless")
+
+    def test_programm_aus_app(self):
+        self.running("stefafn %s/Contents/MacOS/anderes" % self.app)
+
+    def test_testlauf_godot(self):
+        self.running("stefafn " + self.godot)
+
+    def test_aehnlicher_name_ist_kein_treffer(self):
+        self.fake("ps", "5 x /usr/libexec/springboard", "6 x /Applications/Godot.app/Contents/MacOS/Godot")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_prozessliste_unlesbar(self):
+        self.fake("psfail", "1")
+        self.refused("Prozessliste")
+
+    def test_tcp_port_belegt(self):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", self.port))
+            s.listen(1)
+            self.refused("belegt")
+        self.nothing_written()
+
+    def test_udp_port_belegt(self):
+        for row in ("udp4       0      0  127.0.0.1.8452         *.*", "udp46      0      0  *.8452    *.*"):
+            self.fake("netstat", row)
+            self.refused("8452")
+        self.nothing_written()
+
+    def test_mit_sudo(self):
+        self.fake("root", "1")
+        self.refused("ohne sudo")
+        self.nothing_written()
+
+    def test_nicht_gesperrt(self):
+        for rows in ((), (self.hier,), (self.script,)):
+            self.fake("uchg", *rows)
+            self.refused("nicht gesperrt")
+        self.nothing_written()
+
+    def test_acl_auf_eigenen_orten(self):
+        write(self.daten + "/x", "x")
+        for p in (self.hier, self.script, self.daten, self.daten + "/x"):
+            self.fake("acl", p + "\tuser:teambuild inherited allow list,add_file")
+            self.refused("Zusatzrechte")
+
+    def test_fremder_eigentuemer(self):
+        for p in (self.hier, self.script, self.daten):
+            self.fake("owner", p + "\t503")
+            self.refused("gehoert nicht dir")
+
+    def test_schreibbar_fuer_andere(self):
+        os.chmod(self.daten, 0o770)
+        self.refused("schreibbar")
+
+    def test_verknuepfung_im_spielordner(self):
+        os.symlink("/etc", self.daten + "/zk-write")
+        self.refused("Verknuepfungen")
+
+    def test_datenordner_ist_verknuepfung(self):
+        os.rmdir(self.daten)
+        os.symlink(self.T + "/tmp", self.daten)
+        self.refused("Verknuepfung")
+
+    def test_aus_fremdem_ordner_gestartet(self):
+        other = self.T + "/home/teambuild/start/zkg-spiel.command"
+        os.makedirs(os.path.dirname(other))
+        shutil.copy(self.script, other)
+        self.script = other
+        self.refused("fehlt")
+
+    def test_baum_veraendert(self):
+        write(self.share + "/client/main.gd", "anders")
+        self.refused("Pruefsummen weichen ab")
+
+    def test_anderer_stand(self):
+        with open(self.share + "/zkg-manifest.sha256", "a") as f:
+            f.write("\n")
+        self.refused("anderer Stand")
+
+    def test_baum_eigentuemer(self):
+        for p in (self.share, os.path.dirname(self.share)):
+            self.fake("owner", p + "\t501")
+            self.refused("gehoert nicht root")
+
+    def test_baum_schreibbar(self):
+        os.chmod(self.share + "/client/main.gd", 0o666)
+        self.refused("unsichere Rechte")
+
+    def test_baum_acl(self):
+        for p in (self.share, self.share + "/client/main.gd"):
+            self.fake("acl", p + "\tuser:teambuild allow add_file")
+            self.refused("Zusatzrechte")
+
+    def test_baum_fehlt(self):
+        shutil.rmtree(self.share)
+        self.refused("fehlt oder ist veraendert")
+
+    def test_signatur(self):
+        self.fake("codesign_fail", "1")
+        self.refused("Signatur ungueltig")
+
+    def test_signatur_anderer_herausgeber(self):
+        self.fake("team", "ABCDEFGHIJ")
+        self.refused("anderem Herausgeber")
+
+    def test_engine_fehlt(self):
+        os.remove(self.app + "/Contents/MacOS/spring")
+        self.refused("Zero-K fehlt")
+
+    def test_grunddaten_fehlen(self):
+        os.rmdir(self.app + "/Contents/Resources/data/fonts")
+        self.refused("Grunddaten")
+
+    def test_fontconfig_fehlt(self):
+        os.remove(self.app + "/Contents/Resources/fontconfig.conf")
+        self.refused("fontconfig.conf")
+
+    def test_zero_k_ordner_fehlt(self):
+        shutil.rmtree(self.zk)
+        self.refused("Datenordner fehlt")
+
+    def test_laeuft_schon_selbst(self):
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        write(self.daten + "/lauf.lock/pid", "%d\n" % other.pid)
+        os.chmod(self.daten + "/lauf.lock", 0o700)
+        self.refused("laeuft bereits")
+        self.assertIsNone(other.poll())
+        self.assertTrue(os.path.exists(self.daten + "/lauf.lock/pid"), "fremde Sperre entfernt")
+
+
+class Ende(Base):
+    def finished(self):
+        for name in ("godot.json", "spring.json"):
+            j = self.json(name)
+            if j:
+                self.assertFalse(alive(j["pid"]), name)
+        self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
+
+    def failing_godot(self, mode, text):
+        self.fake("godot_mode", mode)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 1, out)
+        self.assertIn(text, out)
+        self.assertIsNone(self.json("spring.json"), out)
+        self.finished()
+
+    def test_godot_bricht_ab(self):
+        self.failing_godot("exit", "sofort beendet")
+
+    def test_godot_lauscht_nicht(self):
+        self.failing_godot("nolisten", "wartet nach")
+
+    def test_zero_k_erscheint_waehrend_start(self):
+        self.failing_godot("zk_appears", "Inzwischen laeuft Zero-K")
+
+    def test_engine_absturz(self):
+        self.fake("spring_mode", "crash")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Code 21", out)
+        self.assertIn("Failed to load FontFile", out)
+        self.assertNotIn("\x1b", out)
+        self.assertIn("in diesem Lauf: nein", out)
+        self.finished()
+
+    def test_3d_fenster_geschlossen(self):
+        self.fake("godot_mode", "closes")
+        self.fake("spring_mode", "wait")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("3D-Fenster wurde geschlossen (Code 0)", out)
+        self.finished()
+
+    def has_text(self, path, text):
+        if not os.path.exists(path):
+            return False
+        with open(path) as f:
+            return text in f.read()
+
+    def signal_case(self, sig, spring="wait", godot="run", hard=False):
+        self.fake("spring_mode", spring)
+        self.fake("godot_mode", godot)
+        other = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        p = self.popen()
+        self.wait_file("spring.json")
+        end = time.time() + 20
+        while not self.has_text(self.daten + "/zk-write/infolog.txt", "verbunden"):
+            self.assertLess(time.time(), end)
+            time.sleep(0.1)
+        p.send_signal(sig)
+        out = p.communicate(timeout=40)[0]
+        self.assertEqual(p.returncode, 130, out)
+        self.assertEqual("hart beendet" in out, hard, out)
+        self.assertEqual(out.count("in diesem Lauf: ja"), 1, out)
+        self.assertIn("Fertig.", out)
+        self.assertIn("geaenderte Eintraege: 0", out)
+        logs = self.daten + "/logs/" + os.listdir(self.daten + "/logs")[0]
+        with open(logs + "/infolog.txt") as f:
+            self.assertIn("ZKG Bridge: verbunden", f.read())
+        self.assertIsNone(other.poll())
+        self.finished()
+
+    def test_control_c(self):
+        self.signal_case(signal.SIGINT)
+
+    def test_terminal_geschlossen(self):
+        self.signal_case(signal.SIGHUP)
+
+    def test_term(self):
+        self.signal_case(signal.SIGTERM)
+
+    def test_engine_ignoriert_term(self):
+        self.signal_case(signal.SIGTERM, spring="ignoreterm", hard=True)
+
+    def test_godot_ignoriert_term(self):
+        self.signal_case(signal.SIGINT, godot="ignoreterm", hard=True)
+
+    def test_terminal_weg_ausgabe_bricht(self):
+        self.fake("spring_mode", "wait")
+        p = self.popen()
+        self.wait_file("spring.json")
+        p.stdout.close()
+        p.send_signal(signal.SIGHUP)
+        p.wait(timeout=40)
+        self.finished()
+
+
+class Einrichtung(Base):
+    """Der Block aus der Anleitung, mit ersetzter Quelle; danach startet die so eingerichtete Datei."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(self.hier)
+        self.fake("uchg")
+        self.source = self.T + "/home/teambuild/start/zkg-spiel.command"
+        os.makedirs(os.path.dirname(self.source))
+        self.install_copy(self.source, sha(self.share + "/zkg-manifest.sha256"))
+
+    def block(self, expected):
+        with open(README) as f:
+            block = re.search(r"```bash\n(\(\n.*?\n\))\n```", f.read(), re.S).group(1)
+        old = "/Users/teambuild/zk-godot-test/start/zkg-spiel.command"
+        self.assertEqual(block.count(old), 1)
+        self.assertEqual(block.count("S=PRUEFSUMME\n"), 1)
+        block = block.replace(old, '"%s"' % self.source).replace("S=PRUEFSUMME", "S=" + expected)
+        env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin")
+        del env["BASH_ENV"]
+        return subprocess.run([BASH, "-c", block], env=env, capture_output=True, text=True, timeout=30).stdout
+
+    def test_einrichten_aktualisieren_starten(self):
+        # Vererbte ACL wie im Konto des Nutzers: der Block muss sie entfernen.
+        self.fake("acl", self.hier + "\tuser:teambuild allow add_file",
+                  self.daten + "\tuser:teambuild inherited allow add_file")
+        for _ in range(2):
+            out = self.block(sha(self.source))
+            self.assertIn("FERTIG", out)
+            self.assertNotIn("ABBRUCH", out)
+        self.assertEqual(os.stat(self.script).st_mode & 0o777, 0o500)
+        self.assertEqual(os.stat(self.daten).st_mode & 0o777, 0o700)
+        with open(self.T + "/fake/uchg") as f:
+            self.assertEqual(set(f.read().split("\n")) - {""}, {self.hier, self.script})
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_falsche_pruefsumme(self):
+        out = self.block("0" * 64)
+        self.assertIn("ABBRUCH", out)
+        self.assertNotIn("FERTIG", out)
+        self.assertEqual(os.stat(self.script).st_mode & 0o111, 0)
+
+    def test_quelle_fehlt(self):
+        digest = sha(self.source)
+        os.remove(self.source)
+        out = self.block(digest)
+        self.assertIn("ABBRUCH", out)
+        self.assertFalse(os.path.exists(self.script))
+
+    def test_ziel_ist_verknuepfung(self):
+        os.symlink(self.T + "/tmp", self.hier)
+        out = self.block(sha(self.source))
+        self.assertIn("ABBRUCH", out)
+        self.assertEqual(os.listdir(self.T + "/tmp"), [])
+
+
+class Datei(unittest.TestCase):
+    def test_syntax_und_feste_werte(self):
+        subprocess.run([BASH, "-n", START], check=True)
+        self.assertTrue(os.stat(START).st_mode & 0o100)
+        with open(START) as f:
+            text = f.read()
+        self.assertTrue(text.startswith("#!/bin/bash -p\n"))
+        self.assertIn("\nPATH=/usr/bin:/bin:/usr/sbin:/sbin\n", text)
+        self.assertNotIn("/Users/teambuild", text)
+        code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+        # kein sudo, kein Beenden nach Namen, nichts aus neueren bash-Versionen
+        for bad in (r"\bsudo /", r"\bpkill\b", r"\bkillall\b", r"declare -A", r"\bmapfile\b", r"\$\{\w+,,"):
+            self.assertIsNone(re.search(bad, code), bad)
+
+
+if __name__ == "__main__":
+    unittest.main()
