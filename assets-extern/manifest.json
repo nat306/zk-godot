@@ -1,0 +1,255 @@
+{
+ "format": 1,
+ "game": "Zero-K v1.14.10.3",
+ "generator": "tools/zk_assets/convert.py",
+ "maps": {
+  "Red Comet": {
+   "color": "color.dds",
+   "dir": "abgeleitet/terrain/red_comet/",
+   "heights": {
+    "file": "heights.u16",
+    "height": 513,
+    "max": 500.0,
+    "min": -20.0,
+    "step": 8,
+    "width": 769
+   },
+   "light": {
+    "CloudColor": [
+     0.85,
+     0.6,
+     0.8
+    ],
+    "FogColor": [
+     0.7,
+     0.6,
+     0.6
+    ],
+    "FogStart": [
+     0.8
+    ],
+    "GroundAmbientColor": [
+     0.75,
+     0.75,
+     0.75
+    ],
+    "GroundSunColor": [
+     0.9,
+     0.8,
+     0.8
+    ],
+    "SkyColor": [
+     0.45,
+     0.1,
+     0.6
+    ],
+    "StartPositions": [
+     [
+      1048.0,
+      3536.0
+     ],
+     [
+      5064.0,
+      479.0
+     ],
+     [
+      652.0,
+      1952.0
+     ],
+     [
+      5554.0,
+      2083.0
+     ],
+     [
+      2338.0,
+      3239.0
+     ],
+     [
+      3770.0,
+      858.0
+     ],
+     [
+      1956.0,
+      187.0
+     ],
+     [
+      4212.0,
+      3903.0
+     ],
+     [
+      2944.0,
+      1303.0
+     ],
+     [
+      3241.0,
+      2617.0
+     ]
+    ],
+    "SunColor": [
+     1.2,
+     0.2,
+     -0.6
+    ],
+    "SunDir": [
+     1.0,
+     0.7,
+     2.0
+    ],
+    "UnitAmbientColor": [
+     0.75,
+     0.75,
+     0.75
+    ],
+    "UnitSunColor": [
+     0.9,
+     0.8,
+     0.8
+    ],
+    "VoidWater": true
+   },
+   "normal": "normal.png",
+   "preview": "preview.png",
+   "size": [
+    6144,
+    4096
+   ],
+   "source": "original/maps/red_comet/red_comet.sd7"
+  }
+ },
+ "models": {
+  "factoryshield": {
+   "color": "color.png",
+   "detail": "detail.png",
+   "dir": "abgeleitet/models/factoryshield/",
+   "footprint": [
+    112.0,
+    144.0
+   ],
+   "gltf": "factoryshield.gltf",
+   "height": 40.0,
+   "kind": "building",
+   "mid": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "name": "Shieldbot Factory",
+   "other": "other.png",
+   "pieces": [
+    "base",
+    "turret",
+    "arm_1",
+    "arm_2",
+    "arm_3",
+    "nanobase",
+    "cylinder",
+    "nozzle",
+    "nanoemit",
+    "centre",
+    "pipe",
+    "rightpiece",
+    "back",
+    "leftpiece",
+    "pipe",
+    "pipe",
+    "pad"
+   ],
+   "radius": 45.0,
+   "shield": false,
+   "shield_radius": 0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/factory.s3o"
+  },
+  "shieldraid": {
+   "color": "color.png",
+   "detail": "detail.png",
+   "dir": "abgeleitet/models/shieldraid/",
+   "footprint": [
+    32.0,
+    32.0
+   ],
+   "gltf": "shieldraid.gltf",
+   "height": 27.0,
+   "kind": "walker",
+   "mid": [
+    -0.0,
+    12.0,
+    0.0
+   ],
+   "name": "Bandit",
+   "other": "other.png",
+   "pieces": [
+    "base",
+    "head",
+    "r_gun",
+    "r_gun_barr",
+    "l_gun",
+    "l_gun_barr",
+    "l_thigh",
+    "l_leg",
+    "l_foot",
+    "r_thigh",
+    "r_leg",
+    "r_foot"
+   ],
+   "radius": 17.0,
+   "shield": false,
+   "shield_radius": 0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/mbot.s3o"
+  },
+  "shieldshield": {
+   "color": "color.png",
+   "detail": "detail.png",
+   "dir": "abgeleitet/models/shieldshield/",
+   "footprint": [
+    32.0,
+    32.0
+   ],
+   "gltf": "shieldshield.gltf",
+   "height": 25.0,
+   "kind": "walker",
+   "mid": [
+    -0.0,
+    18.0,
+    0.0
+   ],
+   "name": "Aspis",
+   "other": "other.png",
+   "pieces": [
+    "base",
+    "altar",
+    "glow",
+    "lf_leaf",
+    "rf_leaf",
+    "lb_leaf",
+    "rb_leaf",
+    "lf_ball",
+    "lf_thigh",
+    "lf_knee",
+    "lf_foot",
+    "lb_ball",
+    "lb_thigh",
+    "lb_knee",
+    "lb_foot",
+    "rf_ball",
+    "rf_thigh",
+    "rf_knee",
+    "rf_foot",
+    "rb_ball",
+    "rb_thigh",
+    "rb_knee",
+    "rb_foot",
+    "base"
+   ],
+   "radius": 20.0,
+   "shield": true,
+   "shield_radius": 350.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/m-8.s3o"
+  }
+ },
+ "note": "Fremde Assets fuer den privaten Prototyp; vor Veroeffentlichung entfernen oder klaeren.",
+ "units": {
+  "factoryshield": "factoryshield",
+  "shieldraid": "shieldraid",
+  "shieldshield": "shieldshield"
+ }
+}

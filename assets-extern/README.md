@@ -1,0 +1,19 @@
+# assets-extern
+
+Fremde Assets für den **privaten Prototyp**; vor einer Veröffentlichung entfernen oder je Datei klären (ADR 0004). Herkunft, Hash und Lizenzangabe je Datei: `HERKUNFT.csv`.
+
+- `original/`: unveränderte Dateien aus Zero-K v1.14.10.3 (rapid) und das Kartenarchiv Red Comet.
+- `abgeleitet/`: Ausgabe von `tools/zk_assets/convert.py` (glTF 2.0, PNG, DDS, Rohhöhen).
+- `manifest.json`: defid -> Modell, Karten mit Höhen, Texturen und Licht aus der SMD.
+
+Kanäle der Modelle: `color.png` RGB Farbe, A Teamfarbmaske; `other.png` R Leuchten, G Metall, B Rauheit; `detail.png` R scharfe Kanten, G Relief. `metal_rough.png` und `emissive.png` sind dieselben Daten im glTF-Standard für andere Engines.
+
+Neu erzeugen (Eingaben sind fremde Daten, daher `-I` und Entpacken in einen eigenen leeren Ordner):
+
+```
+7zz x -o<leer> <wd>/maps/red_comet.sd7
+python3 -I tools/zk_assets/convert.py --install <wd> --sdp <wd>/packages/<hash>.sdp \
+  --map-dir <leer>/maps --map-archive <wd>/maps/red_comet.sd7 --out assets-extern [--dry-run]
+```
+
+`.gdignore` verhindert den Import durch den Godot-Editor; der Client lädt zur Laufzeit.
