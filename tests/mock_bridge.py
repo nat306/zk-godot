@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
-"""Mock der Bridge: verbindet zu 127.0.0.1:PORT, sendet hello, status, Einheitenmeldungen und
-Snapshots und beantwortet command (move) nach protocol/PROTOCOL.md (Zeilen-JSON)."""
-import argparse, json, math, os, re, select, socket, struct, time
+"""Mock der Bridge (Vertrag v1, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot und events; beantwortet command.
+Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
+import argparse, copy, json, math, os, re, select, socket, struct, time
 
+VERSION = 1
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
+MAX_UNITS = 256        # Einheiten je Befehl
+MAX_EVENTS = 256       # Ereignisse je Nachricht
+SNAPSHOT_HZ = 10
+BUILD_STEP = 0.05      # Baufortschritt je Takt (Bauplaetze, Fabriken, repair)
+FIRE_EVERY = 5         # Takte zwischen zwei Schuessen
+DAMAGE = 0.1           # Lebensanteil je Schuss
+COMMANDS = ("move", "fight", "patrol", "attack", "stop", "repair", "build", "factory")
+GROUND = ("move", "fight", "patrol", "build")  # Befehle mit Pflichtfeld target
 
 def line(obj):
     return (json.dumps(obj, separators=(",", ":")) + "\n").encode()
 
 def msg(kind, **fields):
-    return {"protocol_version": 0, "msg": kind, **fields}
+    return {"protocol_version": VERSION, "msg": kind, **fields}
 
 def is_number(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
@@ -19,26 +29,166 @@ def is_number(v):
 def is_integer(v):
     return is_number(v) and v == int(v)
 
-class Bridge:
-    MAP = MAP
+def reject_constant(name):
+    raise ValueError(name)  # NaN/Infinity sind kein JSON
 
-    def __init__(self):
-        self.units = {
-            OWN: {"id": OWN, "defid": "armcom", "team": 0, "pos": [512.0, 30.0, 640.0], "dir": 0.0, "visibility": "own"},
-            ENEMY: {"id": ENEMY, "defid": "corcom", "team": 1, "pos": [2048.0, 30.0, 1900.0], "dir": 0.0, "visibility": "enemy"},
-        }
-        self.targets, self.ids, self.last_seq = {}, set(), 0
+def unit_type(human, metal, health, footprint, kind, build_options=(), weapons=()):
+    """kind: mobile, builder (mobiler Bauer), factory, building, extractor."""
+    mobile = kind in ("mobile", "builder")
+    builder = kind in ("builder", "factory")
+    orders = ["move", "fight", "patrol"] if mobile or kind == "factory" else []
+    if weapons: orders.append("attack")
+    orders.append("stop")
+    if builder: orders.append("repair")
+    return {"human": human, "metal": metal, "energy": metal, "buildtime": metal, "health": health,
+            "footprint": list(footprint), "mobile": mobile, "builder": builder, "factory": kind == "factory",
+            "extractor": kind == "extractor", "build_range": 128 if kind == "builder" else 0,
+            "build_options": list(build_options), "orders": orders, "weapons": list(weapons)}
+
+BUILDINGS = ("staticmex", "energysolar", "factoryshield")
+UNIT_TYPES = {
+    "dyntrainer_strike_base": unit_type("Strike Trainer", 1200, 4200, (48, 48), "builder", BUILDINGS,
+                                        ["commweapon_beamlaser"]),
+    "shieldcon": unit_type("Convict", 120, 780, (32, 32), "builder", BUILDINGS),
+    "factoryshield": unit_type("Shieldbot Factory", 600, 4000, (112, 144), "factory",
+                               ["shieldcon", "shieldraid", "shieldriot"]),
+    "shieldraid": unit_type("Bandit", 75, 360, (32, 32), "mobile", weapons=["shieldraid_laser"]),
+    "shieldriot": unit_type("Outlaw", 250, 1400, (32, 32), "mobile", weapons=["shieldriot_blast"]),
+    "cloakraid": unit_type("Glaive", 70, 230, (32, 32), "mobile", weapons=["cloakraid_emg"]),
+    "staticmex": unit_type("Metal Extractor", 85, 600, (48, 48), "extractor"),
+    "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building"),
+}
+WEAPONS = {
+    "commweapon_beamlaser": {"type": "BeamLaser", "aoe": 12, "color": [0.2, 0.9, 1.0]},
+    "shieldraid_laser": {"type": "LaserCannon", "aoe": 8, "color": [1.0, 0.8, 0.2]},
+    "shieldriot_blast": {"type": "Cannon", "aoe": 120, "color": [1.0, 0.5, 0.1]},
+    "cloakraid_emg": {"type": "Cannon", "aoe": 8},
+}
+MENU = {
+    "staticmex": {"tab": "economy", "row": 1, "col": 1},
+    "energysolar": {"tab": "economy", "row": 1, "col": 2},
+    "factoryshield": {"tab": "factory", "row": 1, "col": 1},
+    "shieldcon": {"tab": "units_factory", "factory": "factoryshield", "row": 1, "col": 1},
+    "shieldraid": {"tab": "units_factory", "factory": "factoryshield", "row": 1, "col": 2},
+    "shieldriot": {"tab": "units_factory", "factory": "factoryshield", "row": 1, "col": 3},
+}
+MEX_SPOTS = [[1024.0, 95.0, 768.0, 2.1], [1888.0, 80.5, 2240.0, 1.8], [4256.0, 80.5, 1856.0, 1.8],
+             [5120.0, 95.0, 3328.0, 2.1]]
+
+def unit(uid, defid, vis, x, z, y=30.0, d=0.0, team=None, hp=1.0, **extra):
+    if team is None: team = {"own": 0, "ally": 0}.get(vis, 1)
+    return {"id": uid, "defid": defid, "team": team, "pos": [float(x), float(y), float(z)], "dir": d,
+            "visibility": vis, "hp": hp, **extra}
+
+class Bridge:
+    """Zustand und Befehle; Grundszene mit einer eigenen und einer gegnerischen Einheit."""
+    MAP = MAP
+    NAME = "Mock Map"
+    FRAME0 = 0
+
+    def __init__(self, spectator=False):
+        self.spectator = spectator
+        self.frame, self.ticks, self.phase = self.FRAME0, 0, "running"
+        self.winners = None
+        self.ids, self.last_seq = set(), 0
+        self.orders, self.patrol = {}, {}
+        self.known, self.destroyed, self.events = set(), set(), []
+        self.economy = {"metal": {"current": 212.5, "storage": 500, "income": 4.2, "expense": 3.1, "pull": 5.0},
+                        "energy": {"current": 340.0, "storage": 500, "income": 6.0, "expense": 4.8, "pull": 6.5}}
+        self.types = copy.deepcopy(UNIT_TYPES)
+        self.units = {u["id"]: u for u in self.scene()}
+        self.next_id = 1000
+
+    def scene(self):
+        return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
+                unit(ENEMY, "cloakraid", "enemy", 2048, 1900)]
+
+    def y(self, x, z):
+        return None  # None: Hoehe der Einheit bleibt
+
+    # ---- Nachrichten Bridge -> Client
+
+    def hello(self):
+        return msg("hello", engine="Recoil-mock", game="Zero-K", map=self.NAME, map_size=list(self.MAP),
+                   my_team=-1 if self.spectator else 0, my_ally_team=0, spectator=self.spectator,
+                   teams=[{"id": 0, "ally_team": 0, "color": [0.1, 0.4, 1.0], "name": "tbtest", "ai": False},
+                          {"id": 1, "ally_team": 1, "color": [1.0, 0.2, 0.1], "name": "CAI", "ai": True}])
+
+    def catalog(self):
+        return msg("catalog", units=self.types, weapons=WEAPONS, menu=MENU)
+
+    def mex_spots(self):
+        return msg("mex_spots", spots=[s for s in MEX_SPOTS if s[0] <= self.MAP[0] and s[2] <= self.MAP[1]])
+
+    def game(self):
+        m = msg("game", frame=self.frame, phase=self.phase, paused=False, speed=1.0)
+        if self.phase == "over":
+            m["winners"] = self.winners
+            m["result"] = "won" if 0 in self.winners else "draw" if 2 in self.winners else "lost"
+        return m
+
+    def end(self, result):
+        """Spielende; Ally-Team 2 ist Gaia (Unentschieden)."""
+        self.phase = "over"
+        self.winners = [{"won": 0, "lost": 1, "draw": 2}[result]]
+        return self.game()
+
+    def view(self, u):
+        """Einheit, wie der Spieler sie sehen darf (PROTOCOL.md, Sichtregeln)."""
+        vis = "ally" if self.spectator and u["visibility"] == "own" else u["visibility"]
+        radar = vis == "radar"
+        out = {"id": u["id"], "defid": u["defid"] if not radar or u.get("typed") else "",
+               "team": -1 if radar else u["team"], "pos": [round(c, 2) for c in u["pos"]],
+               "dir": 0.0 if radar else u["dir"], "visibility": vis}
+        if radar: return out
+        out["hp"] = round(u["hp"], 2)
+        if "build" in u: out["build"] = round(u["build"], 2)
+        if vis == "own" and self.types[u["defid"]]["factory"] and "queue" in u:
+            out["queue"] = copy.deepcopy(u["queue"])
+            if u["queue"] and "build" not in u:
+                out["producing"] = {"def": u["queue"][0]["def"], "build": round(u.get("progress", 0.0), 2)}
+        return out
+
+    def tick(self):
+        """Nachrichten eines Takts: unit_removed, unit_created, snapshot, events."""
+        out = []
+        for uid in sorted(self.known - self.units.keys()):
+            extra = {"reason": "destroyed"} if uid in self.destroyed else {}
+            out.append(msg("unit_removed", frame=self.frame, id=uid, **extra))
+        units = [self.view(u) for u in self.units.values()]
+        out += [msg("unit_created", frame=self.frame, unit=u) for u in units if u["id"] not in self.known]
+        self.known, self.destroyed = set(self.units), set()
+        snap = msg("snapshot", frame=self.frame, units=units)
+        if not self.spectator: snap["economy"] = copy.deepcopy(self.economy)
+        out.append(snap)
+        if self.events:
+            out.append(self.event_message())
+        return out
+
+    def event_message(self):
+        """Hoechstens MAX_EVENTS; Ueberzaehliges zaehlt dropped, Muendungen fallen zuerst weg."""
+        events, self.events = self.events, []
+        dropped = max(0, len(events) - MAX_EVENTS)
+        left, kept = dropped, []
+        for e in events:
+            if left and e["k"] == "muzzle":
+                left -= 1
+            else:
+                kept.append(e)
+        return msg("events", frame=self.frame, events=kept[:MAX_EVENTS], dropped=dropped)
+
+    # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile; Reihenfolge der Pruefungen wie im Widget."""
+        """Antwort auf eine Client-Zeile; Reihenfolge der Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
         try:
-            m = json.loads(raw)
+            m = json.loads(raw, parse_constant=reject_constant)
             assert isinstance(m, dict)
         except Exception:
             return error("bad_json")
-        if m.get("protocol_version") != 0: return error("bad_version")
+        if not is_number(m.get("protocol_version")) or m["protocol_version"] != VERSION: return error("bad_version")
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", cid): return error("bad_id")
@@ -47,36 +197,236 @@ class Bridge:
         if not is_integer(seq) or not self.last_seq < seq <= 2 ** 53: return error("bad_seq", cid)
         self.last_seq = seq
         self.ids.add(cid)
-        if m.get("type") != "move": return error("bad_type", cid)
-        unit = m.get("unit")
-        if not is_integer(unit) or unit < 0: return error("bad_unit", cid)
-        t = m.get("target")
-        if not (isinstance(t, list) and len(t) == 3 and all(map(is_number, t))
-                and 0 <= t[0] <= self.MAP[0] and 0 <= t[2] <= self.MAP[1]):
+        kind = m.get("type")
+        if kind not in COMMANDS: return error("bad_type", cid)
+        if self.phase != "running" or self.spectator: return error("not_running", cid)
+        ids = m.get("units")
+        if not (isinstance(ids, list) and 1 <= len(ids) <= MAX_UNITS
+                and all(is_integer(i) and i >= 0 for i in ids) and len(set(ids)) == len(ids)):
+            return error("bad_units", cid)
+        ids = [int(i) for i in ids]
+        ground = kind in GROUND
+        if kind == "attack":  # genau eines von target und target_unit
+            if ("target" in m) == ("target_unit" in m): return error("bad_target", cid)
+            ground = "target" in m
+        target = m.get("target")
+        if ground and not (isinstance(target, list) and len(target) == 3 and all(map(is_number, target))
+                           and 0 <= target[0] <= self.MAP[0] and 0 <= target[2] <= self.MAP[1]):
             return error("bad_target", cid)
-        if unit not in self.units or self.units[unit]["visibility"] != "own": return error("not_own_unit", cid)
-        self.targets[unit] = t
-        return msg("status", text="accepted", command_id=cid)
+        other = None
+        if kind == "repair" or (kind == "attack" and not ground):
+            allowed = ("own", "ally") if kind == "repair" else ("enemy", "radar")
+            tid = m.get("target_unit")
+            if not is_integer(tid) or tid not in self.units or self.units[tid]["visibility"] not in allowed:
+                return error("bad_target_unit", cid)
+            other = int(tid)
+        name = m.get("def")
+        if kind in ("build", "factory") and (not isinstance(name, str) or name not in self.types):
+            return error("bad_def", cid)
+        flags = ("queue", "remove", "front") if kind == "factory" else ("queue",)
+        if any(f in m and not isinstance(m[f], bool) for f in flags): return error("bad_param", cid)
+        facing, count = m.get("facing", 0), m.get("count", 1)
+        if kind == "build" and not (is_integer(facing) and 0 <= facing <= 3): return error("bad_param", cid)
+        if kind == "factory" and not (is_integer(count) and 1 <= count <= 100): return error("bad_param", cid)
+        own = [i for i in ids if i in self.units and self.units[i]["visibility"] == "own"]
+        able = [i for i in own if self.capable(self.units[i], kind, name)]
+        if not able: return error("not_capable" if own else "not_own_unit", cid)
+        pos = None
+        if kind == "build":
+            pos = self.snap(target)
+            if self.blocked(name, pos, int(facing)): return error("build_blocked", cid)
+        # Nur im Mock: das Feld mock_fail erzwingt die Fehler, die sonst nur die Engine ausloest.
+        if m.get("mock_fail") == "order_rejected": return error("order_rejected", cid)
+        if m.get("mock_fail") == "internal": return error("internal")
+        self.execute(kind, able, m, target if ground else None, other, pos)
+        reply = msg("status", text="accepted", command_id=cid, frame=self.frame, units=len(able))
+        skipped = [i for i in ids if i not in able]
+        if skipped: reply["skipped"] = skipped
+        if pos: reply["pos"] = pos
+        return reply
+
+    def capable(self, u, kind, name):
+        t = self.types[u["defid"]]
+        if kind in ("build", "factory"):
+            return name in t["build_options"] and t["factory"] == (kind == "factory")
+        return kind in t["orders"]
+
+    def snap(self, target):
+        """Vereinfachtes Pos2BuildPos: 16-Elmo-Raster."""
+        x, z = (float(16 * math.floor(target[i] / 16 + 0.5)) for i in (0, 2))
+        y = self.y(x, z)
+        return [x, float(target[1]) if y is None else y, z]
+
+    def blocked(self, name, pos, facing):
+        def half(defid, turn):
+            w, h = self.types[defid]["footprint"]
+            return (h / 2, w / 2) if turn % 2 else (w / 2, h / 2)
+        hx, hz = half(name, facing)
+        if not (hx <= pos[0] <= self.MAP[0] - hx and hz <= pos[2] <= self.MAP[1] - hz): return True
+        for u in self.units.values():
+            if u["visibility"] == "radar" or self.types[u["defid"]]["mobile"]: continue
+            ux, uz = half(u["defid"], u.get("facing", 0))
+            if abs(pos[0] - u["pos"][0]) < hx + ux and abs(pos[2] - u["pos"][2]) < hz + uz: return True
+        return False
+
+    def execute(self, kind, able, m, target, other, pos):
+        if kind == "factory":
+            for i in able:
+                self.factory(self.units[i], m["def"], int(m.get("count", 1)), m.get("remove", False),
+                             m.get("front", False))
+            return
+        append = m.get("queue", False)
+        if kind == "build":
+            facing = int(m.get("facing", 0))
+            self.units[self.next_id] = unit(self.next_id, m["def"], "own", pos[0], pos[2], pos[1], hp=0.0,
+                                            build=0.0, auto=True, facing=facing)
+            self.next_id += 1
+        for i in able:
+            if not append: self.orders.pop(i, None)
+            self.patrol.pop(i, None)
+            if kind in ("stop", "build"): continue
+            order = {"type": kind, "target": list(target) if target else None, "unit": other}
+            if kind == "patrol": order["back"] = list(self.units[i]["pos"])
+            self.orders.setdefault(i, []).append(order)
+
+    def factory(self, u, name, count, remove, front):
+        queue = u.setdefault("queue", [])
+        first = queue[0]["def"] if queue else None
+        if remove:  # von hinten, mit front von vorn
+            order = range(len(queue)) if front else reversed(range(len(queue)))
+            for k in list(order):
+                if queue[k]["def"] == name:
+                    n = min(count, queue[k]["count"])
+                    queue[k]["count"] -= n
+                    count -= n
+        else:
+            queue.insert(0 if front else len(queue), {"def": name, "count": count})
+        merged = []
+        for e in queue:
+            if not e["count"]: continue
+            if merged and merged[-1]["def"] == e["def"]: merged[-1]["count"] += e["count"]
+            else: merged.append(e)
+        queue[:] = merged
+        if not queue or queue[0]["def"] != first: u["progress"] = 0.0
+
+    # ---- Simulation
 
     def step(self, dist):
-        for uid, t in list(self.targets.items()):
-            p = self.units[uid]["pos"]
+        self.ticks += 1
+        self.frame += 30 // SNAPSHOT_HZ
+        for res in self.economy.values():
+            res["current"] = round(min(res["storage"], res["current"] + (res["income"] - res["expense"]) / SNAPSHOT_HZ), 2)
+        for uid, goal in self.patrol.items():
+            if uid in self.units and uid not in self.orders:
+                self.orders[uid] = [{"type": "patrol", "target": list(goal), "back": list(self.units[uid]["pos"])}]
+        for uid in list(self.orders):
+            if uid in self.units and self.orders.get(uid):
+                self.advance(self.units[uid], self.orders[uid], dist)
+            if not self.orders.get(uid): self.orders.pop(uid, None)
+        for u in list(self.units.values()):
+            if "build" in u:
+                if u.get("auto"): self.construct(u)
+            elif u.get("queue"):
+                self.produce(u)
+            y = self.y(u["pos"][0], u["pos"][2])
+            if y is not None and u["visibility"] != "radar": u["pos"][1] = y
+
+    def advance(self, u, orders, dist):
+        o = orders[0]
+        if o["type"] in ("move", "fight", "patrol"):
+            if not self.types[u["defid"]]["mobile"]:  # Fabrik: Sammelpunkt, keine Bewegung
+                orders.pop(0)
+                return
+            p, t = u["pos"], o["target"]
             dx, dz = t[0] - p[0], t[2] - p[2]
             d = math.hypot(dx, dz)
-            if d > 0: self.units[uid]["dir"] = round(math.atan2(dx, dz), 3)
-            if d <= dist:
-                p[0], p[2] = t[0], t[2]
-                del self.targets[uid]
-            else:
+            if d > 0: u["dir"] = round(math.atan2(dx, dz), 3)
+            if d > dist:
                 p[0] += dx / d * dist
                 p[2] += dz / d * dist
+                return
+            p[0], p[2] = t[0], t[2]
+            if o["type"] == "patrol": o["target"], o["back"] = o["back"], o["target"]
+            else: orders.pop(0)
+        elif o["type"] == "repair":
+            other = self.units.get(o["unit"])
+            if not other or ("build" not in other and other["hp"] >= 1):
+                orders.pop(0)
+            elif "build" in other:
+                self.construct(other)
+            else:
+                other["hp"] = min(1.0, other["hp"] + BUILD_STEP)
+        elif o["type"] == "attack":
+            other = self.units.get(o["unit"]) if o["unit"] is not None else None
+            if o["unit"] is not None and not other:
+                orders.pop(0)
+            elif self.ticks % FIRE_EVERY == 0:
+                self.shoot(u, other["pos"] if other else o["target"])
+                if other:
+                    other["hp"] -= DAMAGE
+                    if other["hp"] <= 1e-9: self.destroy(other["id"])
+
+    def shoot(self, u, at):
+        weapon = self.types[u["defid"]]["weapons"][0]
+        muzzle = {"k": "muzzle", "pos": [round(u["pos"][0], 2), round(u["pos"][1] + 10, 2), round(u["pos"][2], 2)],
+                  "weapon": weapon}
+        impact = {"k": "impact", "pos": [round(c, 2) for c in at], "weapon": weapon}
+        if u["visibility"] != "radar": muzzle["unit"] = impact["unit"] = u["id"]
+        self.events += [muzzle, impact]
+
+    def destroy(self, uid):
+        if self.units.pop(uid)["visibility"] != "radar": self.destroyed.add(uid)
+        self.orders.pop(uid, None)
+
+    def construct(self, u):
+        u["build"] = min(1.0, u["build"] + BUILD_STEP)
+        u["hp"] = min(1.0, u["hp"] + BUILD_STEP)
+        if u["build"] >= 1 - 1e-9:
+            del u["build"]
+
+    def produce(self, u):
+        u["progress"] = u.get("progress", 0.0) + BUILD_STEP
+        if u["progress"] < 1 - 1e-9: return
+        first = u["queue"][0]
+        x, z = u["pos"][0] + 100, u["pos"][2]
+        self.units[self.next_id] = unit(self.next_id, first["def"], u["visibility"], x, z, u["pos"][1], team=u["team"])
+        self.next_id += 1
+        first["count"] -= 1
+        if not first["count"]: u["queue"].pop(0)
+        u["progress"] = 0.0
+
+class Skirmish(Bridge):
+    """Gefecht auf Red Comet fuer den Client-Test: Commander, Bauer, Fabrik mit Warteschlange, Mex im Bau,
+    Bandit-Trupp, Gegner in Sicht und auf Radar (mit und ohne bekannten Typ), Schuesse."""
+    MAP = (6144, 4096)
+    NAME = "Red Comet"
+    FRAME0 = 5400
+
+    def scene(self):
+        return [unit(OWN, "dyntrainer_strike_base", "own", 898, 3314, 52.1, 1.57, hp=0.82),
+                unit(110, "shieldcon", "own", 960, 840, 90.0),
+                unit(140, "factoryshield", "own", 1008, 3200, 50.0,
+                     queue=[{"def": "shieldcon", "count": 1}, {"def": "shieldraid", "count": 4}], progress=0.35),
+                unit(151, "staticmex", "own", 1024, 768, 95.0, hp=0.4, build=0.4),
+                unit(312, "shieldraid", "own", 1200, 3100, 50.0, 2.4),
+                unit(313, "shieldraid", "own", 1240, 3140, 50.0, 2.4),
+                unit(318, "shieldraid", "own", 1160, 3060, 50.0, 2.4),
+                unit(ENEMY, "cloakraid", "enemy", 2048, 1900, 30.0, 0.3, hp=0.55),
+                unit(233, "shieldriot", "radar", 2400, 2100, 0.0),
+                unit(234, "cloakraid", "radar", 2600, 1800, 0.0, typed=True)]
+
+    def step(self, dist):
+        super().step(dist)
+        if self.phase == "running" and self.ticks % FIRE_EVERY == 1 and ENEMY in self.units and 312 in self.units:
+            self.shoot(self.units[ENEMY], self.units[312]["pos"])
 
 class Showcase(Bridge):
     """Szene fuer Bildvergleiche auf Red Comet (6144 x 4096): Bandit-Trupp, Aspis mit Schild, Fabrik,
     Gebaeude, Verbuendete, Gegner, Radarpunkt. Hoehen aus assets-extern, sonst 0. Einheiten laufen Schleifen."""
     MAP = (6144, 4096)
+    NAME = "Red Comet"
 
-    def __init__(self, assets=None):
+    def __init__(self, assets=None, spectator=False):
         self.heights = None
         if assets:
             try:
@@ -87,8 +437,25 @@ class Showcase(Bridge):
                 self.heights = (h["width"], [h["min"] + v * (h["max"] - h["min"]) / 65535 for v in vals])
             except (OSError, KeyError, ValueError, struct.error):
                 self.heights = None
+        super().__init__(spectator)
+        # Typen ohne eigenen Katalogeintrag bekommen Platzhalterwerte.
+        for u in self.units.values():
+            d = u["defid"]
+            if d not in self.types:
+                kind = "factory" if d.startswith("factory") else \
+                    "building" if d.startswith(("static", "energy")) else \
+                    "builder" if d.endswith(("con", "_base")) else "mobile"
+                self.types[d] = unit_type(d, 100, 1000, (32, 32), kind)
+        home = {i: self.units[i]["pos"] for i in (*range(102, 108), 130, 131, 140, 141, 142)}
+        # Patrouillen: Trupp und Gegner laufen zwischen Heimat und Ziel hin und her.
+        self.patrol = {i: [home[i][0] + 260, 0, home[i][2] - 330] for i in range(102, 108)}
+        self.patrol.update({i: [home[i][0] - 300, 0, home[i][2] + 260] for i in (140, 141, 142)})
+        self.patrol[130] = [1300, 0, 3250]
+        self.patrol[131] = [1350, 0, 3300]
+
+    def scene(self):
         def u(i, defid, vis, x, z, d=0.0, team=0):
-            return {"id": i, "defid": defid, "team": team, "pos": [x, self.y(x, z), z], "dir": d, "visibility": vis}
+            return unit(i, defid, vis, x, z, self.y(x, z), d, team)
         units = [u(101, "shieldraid", "own", 898, 3314, 2.4)]
         for k, (dx, dz) in enumerate([(-50, -40), (55, -30), (-20, 60), (70, 50), (-80, 30), (20, -90)]):
             units.append(u(102 + k, "shieldraid", "own", 1010 + dx, 3150 + dz, 2.6))
@@ -113,15 +480,8 @@ class Showcase(Bridge):
                   u(130, "shieldassault", "ally", 1500, 3000, 2.5, 1), u(131, "cloakraid", "ally", 1560, 3060, 2.5, 1),
                   u(140, "shieldraid", "enemy", 1700, 2850, -0.8, 2), u(141, "shieldraid", "enemy", 1760, 2800, -0.8, 2),
                   u(142, "shieldraid", "enemy", 1680, 2760, -0.8, 2),
-                  {"id": 150, "defid": "", "team": -1, "pos": [2100.0, 0.0, 2500.0], "dir": 0.0, "visibility": "radar"}]
-        self.units = {x["id"]: x for x in units}
-        self.home = {x["id"]: list(x["pos"]) for x in units}
-        self.targets, self.ids, self.last_seq = {}, set(), 0
-        # Patrouillen: Trupp und Gegner laufen zwischen Heimat und Ziel hin und her.
-        self.patrol = {i: [self.home[i][0] + 260, 0, self.home[i][2] - 330] for i in range(102, 108)}
-        self.patrol.update({i: [self.home[i][0] - 300, 0, self.home[i][2] + 260] for i in (140, 141, 142)})
-        self.patrol[130] = [1300, 0, 3250]
-        self.patrol[131] = [1350, 0, 3300]
+                  unit(150, "shieldraid", "radar", 2100, 2500, 0.0)]
+        return units
 
     def y(self, x, z):
         if not self.heights: return 0.0
@@ -131,17 +491,9 @@ class Showcase(Bridge):
         a = hs[i] + (hs[i + 1] - hs[i]) * tx; b = hs[i + w] + (hs[i + w + 1] - hs[i + w]) * tx
         return round(a + (b - a) * tz, 2)
 
-    def step(self, dist):
-        for uid, goal in self.patrol.items():
-            if uid not in self.targets and uid in self.units:
-                p = self.units[uid]["pos"]
-                home = self.home[uid]
-                at_home = math.hypot(p[0] - home[0], p[2] - home[2]) < 1
-                self.targets[uid] = list(goal) if at_home else list(home)
-        super().step(dist)
-        for x in self.units.values():
-            if x["visibility"] != "radar":
-                x["pos"][1] = self.y(x["pos"][0], x["pos"][2])
+def create(scene=None, assets=None, spectator=False):
+    if scene == "showcase": return Showcase(assets, spectator)
+    return Skirmish(spectator) if scene == "skirmish" else Bridge(spectator)
 
 def connect(port, wait):
     """Verbindet zum lauschenden Client; versucht es bis zu wait Sekunden erneut."""
@@ -153,23 +505,23 @@ def connect(port, wait):
             if time.monotonic() >= deadline: raise
             time.sleep(0.1)
 
-def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0):
+def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, end_after=None,
+        result="won", spectator=False):
     """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt."""
-    bridge, buf = (Showcase(assets) if scene == "showcase" else Bridge()), b""
-    mapname = "Red Comet" if scene == "showcase" else "Mock Map"
+    bridge, buf = create(scene, assets, spectator), b""
     with connect(port, wait) as s:
         try:
-            s.sendall(line(msg("hello", protocol=0, engine="Recoil-mock", game="Zero-K",
-                               map=mapname, map_size=list(bridge.MAP))))
-            for u in bridge.units.values():
-                s.sendall(line(msg("unit_created", frame=0, unit=u)))
+            for m in (bridge.hello(), bridge.catalog(), bridge.mex_spots(), bridge.game()):
+                s.sendall(line(m))
             for f in range(frames):
-                if f % 10 == 0:
-                    s.sendall(line(msg("status", text="frame %d" % (f * 3), frame=f * 3)))
-                if f == frames // 2 and ENEMY in bridge.units and scene is None:
-                    del bridge.units[ENEMY]
-                    s.sendall(line(msg("unit_removed", frame=f * 3, id=ENEMY)))
-                s.sendall(line(msg("snapshot", frame=f * 3, units=list(bridge.units.values()))))
+                if f % SNAPSHOT_HZ == 0:
+                    s.sendall(line(msg("status", text="frame %d" % bridge.frame, frame=bridge.frame)))
+                if f == frames // 2 and scene is None:  # Grundszene: Gegner geht aus der Sicht
+                    bridge.units.pop(ENEMY, None)
+                if f == end_after:
+                    s.sendall(line(bridge.end(result)))
+                for m in bridge.tick():
+                    s.sendall(line(m))
                 end = time.monotonic() + interval
                 while (left := end - time.monotonic()) > 0:
                     if not select.select([s], [], [], left)[0]: break
@@ -191,9 +543,13 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase"], help="Bildszene auf Red Comet statt der Testszene")
-    ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene")
+    ap.add_argument("--scene", choices=["showcase", "skirmish"],
+                    help="Bildszene bzw. Gefecht auf Red Comet statt der Grundszene")
+    ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene showcase")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")
+    ap.add_argument("--end-after", type=int, help="Spielende beim Snapshot mit diesem Index (ab 0)")
+    ap.add_argument("--result", choices=["won", "lost", "draw"], default="won", help="Ausgang bei --end-after")
+    ap.add_argument("--spectator", action="store_true", help="Zuschauer: keine Befehle, keine economy")
     a = ap.parse_args()
-    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait)
+    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator)
