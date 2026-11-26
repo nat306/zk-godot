@@ -1,47 +1,76 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v0), haelt Karte, Einheiten,
-# Auswahl und offene Ziele und erzeugt Befehle. Positionen in Protokollkoordinaten (x, Hoehe y, z).
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v1), haelt Spiel, Katalog,
+# Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
 signal frame_changed(frame: int)
+signal catalog_changed
+signal spots_changed
+signal game_changed
+signal economy_changed
 signal unit_added(id: int)
 signal unit_changed(id: int)
 signal unit_removed(id: int)
-signal selection_changed(id: int)  # -1: keine
-signal order_added(unit: int)
-signal order_removed(unit: int)
+signal unit_destroyed(position: Vector3)
+signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
+signal selection_changed
+signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
-const PROTOCOL_VERSION := 0
+const Catalog := preload("res://state/catalog.gd")
+const PROTOCOL_VERSION := 1
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
+const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
+const SITE := 8.0            # Elmos: Einheit steht auf dem Bauplatz
+const MAX_EVENTS := 256
 const MAX_ID := 9007199254740992.0  # 2^53
 const MAX_COORD := 1.0e6
 const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
+var catalog := Catalog.new()
 var map_name := ""
 var map_size := Vector2(8192, 8192)
 var frame := 0
-var units := {}   # id -> {"id": int, "defid": String, "team": int, "pos": Vector3, "dir": float, "visibility": String}
-var orders := {}  # id -> {"command": String, "target": Vector3, "age": float, "still": float, "last": Vector3}
-var selected := -1
-var command_seq := 0
-var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
+var phase := ""      # "", pregame, running, over
+var result := ""     # won, lost, draw (nur bei over, opt.)
+var paused := false
+var spectator := false
+var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
+var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing"}
+var orders := {}     # id -> [{"command", "type", "target", opt. "target_unit", "def", "facing", "age", "still", "last"}]
+var selected: Array = []  # eigene Einheiten-IDs
+var snapshot_at := 0          # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
+var snapshot_interval := 0.1  # geglaetteter Abstand der Snapshots in Sekunden (Dauer der weichen Bewegung)
 
 # ---- Nachrichten (einziger Ort, der sie deutet)
 
 func handle(msg: Dictionary) -> void:
 	var version = msg.get("protocol_version")
-	if not _is_number(version) or int(version) != PROTOCOL_VERSION:
+	if not _is_number(version) or float(version) != PROTOCOL_VERSION:
 		push_warning("Andere protocol_version")
 		return
 	match msg.get("msg"):
 		"hello":
 			print("hello: %s / %s / %s" % [_text(msg.get("engine")), _text(msg.get("game")), _text(msg.get("map"))])
 			_hello(msg)
+		"catalog":
+			catalog.load_catalog(msg)
+			catalog_changed.emit()
+		"mex_spots":
+			catalog.load_spots(msg)
+			spots_changed.emit()
+		"game":
+			phase = _text(msg.get("phase"))
+			paused = msg.get("paused") == true
+			result = _text(msg.get("result"))
+			if _is_integer(msg.get("frame")):
+				set_frame(int(msg["frame"]))
+			game_changed.emit()
 		"status":
 			if msg.has("command_id"):
 				print("status: %s: %s" % [_text(msg.get("command_id")), _text(msg.get("text"))])
+				accept_command(_text(msg.get("command_id")), msg)
 				command_answered.emit(_text(msg.get("command_id")), true, "")
 			elif _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
@@ -52,8 +81,10 @@ func handle(msg: Dictionary) -> void:
 			fail_command(command)
 			command_answered.emit(command, false, code)
 		"snapshot":
+			note_snapshot(Time.get_ticks_msec())
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
+			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
 				var clean := []
@@ -68,34 +99,86 @@ func handle(msg: Dictionary) -> void:
 				apply_unit(unit)
 		"unit_removed":
 			if _is_integer(msg.get("id")):
-				remove_unit(int(msg["id"]))
+				var id := int(msg["id"])
+				if units.has(id) and msg.get("reason") == "destroyed":
+					unit_destroyed.emit(position_of(id))
+				remove_unit(id)
+		"events":
+			_events(msg.get("events"))
+
+# Abstand zum vorigen Snapshot messen. Buendel nach einem Haenger und Pausen zaehlen nicht.
+func note_snapshot(now_ms: int) -> void:
+	var gap := (now_ms - snapshot_at) / 1000.0
+	if snapshot_at > 0 and gap >= 0.04 and gap <= 0.5:
+		snapshot_interval = lerpf(snapshot_interval, gap, 0.25)
+	snapshot_at = now_ms
 
 func _hello(msg: Dictionary) -> void:
 	map_name = _text(msg.get("map"))
+	spectator = msg.get("spectator") == true
 	var size = msg.get("map_size")
 	if size is Array and size.size() == 2 and _is_number(size[0]) and _is_number(size[1]) \
 			and size[0] > 0 and size[1] > 0 and size[0] <= MAX_COORD and size[1] <= MAX_COORD:
 		map_size = Vector2(size[0], size[1])
 	map_changed.emit()
 
+func _economy(v) -> void:
+	var fresh := {}
+	if v is Dictionary:
+		for key in ["metal", "energy"]:
+			var r = v.get(key)
+			if r is Dictionary and ["current", "storage", "income", "expense"].all(func(k): return _is_number(r.get(k))):
+				fresh[key] = r
+	economy = fresh
+	economy_changed.emit()
+
+func _events(v) -> void:
+	if not v is Array:
+		return
+	var clean := []
+	for e in v.slice(0, MAX_EVENTS):
+		if e is Dictionary and e.get("k") in ["muzzle", "impact"]:
+			var p = parse_pos(e.get("pos"))
+			if p != null:
+				clean.append({"k": e["k"], "pos": p, "weapon": _text(e.get("weapon"))})
+	if not clean.is_empty():
+		events_received.emit(clean)
+
+static func parse_pos(p):
+	if not p is Array or p.size() != 3:
+		return null
+	for c in p:
+		if not _is_number(c) or absf(c) > MAX_COORD:
+			return null
+	return Vector3(p[0], p[1], p[2])
+
 # Einheit aus dem Protokoll in festen Typen; leer, wenn ungueltig.
 static func parse_unit(u) -> Dictionary:
 	if not u is Dictionary or not _is_integer(u.get("id")) or u["id"] < 0 or u["id"] > MAX_ID:
 		return {}
-	var p = u.get("pos")
-	if not p is Array or p.size() != 3:
-		return {}
-	for c in p:
-		if not _is_number(c) or absf(c) > MAX_COORD:
-			return {}
+	var p = parse_pos(u.get("pos"))
 	var visibility = u.get("visibility")
-	if not visibility in VISIBILITY:
+	if p == null or not visibility in VISIBILITY:
 		return {}
-	return {"id": int(u["id"]), "defid": _text(u.get("defid")),
+	var out := {"id": int(u["id"]), "defid": _text(u.get("defid")),
 		"team": int(u["team"]) if _is_integer(u.get("team")) else -1,
-		"pos": Vector3(p[0], p[1], p[2]),
+		"pos": p,
 		"dir": float(u["dir"]) if _is_number(u.get("dir")) else 0.0,
 		"visibility": visibility}
+	# Optionale Felder: fehlt eines, ist der Wert unbekannt.
+	for key in ["hp", "build"]:
+		if _is_number(u.get(key)):
+			out[key] = clampf(u[key], 0.0, 1.0)
+	if u.get("queue") is Array:
+		var queue := []
+		for e in u["queue"]:
+			if e is Dictionary and e.get("def") is String and _is_integer(e.get("count")) and e["count"] > 0:
+				queue.append({"def": e["def"], "count": int(e["count"])})
+		out["queue"] = queue
+	var making = u.get("producing")
+	if making is Dictionary and making.get("def") is String and _is_number(making.get("build")):
+		out["producing"] = {"def": making["def"], "build": clampf(making["build"], 0.0, 1.0)}
+	return out
 
 static func _is_number(v) -> bool:
 	return (v is float or v is int) and is_finite(float(v))
@@ -116,6 +199,9 @@ func set_map(size: Vector2, name := "") -> void:
 func set_frame(value: int) -> void:
 	frame = value
 	frame_changed.emit(value)
+
+func can_command() -> bool:
+	return phase == "running" and not spectator
 
 func position_of(id: int) -> Vector3:
 	return units[id]["pos"]
@@ -146,73 +232,148 @@ func apply_unit(u: Dictionary) -> int:
 	else:
 		unit_changed.emit(id)
 	if not is_own(id):
-		clear_order(id)
-		if id == selected:
-			select(-1)
+		clear_orders([id])
+		if id in selected:
+			select(selected.filter(func(i): return i != id))
 	return id
 
 func remove_unit(id: int) -> void:
 	if not units.has(id):
 		return
-	clear_order(id)
-	if id == selected:
-		select(-1)
+	clear_orders([id])
+	var was := id in selected
+	selected.erase(id)
 	units.erase(id)
+	if was:
+		selection_changed.emit()
 	unit_removed.emit(id)
 
+# Verbindung verloren: alles Spielbezogene vergessen.
 func clear() -> void:
 	for id in units.keys():
 		remove_unit(id)
+	catalog.clear()
+	economy = {}
+	phase = ""
+	result = ""
+	paused = false
+	spectator = false
+	snapshot_at = 0
+	snapshot_interval = 0.1
 	set_frame(0)
+	catalog_changed.emit()
+	spots_changed.emit()
+	economy_changed.emit()
+	game_changed.emit()
 
-func select(id: int) -> void:
-	selected = id if is_own(id) else -1
-	if selected >= 0:
+# ---- Auswahl
+
+func select(ids: Array) -> void:
+	var fresh := []
+	for id in ids:
+		if is_own(id) and not id in fresh:
+			fresh.append(id)
+	fresh.sort()
+	if fresh == selected:
+		return
+	selected = fresh
+	if not selected.is_empty():
 		print("Auswahl: ", selected)
-	selection_changed.emit(selected)
+	selection_changed.emit()
 
-# ---- Befehle
+func toggle(id: int) -> void:
+	select(selected.filter(func(i): return i != id) if id in selected else selected + [id])
 
-# Erzeugt und sendet move; liefert die Befehls-id, leer wenn nicht gesendet.
-func request_move(unit: int, target: Vector3) -> String:
-	if not is_own(unit) or not send.is_valid():
-		return ""
-	command_seq += 1
-	# Zeitanteil haelt die id ueber Neustarts des Clients eindeutig.
-	var id := "g%d-%d" % [int(Time.get_unix_time_from_system()), command_seq]
-	var msg := {"protocol_version": PROTOCOL_VERSION, "msg": "command", "id": id, "seq": command_seq,
-		"type": "move", "unit": unit, "target": [target.x, target.y, target.z]}
-	if not send.call(msg):
-		return ""
-	print("move gesendet: id=%s unit=%d target=(%.1f, %.1f, %.1f)" % [id, unit, target.x, target.y, target.z])
-	add_order(unit, id, target)
-	return id
+func selected_defs() -> Array:
+	var defs := []
+	for id in selected:
+		if not units[id]["defid"] in defs:
+			defs.append(units[id]["defid"])
+	return defs
 
-func add_order(unit: int, command: String, target: Vector3) -> void:
+# ---- Offene Ziele
+
+func add_order(unit: int, order: Dictionary, queue: bool) -> void:
 	if not units.has(unit):
 		return
-	clear_order(unit)
-	orders[unit] = {"command": command, "target": target, "age": 0.0, "still": 0.0, "last": position_of(unit)}
-	order_added.emit(unit)
+	if not queue or not orders.has(unit):
+		orders[unit] = []
+	order.merge({"age": 0.0, "still": 0.0, "last": position_of(unit)})
+	orders[unit].append(order)
+	orders_changed.emit(unit)
 
-func clear_order(unit: int) -> void:
-	if orders.erase(unit):
-		order_removed.emit(unit)
+func clear_orders(list: Array) -> void:
+	for unit in list:
+		if orders.erase(unit):
+			orders_changed.emit(unit)
+
+func _drop(unit: int, keep: Callable) -> void:
+	var left: Array = orders[unit].filter(keep)
+	if left.size() == orders[unit].size():
+		return
+	if left.is_empty():
+		orders.erase(unit)
+	else:
+		orders[unit] = left
+	orders_changed.emit(unit)
 
 func fail_command(command: String) -> void:
 	for unit in orders.keys():
-		if orders[unit]["command"] == command:
-			clear_order(unit)
+		_drop(unit, func(o): return o["command"] != command)
 
-# Ziel erledigt: angekommen, oder die Einheit steht (blockiert, anderer Befehl im Spiel).
+# accepted: uebergangene Einheiten verlieren das Ziel, build uebernimmt die eingerastete Position.
+func accept_command(command: String, msg: Dictionary) -> void:
+	var skipped = msg.get("skipped")
+	if skipped is Array:
+		for id in skipped:
+			if _is_integer(id) and orders.has(int(id)):
+				_drop(int(id), func(o): return o["command"] != command)
+	var pos = parse_pos(msg.get("pos"))
+	if pos != null:
+		for unit in orders.keys():
+			for o in orders[unit]:
+				if o["command"] == command:
+					o["target"] = pos
+					orders_changed.emit(unit)
+
+# Einheit des Typs auf dem Bauplatz oder -1.
+func unit_at_site(def: String, point: Vector3) -> int:
+	for id in units:
+		var u: Dictionary = units[id]
+		if u["defid"] == def and Vector2(u["pos"].x - point.x, u["pos"].z - point.z).length() <= SITE:
+			return id
+	return -1
+
+# Erstes Ziel je Einheit pruefen und erledigte entfernen.
 func tick(delta: float) -> void:
 	for unit in orders.keys():
-		var order: Dictionary = orders[unit]
+		var order: Dictionary = orders[unit][0]
 		var pos := position_of(unit)
-		var target: Vector3 = order["target"]
 		order["age"] += delta
 		order["still"] = order["still"] + delta if pos.distance_to(order["last"]) < 0.5 else 0.0
 		order["last"] = pos
-		if Vector2(pos.x - target.x, pos.z - target.z).length() <= ARRIVED \
-				or (order["age"] > STALL_TIME and order["still"] > STALL_TIME):
-			clear_order(unit)
+		var stalled: bool = order["age"] > STALL_TIME and order["still"] > STALL_TIME
+		var done := false
+		match order["type"]:
+			"move", "fight":
+				var target: Vector3 = order["target"]
+				done = stalled or Vector2(pos.x - target.x, pos.z - target.z).length() <= ARRIVED
+			"attack", "repair":
+				if order.has("target_unit"):
+					var other: Dictionary = units.get(order["target_unit"], {})
+					if other.is_empty():
+						done = true
+					else:
+						order["target"] = other["pos"]
+						done = order["type"] == "repair" and order["age"] > 0.5 and not other.has("build") \
+							and other.get("hp", 1.0) >= 0.999
+			"build":
+				var site := unit_at_site(order["def"], order["target"])
+				done = not units[site].has("build") if site >= 0 else order["age"] > BUILD_TIMEOUT and stalled
+		if done:
+			orders[unit].pop_front()
+			if orders[unit].is_empty():
+				orders.erase(unit)
+			else:
+				orders[unit][0].merge({"age": 0.0, "still": 0.0}, true)
+			orders_changed.emit(unit)

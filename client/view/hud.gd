@@ -18,8 +18,11 @@ func show_waiting() -> void:
 	_show("Warte auf Bridge", Color(1.0, 0.72, 0.2))
 	waiting = true
 
-func show_frame(frame: int) -> void:
-	_show("Frame %d" % frame, Color(0.3, 0.9, 0.5))
+# Spielzeit (30 Frames je Sekunde).
+func show_frame(frame: int, paused := false) -> void:
+	var seconds := frame / 30
+	_show(("II  " if paused else "") + "%d:%02d" % [seconds / 60, seconds % 60],
+		Color(1.0, 0.72, 0.2) if paused else Color(0.3, 0.9, 0.5))
 
 func show_failure(message: String) -> void:
 	_show(message, Color(0.95, 0.35, 0.3))

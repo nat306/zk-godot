@@ -10,24 +10,34 @@ var path: MeshInstance3D
 var ribbon := ImmediateMesh.new()
 var size := 18.0
 var age := 0.0
+var head := true  # Ziel mit Ring und Pfeil; false: nur der Weg (Gruppenbefehl, ein Ziel)
+var origin = null  # Wegbeginn (voriges Ziel der Warteschlange) statt Einheit
 
-func setup(point: Vector3, unit_radius: float) -> void:
+const COLORS := {"move": Color(1.0, 0.76, 0.2), "fight": Color(1.0, 0.5, 0.15), "patrol": Color(0.4, 0.65, 1.0),
+	"attack": Color(1.0, 0.22, 0.18), "repair": Color(0.3, 1.0, 0.5), "build": Color(0.4, 0.8, 1.0)}
+
+func setup(point: Vector3, unit_radius: float, type := "move") -> void:
 	position = point
 	size = unit_radius
-	var amber := Shapes.glow(Color(1.0, 0.76, 0.2) * 1.8)
+	var color: Color = COLORS.get(type, COLORS["move"])
+	var amber := Shapes.glow(color * 1.8)
 	ring = Shapes.instance(Shapes.ring(size * 0.9, size * 1.15), amber)
 	ring.position.y = 2.0
 	ring.add_child(Shapes.instance(Shapes.ring(0.0, size * 0.28), amber))
 	arrow = Shapes.instance(Shapes.cylinder(0.0, 12.0, 6.5, 4), amber)
 	path = MeshInstance3D.new()
 	path.mesh = ribbon
-	path.material_override = Shapes.glow(Color(1.0, 0.76, 0.2) * 1.3, 0.5)
+	path.material_override = Shapes.glow(color * 1.3, 0.5)
 	path.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for child in [ring, arrow, path]:
 		add_child(child)
 
 func animate(delta: float, unit_at: Vector3, mark_scale: float) -> void:
 	age += delta
+	ring.visible = head
+	arrow.visible = head
+	if origin != null:
+		unit_at = origin
 	var spread := mark_scale * (1.0 + maxf(0.0, 0.35 - age) * 4.0)
 	ring.scale = Vector3(spread, 1, spread)
 	arrow.position.y = (size * 1.6 + sin(age * 4.0) * 3.0) * mark_scale

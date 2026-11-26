@@ -25,7 +25,8 @@ const BUILDING_PREFIXES := ["factory", "static", "energy", "turret", "plate", "s
 const SHIELDS := {"shieldshield": 350.0, "shieldfelon": 80.0}
 
 # Liefert {"kind": "model"|"walker"|"building"|"commander"|"radar", "radius", "size", "shield", "pose", ...}.
-static func look(unit: Dictionary, assets: RefCounted) -> Dictionary:
+# type_info: Katalogeintrag der Bridge (Fussabdruck, mobile) fuer Typen ohne Modell.
+static func look(unit: Dictionary, assets: RefCounted, type_info := {}) -> Dictionary:
 	var defid: String = unit.get("defid", "")
 	if unit.get("visibility") == "radar":
 		return {"kind": "radar", "radius": 16.0}
@@ -44,6 +45,9 @@ static func look(unit: Dictionary, assets: RefCounted) -> Dictionary:
 		fixed["radius"] = fixed["size"].length() * 0.45
 		fixed["shield"] = shield
 		return fixed
+	if not type_info.is_empty() and not type_info["mobile"]:
+		var size: Vector2 = type_info["footprint"]
+		return {"kind": "building", "size": size, "radius": size.length() * 0.45, "shield": shield}
 	for prefix in BUILDING_PREFIXES:
 		if defid.begins_with(prefix):
 			return {"kind": "building", "size": Vector2(64, 64), "radius": 29.0, "shield": shield}

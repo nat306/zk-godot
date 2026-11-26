@@ -20,6 +20,8 @@ static func team_color(unit: Dictionary) -> Color:
 		"enemy":
 			# Gegnerteams bleiben unterscheidbar (Rottoene).
 			return Color.from_hsv(fposmod(int(unit.get("team", 0)) * 0.07 - 0.07, 1.0), 0.85, 0.95)
+		"radar":
+			return Color(0.95, 0.42, 0.32)  # unbekannter Gegner
 	return Color(0.65, 0.68, 0.72)
 
 # Zwischengespeicherte Netze, Materialien und Texturen freigeben (vor dem Beenden).

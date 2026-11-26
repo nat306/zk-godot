@@ -28,6 +28,8 @@ func _draw() -> void:
 			continue
 		var at := camera.unproject_position(middle)
 		var unit: Dictionary = world.state.units[id]
+		if unit["visibility"] == "radar":
+			continue  # Radarmarke zeichnet health_bars.gd
 		var color: Color = UnitModel.team_color(unit)
 		color = color.lightened(0.2)
 		color.a = strength
@@ -42,7 +44,7 @@ func _draw() -> void:
 		draw_polyline(shape, edge, unit_px * 1.3, true)
 		if rank == 2:
 			draw_circle(at, unit_px * 1.7, Color(1, 1, 1, strength))
-		if id == world.state.selected:
+		if id in world.state.selected:
 			draw_arc(at, r + unit_px * 3.5, 0.0, TAU, 32, Color(0.85, 1.0, 1.0, strength), unit_px * 1.4, true)
 
 # 0 Gebaeude, 1 beweglich, 2 Kommandant.

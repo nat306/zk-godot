@@ -72,6 +72,7 @@ func _run() -> void:
 	controls.set_process(false)
 	controls.set_process_unhandled_input(false)
 	hud.visible = false
+	view.overlay.get_child(1).visible = false  # keine Lebensbalken in Bildvergleichen
 	get_viewport().msaa_3d = Viewport.MSAA_8X  # hoechste hier verfuegbare Kantenglaettung
 	var ok := 0
 	var views := VIEWS.duplicate()
