@@ -1,0 +1,77 @@
+#!/bin/bash
+# ZKG-80: baut spring-headless (macOS arm64) aus dem gepinnten Mac-Fork und packt es mit seinen Bibliotheken.
+# Aufruf: build.sh <Arbeitsordner>. Braucht die Homebrew-Pakete aus .github/workflows/headless-mac.yml.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+WORK="${1:?Arbeitsordner fehlt}"
+mkdir -p "$WORK/logs" "$WORK/out"
+WORK="$(cd "$WORK" && pwd)"
+
+ENGINE_URL=https://github.com/smallketchup82/RecoilEngine.git
+ENGINE_REV=199b752a79f5c9211d88986c98bef1482ea2f1f9
+ENGINE_VERSION=2026.07.04
+# Nur wegen scripts/bundle-libraries.py (Bibliotheken einsammeln und neu signieren).
+PACKAGER_URL=https://github.com/smallketchup82/ZkMacOS.git
+PACKAGER_REV=b690dbf5f5707b6ea0b7d601291e9b4d5d66c3f6
+
+[ "$(uname -s)-$(uname -m)" = Darwin-arm64 ] || { echo 'Nur macOS arm64.' >&2; exit 1; }
+
+checkout() { # url rev ziel
+	[ -d "$3/.git" ] || git clone --quiet --filter=blob:none "$1" "$3"
+	git -C "$3" checkout --quiet --detach "$2"
+	[ "$(git -C "$3" rev-parse HEAD)" = "$2" ]
+}
+checkout "$ENGINE_URL" "$ENGINE_REV" "$WORK/recoil"
+checkout "$PACKAGER_URL" "$PACKAGER_REV" "$WORK/zkmacos"
+git -C "$WORK/recoil" submodule sync --recursive --quiet
+git -C "$WORK/recoil" submodule update --init --recursive --quiet
+
+# Das Headless-Ziel hat keinen APPLE-Zweig (ZKG-72 6.1): Frameworks der Mac-Quellen nachlinken.
+HEADLESS="$WORK/recoil/rts/builds/headless/CMakeLists.txt"
+if ! grep -q 'ZKG-80' "$HEADLESS"; then
+	cat "$HERE/headless-apple.cmake" >> "$HEADLESS"
+fi
+git -C "$WORK/recoil" diff > "$WORK/logs/engine.patch"
+
+GCC_BIN="$(brew --prefix gcc)/bin"
+CC_PATH="$(find "$GCC_BIN" -name 'gcc-[0-9]*' | sort -V | tail -1)"
+CXX_PATH="$GCC_BIN/g++-${CC_PATH##*-}"
+{
+	sw_vers
+	xcodebuild -version
+	"$CXX_PATH" --version
+	cmake --version
+	brew list --formula --versions
+} > "$WORK/logs/toolchain.txt"
+
+ARGS=(-S "$WORK/recoil" -B "$WORK/build" -G Ninja
+	-DCMAKE_C_COMPILER="$CC_PATH" -DCMAKE_CXX_COMPILER="$CXX_PATH"
+	-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+	-DCMAKE_BUILD_TYPE=RelWithDebInfo -DMAC_EGL_ZINK=OFF
+	-DVERSION_OVERRIDE="$ENGINE_VERSION")
+printf '%q ' cmake "${ARGS[@]}" > "$WORK/logs/cmake-command.txt"
+cmake "${ARGS[@]}" 2>&1 | tee "$WORK/logs/configure.log"
+# -k 0: bei Fehlern weiterbauen, damit ein bezahlter Lauf alle Fehlerstellen zeigt und den Cache fuellt.
+cmake --build "$WORK/build" --parallel "${BUILD_JOBS:-3}" --target engine-headless basecontent -- -k 0 2>&1 |
+	tee "$WORK/logs/build.log"
+
+BINARY="$(find "$WORK/build" -maxdepth 2 -type f -name spring-headless | head -1)"
+[ -n "$BINARY" ] || { echo 'spring-headless nicht gefunden.' >&2; exit 1; }
+PKG="$WORK/out/spring-headless-$ENGINE_VERSION-macos-arm64"
+rm -rf "$PKG"
+mkdir -p "$PKG"
+PYTHONDONTWRITEBYTECODE=1 python3 "$HERE/package.py" "$WORK/zkmacos/scripts/bundle-libraries.py" "$BINARY" "$PKG"
+[ ! -d "$WORK/build/base" ] || cp -R "$WORK/build/base" "$PKG/base"
+cp "$WORK/logs/engine.patch" "$WORK/logs/toolchain.txt" "$PKG/"
+# Nur Versionsabfrage, keine Spielinstanz.
+"$PKG/spring-headless" --version 2>&1 | tee "$WORK/logs/version.txt"
+grep -q "$ENGINE_VERSION" "$WORK/logs/version.txt"
+otool -L "$PKG/spring-headless" > "$WORK/logs/otool.txt"
+
+cd "$WORK/out"
+tar -czf "$(basename "$PKG").tar.gz" "$(basename "$PKG")"
+shasum -a 256 "$(basename "$PKG").tar.gz" "$(basename "$PKG")/spring-headless" | tee SHA256SUMS
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+	{ echo '### spring-headless arm64'; echo '```'; cat SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+fi
