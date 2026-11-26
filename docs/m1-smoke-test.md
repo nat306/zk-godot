@@ -1,6 +1,6 @@
 # M1 Smoke-Test (ZKG-8)
 
-Status: auf Linux headless belegt (ZKG-12, ZKG-17: spring-headless 2026.11.06, Godot 4.7.2). Mac, Windows und grafische Oberflaeche ungetestet.
+Status: auf Linux headless belegt (ZKG-12, ZKG-17: spring-headless 2026.11.06, Godot 4.7.2). Der Ablauf unten ist auf Mac und Windows ungetestet.
 
 Protokoll: `protocol/PROTOCOL.md`, Transport: ADR 0005 (TCP, 127.0.0.1:47800, Godot lauscht, Widget verbindet).
 
@@ -26,11 +26,21 @@ return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFir
 
 ## Mac
 
-1. Widget kopieren nach `~/Library/Application Support/Zero-K/LuaUI/Widgets/zkg_bridge.lua` (Ordner anlegen, falls fehlend).
-2. Lokale Widgets freischalten: in Zero-K das Widget "Local Widgets Config" oeffnen (oder `/luaui localwidgetsconfig`) und lokale Widgets aktivieren (Details und Format siehe docs/research/ZKG-5-socket-widget.md, offen).
-3. Godot-Client starten (siehe oben), laeuft vor dem Match.
-4. Zero-K starten, Skirmish gegen KI starten (ohne Modoption `disable_local_widgets`).
+Voraussetzung: Klon dieses Repos (`<Klon>`) und Godot 4.7 als `/Applications/Godot.app` (anderer Ort: Pfad anpassen).
+
+1. Widget kopieren (Ordner anlegen, falls fehlend):
+   `mkdir -p ~/Library/Application\ Support/Zero-K/LuaUI/Widgets && cp <Klon>/bridge/recoil/zkg_bridge.lua ~/Library/Application\ Support/Zero-K/LuaUI/Widgets/`
+2. Lokale Widgets freischalten: in Zero-K das Widget "Local Widgets Config" oeffnen (oder `/luaui localwidgetsconfig`) und lokale Widgets aktivieren; ohne Oberflaeche siehe Abschnitt "Lokale Widgets ohne Oberflaeche freischalten".
+3. Godot-Client vor dem Match starten (im Terminal; die Ausgabe erscheint dort):
+   `/Applications/Godot.app/Contents/MacOS/Godot --path <Klon>/client`
+4. Zero-K starten, auf der Karte **Red Comet** ein Skirmish gegen KI starten (ohne Modoption `disable_local_widgets`).
 5. Falls "ZKG Bridge" nicht aktiv ist: F11 (Widgetliste) und aktivieren; `/luaui reload`.
+
+Grafik:
+
+- Originalmodelle und Gelaende liegen in `<Klon>/assets-extern/`; der Client findet den Ordner dort ueber `../assets-extern` neben `client/`. Wird `client/` ohne den Rest kopiert, den Ordner mitgeben: `... --path <client> -- --assets=<Pfad>/assets-extern` (oder `ZKG_ASSETS`). Konsole: `Assets: <Pfad> (26 Modelle, 1 Karten)`, sonst `Assets: keine unter ..., Platzhalter`.
+- Gelaende gibt es nur fuer **Red Comet** in passender Groesse (6144 x 4096). Jede andere Karte zeigt flachen Boden; die Modelle erscheinen trotzdem.
+- Retina: das Startfenster waechst um den Bildschirmfaktor, HUD und Klickflaeche skalieren mit (ungetestet auf dem Mac). Andere Groesse: `--resolution 1920x1080` vor `--`.
 
 ## Windows
 
@@ -40,9 +50,10 @@ return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFir
 ## Erwartete Ausgabe
 
 - Godot-Konsole: `Bridge verbunden`, dann `hello: Recoil ... / Zero-K ... / <Karte>`; nach Klicks `Auswahl: ...`, `move gesendet: ...`, `status: <id>: accepted`.
-- Laufroboter je Einheit: blau eigene, gruen verbuendete, rot gegnerische; Radar als schwebender grauer Oktaeder.
+- Je Einheit ein Modell (Bots, Commander, Gebaeude): mit `assets-extern/` die konvertierten Originale, sonst eigene Platzhalter. Teamfarbe: blau eigene, gruen verbuendete, rot gegnerische; Radar als schwebender grauer Oktaeder.
 - Unten links: `Frame N` (30 Frames je Spielsekunde).
-- Godot beenden: Widget versucht alle 2 s neu zu verbinden, ohne Fehler im Spiel. Godot wieder starten: Verbindung steht wieder, neues hello.
+- Widget im Engine-Log (`infolog.txt`), je Wechsel eine Zeile: `ZKG Bridge: verbinde mit 127.0.0.1:47800`, dann `verbunden mit ...` oder `keine Verbindung zu ... (<Grund>)`; ohne Socket-API `kein socket.tcp in LuaUI`.
+- Godot beenden: Widget meldet einmal `Verbindung getrennt` und versucht alle 2 s neu zu verbinden, ohne Fehler im Spiel. Godot wieder starten: Verbindung steht wieder, neues hello.
 
 ## Offen
 

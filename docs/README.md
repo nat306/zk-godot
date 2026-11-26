@@ -1,1 +1,1 @@
-Projektdokumentation, Messungen und Architekturentscheidungen (adr/).
+Projektdokumentation, Messungen, Architekturentscheidungen (adr/), Recherchen (research/) und der Phasenplan (phasenplan.md).

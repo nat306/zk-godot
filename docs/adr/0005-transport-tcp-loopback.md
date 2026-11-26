@@ -17,4 +17,4 @@ Quelle: docs/research/ZKG-5-socket-widget.md, Fork-Branch macos/2026.07.04. Ein 
 ## Folgen
 
 - Protokoll bleibt transportneutral. Fällt TCP im Test durch, gilt als Rückfall die Dateiübergabe (Widget schreibt Snapshot-Datei).
-- Eigene Widgets lädt Zero-K nur mit Eintrag "Local Widgets Config" in `LuaUI/Config/ZK_data.lua`; `disable_local_widgets` kann sie sperren (offen: Format, im Test klären).
+- Eigene Widgets lädt Zero-K nur mit Eintrag "Local Widgets Config" in `LuaUI/Config/ZK_data.lua`; `disable_local_widgets` kann sie sperren (Format: docs/m1-smoke-test.md, auf Linux headless belegt).

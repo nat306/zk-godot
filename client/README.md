@@ -2,6 +2,8 @@ Godot-Client (Projekt 4.7.2), der den Zustand nur darstellt. Linksklick wählt e
 
 Mit `../assets-extern/` (oder `--assets=<Ordner>`, `ZKG_ASSETS`) zeigt er die Karte als Höhenfeld mit Originaltextur, Verdeckung aus den Höhen, Licht und Himmel nach der SMD, einem abfallenden Kometenrand statt Kartenkante, Geröll und Brocken im All (`view/decor.gd`, eigene Formen) und konvertierte Modelle (alle Shieldbots, Commander aller Chassis, Gebäude, Cloakbots) mit Teamfarbe, PBR, Normalkarte des Originals, Schatten, Gangbild und drehenden Teilen (Windrad, Radar). Ohne den Ordner oder mit `--no-assets` gelten die eigenen Platzhalter (flacher Boden, Läufer, Gebäude). Einheiten stehen auf der Geländehöhe des Clients; `pos.y` aus dem Vertrag wird für die Anzeige nicht genutzt.
 
+Fenster: Grundgröße 1280 x 720 mit Streckung `canvas_items`/`expand`, HUD und Pick-Radius skalieren mit dem Fenster. Auf HiDPI-Bildschirmen wächst das Startfenster um den Bildschirmfaktor (`view/window_fit.gd`; auf dem Mac ungetestet).
+
 Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
 
 ## Aufbau
