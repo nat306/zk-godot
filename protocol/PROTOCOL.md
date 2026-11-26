@@ -208,7 +208,7 @@ Gemeinsame Pflichtfelder: `id`, `seq`, `type`, `units` (Liste eigener Einheiten-
 
 Felder, die der `type` nicht nennt, werden ignoriert.
 
-`cmd` führt jeden Befehl aus `command_descs` aus. Bei Zustandsbefehlen (`states`) ist `params` genau `[Zielwert]` (0 bis Anzahl-1), ein absoluter Wert; `alt`, `ctrl`, `meta`, `right` sind dann verboten (`bad_value`). Wiederholtes Senden desselben Werts ändert nichts. Bei anderen Befehlen gibt die Bridge `params` unverändert weiter; sie prüft Bedeutung und Anzahl nicht, außer dass bei Befehlen mit Einheitenziel (`icon_unit...`) ein einzelner Parameter unter 32000 eine sichtbare Einheit sein muss (`bad_target_unit`).
+`cmd` führt jeden Befehl aus `command_descs` aus. Bei Zustandsbefehlen (`states`) ist `params` genau `[Zielwert]` (0 bis Anzahl-1), ein absoluter Wert; `alt`, `ctrl`, `meta`, `right` sind dann verboten (`bad_value`). Wiederholtes Senden desselben Werts ändert nichts. Bei anderen Befehlen gibt die Bridge `params` unverändert weiter; sie prüft Bedeutung und Anzahl nicht, außer bei Befehlen mit Einheitenziel (`icon_unit...`) mit genau einem Parameter: Ist er eine mögliche Einheiten-ID (ganze Zahl ab 0 und unter `Game.maxUnits` der Engine; der Mock rechnet mit 32000), muss er eine eigene, verbündete, gesehene oder per Radar erfasste Einheit bezeichnen (`bad_target_unit`). Andere Werte gehen unverändert weiter.
 
 ```json
 {"protocol_version":2,"msg":"command","id":"g1764180000-7","seq":7,"type":"attack","units":[312,313,318],"target_unit":205}
@@ -227,7 +227,7 @@ Felder, die der `type` nicht nennt, werden ignoriert.
 
 ## Regeln
 
-- Die Bridge validiert jeden Befehl; der Client gilt als nicht vertrauenswürdig. Jede Zeile erhält genau eine Antwort: `command` ein `status` oder `error`, `select` ein `command_descs` oder `error`.
+- Die Bridge validiert jeden Befehl; der Client gilt als nicht vertrauenswürdig. Jede Zeile erhält genau eine Antwort: `command` ein `status` oder `error`, `select` ein `command_descs` oder `error`. Das gilt auch bei vollem Sendepuffer; nur wenn die Bridge die Verbindung trennt (`line_too_long`, Sendepuffer über 4 MiB), bleiben Antworten aus. Ungefragte `command_descs` (Änderungen der Auswahl) kommen zusätzlich und warten bei vollem Puffer.
 - Eine andere `protocol_version` führt zu `error`.
 - `id`: 1 bis 64 Zeichen aus `A-Z a-z 0-9 _ . : -`. `seq`: Ganzzahl ab 1, streng aufsteigend je Verbindung. Die Bridge merkt sich die letzten 4096 `id`. Ein Befehl mit gültiger `id` und `seq` verbraucht beide, auch wenn er danach abgelehnt wird.
 - Befehle nur bei `phase` = `running` und nicht als Zuschauer, sonst `not_running`. Pause verhindert Befehle nicht.
@@ -236,7 +236,7 @@ Felder, die der `type` nicht nennt, werden ignoriert.
 - `target_unit`: ganze Zahl; bei `attack` ein gemeldeter Gegner (`enemy` oder `radar`), bei `repair` eine eigene oder verbündete Einheit. Sonst `bad_target_unit` (fehlend und unsichtbar sind nicht unterscheidbar).
 - `build`: Die Bridge rastet mit `Pos2BuildPos` ein (Antwort `pos`) und lehnt bei `TestBuildOrder` = 0 mit `build_blocked` ab. Ein Bauauftrag gilt einem Gebäude an einer Stelle. Das Einrasten auf Metallpunkte macht der Client; Spielregeln können einen Auftrag auch nach `accepted` verwerfen.
 - `factory`: fügt `count` Stück hinten an, mit `front` vorn; `remove` nimmt `count` Stück aus der Warteschlange. Die Bridge zerlegt `count` in 20er (`OPT_CTRL`), 5er (`OPT_SHIFT`) und einzelne Aufrufe (höchstens 11 je Fabrik); `remove` setzt `OPT_RIGHT`, `front` setzt `OPT_ALT`. Jede passende Fabrik aus `units` bekommt den Auftrag. Wirkung der Optionen [offen].
-- Befehlsweg (ADR 0011 W12): Während eines Befehls sind in der Engine genau seine Einheiten gewählt, danach wieder die Auswahl aus `select`. Die Bridge gibt jeden Befehl zuerst an `widgetHandler:CommandNotify`; nur wenn kein Widget ihn übernimmt, gibt sie ihn selbst je Einheit aus. Widgeteigene Befehle gibt sie nie selbst aus: übernimmt keines, folgt `order_rejected`. Scheitert die Weitergabe an die Widgets, gibt die Bridge nicht selbst aus und antwortet `widget_error`; ob ein Widget schon gewirkt hat, ist dann unbekannt, der Client wiederholt nicht von selbst.
+- Befehlsweg (ADR 0011 W12): Während eines Befehls sind in der Engine genau seine Einheiten gewählt, danach wieder die Auswahl aus `select`. Die Bridge gibt jeden Befehl zuerst an `widgetHandler:CommandNotify`; nur wenn kein Widget ihn übernimmt, gibt sie ihn selbst je Einheit aus. Widgeteigene Befehle gibt sie nie selbst aus: übernimmt keines, folgt `order_rejected`. Scheitert die Weitergabe an die Widgets, gibt die Bridge ab diesem Fehler nichts mehr selbst aus und antwortet `widget_error`; ob ein Widget schon gewirkt hat, ist dann unbekannt, der Client wiederholt nicht von selbst. Bei `factory` mit mehreren Schritten können frühere Schritte schon ausgegeben sein (`text` nennt das).
 - Widgets, die erst später handeln, sehen wieder die Auswahl des Clients.
 - `accepted` heißt: von der Engine oder einem Widget entgegengenommen, nicht ausgeführt. Den Erfolg zeigen die Snapshots und `command_descs`.
 - Eine Client-Zeile ist höchstens 4096 Bytes lang, sonst `error` und Trennung.
@@ -266,7 +266,7 @@ Prüfreihenfolge, der erste zutreffende Code gilt:
 | `not_capable` | keine eigene Einheit kann den Befehl |
 | `bad_value` | Zustandsbefehl ohne genau einen gültigen Zielwert oder mit `alt`, `ctrl`, `meta`, `right` |
 | `build_blocked` | Bauplatz nicht bebaubar |
-| `widget_error` | Weitergabe an die Widgets gescheitert; nicht selbst ausgegeben, Wirkung unbekannt |
+| `widget_error` | Weitergabe an die Widgets gescheitert; ab dem Fehler nicht selbst ausgegeben (bei `factory` ggf. Teil schon ausgegeben), Wirkung unbekannt |
 | `order_rejected` | Engine lehnt den Befehl ab bzw. kein Widget übernimmt den widgeteigenen Befehl |
 
 Bei `cmd` mit Einheitenziel folgt `bad_target_unit` auch nach `not_capable`, an der Stelle von `bad_value`. Dazu außerhalb der Reihenfolge `line_too_long` (danach Trennung) und `internal` (Fehler in der Bridge, ohne `command_id`). `bad_unit` aus v0 entfällt.

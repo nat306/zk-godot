@@ -224,7 +224,7 @@ func _on_unit(id: int) -> void:
 			view.queue_free()
 		views[id] = fresh
 	views[id].move_to(target, unit["dir"], state.snapshot_interval)
-	views[id].set_unfinished(unit.has("build"))
+	views[id].set_build(unit.get("build", -1.0))
 
 func _on_unit_removed(id: int) -> void:
 	if views.has(id):

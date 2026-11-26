@@ -17,7 +17,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet 
 | Esc | Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
-Oberfläche: Spielzeit oben links, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Raster 6 x 3 nach `catalog.menu`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
+Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Raster 6 x 3 nach `catalog.menu`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
 Mit `../assets-extern/` (oder `--assets=<Ordner>`, `ZKG_ASSETS`) zeigt er die Karte als Höhenfeld mit Originaltextur und eigenen Details, Verdeckung aus den Höhen, Licht und Himmel nach der SMD, einem kantigen Felsrand statt Kartenkante, Geröll und Brocken im All (`view/decor.gd`, eigene Formen) und konvertierte Modelle (alle Shieldbots, Commander aller Chassis, Gebäude, Cloakbots) mit Teamfarbe, PBR, Normalkarte des Originals, Schatten, Gangbild und drehenden Teilen (Windrad, Radar). Ohne den Ordner oder mit `--no-assets` gelten die eigenen Platzhalter (flacher Boden, Läufer, Gebäude). Einheiten stehen auf der Geländehöhe des Clients; `pos.y` aus dem Vertrag wird für die Anzeige nicht genutzt.
 
@@ -43,7 +43,7 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet; `perf.gd` Bildrate | `state/`, `input/controls.gd`, `widgets/shared/` |
-| `widgets/shared/` | Gemeinsames Theme (ADR 0011): `theme.gd` Farben, `theme_variants.gd` Stilentwürfe zur Auswahl (noch ungenutzt), `style.gd` Flächen, Text und gezeichnete Symbole, `tile.gd` Kachel, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
+| `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`.
 

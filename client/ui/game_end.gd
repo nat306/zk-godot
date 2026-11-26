@@ -35,11 +35,12 @@ func _draw() -> void:
 	var color: Color = COLORS.get(state.result, COLORS[""])
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.01, 0.02, 0.04, 0.55 * fade))
 	var middle := size / 2.0
-	draw_rect(Rect2(0, middle.y - 110, size.x, 220), Color(0.03, 0.045, 0.075, 0.82 * fade))
-	for y in [-110.0, 108.0]:
-		draw_rect(Rect2(0, middle.y + y, size.x, 2), Color(color, 0.85 * fade))
-	var mark := middle + Vector2(0, -40)
-	draw_arc(mark, 40.0, 0.0, TAU, 48, Color(color, fade), 4.0, true)
-	Style.icon(self, state.result if state.result != "" else "draw", mark, 24.0, Color(color, fade))
-	Style.text(self, Vector2(0, middle.y + 70), title, 52, Color(color.lightened(0.35), fade),
-		HORIZONTAL_ALIGNMENT_CENTER, size.x)
+	var card := Rect2(middle - Vector2(230, 115), Vector2(460, 230))
+	Style.panel(self, card, fade)
+	Style.box(self, Rect2(middle.x - 60, card.end.y - 22, 120, 4), Color(color, 0.9 * fade), 2)
+	var mark := middle + Vector2(0, -42)
+	draw_circle(mark, 40.0, Color(color, 0.14 * fade), true, -1.0, true)
+	draw_arc(mark, 40.0, 0.0, TAU, 48, Color(color, fade), 3.0, true)
+	Style.icon(self, state.result if state.result != "" else "draw", mark, 22.0, Color(color, fade))
+	Style.text(self, Vector2(card.position.x, middle.y + 62), title, 46, Color(color.lightened(0.35), fade),
+		HORIZONTAL_ALIGNMENT_CENTER, card.size.x, true)

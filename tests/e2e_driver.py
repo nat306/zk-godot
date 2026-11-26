@@ -7,8 +7,8 @@ Mex), abgebrochene Baustelle fortsetzen, Produktion, Angriff, Spielende und Reco
   python3 -B tests/e2e_driver.py [--factory factoryshield] [--end-wait 0] [--enemy-wait 240]
   python3 -B tests/e2e_driver.py --widgets <infolog.txt der Engine>
 
---widgets: nur der Befehlsweg ueber die ZK-Widgets (Keep Target, Formationslast, gespiegelte Auswahl,
-Widgetfehler). Braucht das Test-Widget
+--widgets: nur der Befehlsweg ueber die ZK-Widgets (Keep Target, Formationslast auch mit 256 gewaehlten
+Einheiten, gespiegelte Auswahl, Widgetfehler samt Teilausgabe, select bei vollem Sendepuffer). Braucht das Test-Widget
 tests/zkg_probe.lua in der Engine (schaltet Cheats ein), also nur ueber couple_run.py widgets.
 
 --end-wait: so viele Sekunden am Ende auf das Spielende warten (es muss von aussen eintreten).
@@ -559,23 +559,27 @@ def keep_target(b, log, com, enemy):
     # Nur mit Bridge-Weg aussagekraeftig: ohne ihn wurde nie ein Ziel gesetzt.
     verdict("W12 Keep Target wirkt: stop loescht das Ziel", untargeted(probe(log)["com"]), show())
 
-def formation_load(b, log, units):
-    """Ein Befehl je Einheit im Sendetakt des Clients (state/commands.gd: 32 Zeilen, 8000 Bytes, 50 ms)."""
+def formation_load(b, log, units, name="W12 Formationslast", shift=0):
+    """Ein Befehl je Einheit im Sendetakt des Clients (state/commands.gd: 32 Zeilen, 8000 Bytes, 50 ms).
+    shift versetzt die Ziele, damit ein zweiter Durchgang eigene Ziele hat. Gemessen werden Dauer bis zur
+    letzten Antwort, Spielframes in dieser Zeit und die groesste Luecke zwischen zwei Snapshots."""
     size = b.hello["map_size"]
     first = b.units[units[0]]["pos"]
     cx = int(first[0] + (-1200 if first[0] > size[0] / 2 else 1200))
     cz = int(min(max(first[2], 600), size[1] - 600))
-    targets = {u: (cx + 32 * (i % 20) - 320, cz + 32 * (i // 20) - 240) for i, u in enumerate(units)}
+    targets = {u: (cx + 32 * (i % 20) - 320 + shift, cz + 32 * (i // 20) - 240 + shift) for i, u in enumerate(units)}
     lines, ids = [], set()
     for u in units:
         lines.append(b.line("move", [u], target=[targets[u][0], 0, targets[u][1]]))
         ids.add(json.loads(lines[-1])["id"])
-    replies = {}
+    replies, snapshots = {}, [time.monotonic()]
     def collect(m):
+        if m["msg"] == "snapshot":
+            snapshots.append(time.monotonic())
         if m.get("command_id") in ids:
             replies[m["command_id"]] = m
         return False
-    bursts, rest, began = 0, list(lines), time.monotonic()
+    bursts, rest, began, frame = 0, list(lines), time.monotonic(), b.frame
     while rest:
         burst, size_bytes = [], 0
         while rest and len(burst) < 32 and size_bytes + len(rest[0]) + 1 <= 8000:
@@ -586,10 +590,13 @@ def formation_load(b, log, units):
         end = time.monotonic() + 0.05
         b.until(lambda m: collect(m) or time.monotonic() >= end, 5)
     b.until(lambda m: collect(m) or len(replies) == len(ids), 30)
+    took = time.monotonic() - began
+    snapshots.append(time.monotonic())
+    gap = max(late - early for early, late in zip(snapshots, snapshots[1:]))
     ok = sum(r.get("text") == "accepted" and r.get("units") == 1 for r in replies.values())
-    verdict("W12 Formationslast: alle Befehle angenommen", ok == len(units),
-            "%d von %d in %d Paketen, %.1f s, %d Bytes" % (ok, len(units), bursts, time.monotonic() - began,
-                                                          sum(len(line) + 1 for line in lines)))
+    verdict(name + ": alle Befehle angenommen", ok == len(units),
+            "%d von %d in %d Paketen, %.1f s, %d Bytes, %d Frames, groesste Snapshot-Luecke %.2f s" % (
+                ok, len(units), bursts, took, sum(len(line) + 1 for line in lines), b.frame - frame, gap))
     def arrived():
         seen = probe(log)["units"]
         return [u for u in units if any((x, z) == targets[u] for _, x, z in seen.get(u, ()))]
@@ -598,7 +605,7 @@ def formation_load(b, log, units):
         b.sleep(1)
     got, seen = arrived(), probe(log)["units"]
     kinds = collections.Counter(c for u in got for c, x, z in seen[u] if (x, z) == targets[u])
-    verdict("W12 Formationslast: jede Einheit hat ihr Ziel in der Engine", len(got) == len(units),
+    verdict(name + ": jede Einheit hat ihr Ziel in der Engine", len(got) == len(units),
             "%d von %d, Befehls-IDs %s" % (len(got), len(units), dict(kinds)))
 
 def mirror(b, log, com, army):
@@ -638,6 +645,58 @@ def widget_error(b, log, com):
             "%s -> %s" % (here, b.units[com]["pos"]))
     b.command("stop", [com])
 
+def selected_load(b, log, army):
+    """Dieselbe Last, waehrend die groesste Auswahl gespiegelt ist: je Befehl stellt die Bridge sie wieder her."""
+    chosen = sorted(army[:256])
+    b.select(chosen)
+    b.sleep(2)
+    before = int(probe(log)["count"]["selection"])
+    formation_load(b, log, chosen, "Last mit 256 gewaehlten Einheiten", 16)
+    b.sleep(2)
+    state = probe(log)
+    verdict("Last mit 256 gewaehlten Einheiten: Auswahl danach unveraendert", state["selected"] == chosen,
+            "%d gewaehlt, SelectionChanged %d -> %s" % (len(state["selected"] or []), before,
+                                                       state["count"]["selection"]))
+
+def factory_error(b, log):
+    """factory in Schritten (20, 5, 1): scheitert CommandNotify nach dem ersten, nennt widget_error die Teilausgabe."""
+    flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_fehler_spaet.flag")
+    factory = b.of("own", "factoryshield", True)[0]["id"]
+    queued = lambda: sum(q["count"] for q in b.units[factory].get("queue", []) if q["def"] == "shieldraid")
+    verdict("Teilausgabe Ausgang: Warteschlange leer", queued() == 0, str(queued()))
+    open(flag, "w").close()
+    b.sleep(1)
+    r = b.command("factory", [factory], count=26, **{"def": "shieldraid"})
+    b.sleep(2)
+    verdict("Teilausgabe: widget_error nennt den ausgegebenen Teil",
+            r.get("code") == "widget_error" and "Teil schon ausgegeben" in r.get("text", ""), json.dumps(r))
+    verdict("Teilausgabe: genau der erste Schritt steht in der Warteschlange", queued() == 20, str(queued()))
+    os.remove(flag)
+    b.sleep(1)
+    accepted("Teilausgabe: Aufraeumen angenommen", b.command("factory", [factory], count=20, remove=True,
+                                                             **{"def": "shieldraid"}), 1)
+
+def stalled_select(b, units, seconds=60):
+    """Voller Sendepuffer: der Client liest nicht; ein unveraendertes select bekommt trotzdem seine Antwort."""
+    b.select(units)
+    b.sleep(1)
+    before = b.frame
+    b.conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+    time.sleep(seconds)
+    b.conn.sendall(json.dumps({"protocol_version": 2, "msg": "select", "units": units}).encode() + b"\n")
+    frames = [before]
+    def reply(m):
+        if m["msg"] == "snapshot":
+            frames.append(m["frame"])
+        # Aeltere Meldungen aus dem Rueckstau zaehlen nicht.
+        return m["msg"] == "command_descs" and m["units"] == units and m["frame"] >= before + 300
+    r = b.until(reply, 30)
+    b.until(lambda m: reply(m) and False, 5)  # die Snapshots nach dem Stau stehen hinter der Antwort
+    gap = max([late - early for early, late in zip(frames, frames[1:])] or [0])
+    verdict("Stau erreicht: Snapshots ausgelassen", gap >= 150, "groesste Luecke %d Frames" % gap)
+    verdict("Stau: select bekommt command_descs", r is not None, "Frame %s, vor dem Stau %d" % (
+        r and r["frame"], before))
+
 def paused_command(b, log, com):
     """Befehl waehrend der Pause: ohne ZK-Fenster muss die Bridge weiter senden und annehmen."""
     flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_pause.flag")
@@ -666,7 +725,7 @@ def widgets(args, srv):
     b.until(lambda m: b.game and b.game["phase"] == "running", 150)
     verdict("game running", bool(b.game) and b.game["phase"] == "running", json.dumps(b.game))
     ready = lambda: (bool(b.of("enemy", "energyfusion")) and len(b.of("own", "cloakraid", True)) >= RAIDERS
-                     and any(u["defid"].startswith("dyn") for u in b.of("own")))
+                     and bool(b.of("own", "factoryshield", True)) and any(u["defid"].startswith("dyn") for u in b.of("own")))
     if not verdict("Testaufbau: Commander, sichtbarer Gegner, %d Einheiten" % RAIDERS, b.wait(ready, 120),
                    "Gegner=%d Raider=%d" % (len(b.of("enemy", "energyfusion")), len(b.of("own", "cloakraid")))):
         return
@@ -685,8 +744,11 @@ def widgets(args, srv):
             "%s Aufrufe beim Test-Widget" % count["notify"])
     verdict("W12 gespiegelte Auswahl erreicht SelectionChanged", int(count["selection"]) > selections,
             "%d Aufrufe vor den Befehlen, %s danach" % (selections, count["selection"]))
+    selected_load(b, args.widgets, army)
     mirror(b, args.widgets, com, army)
     widget_error(b, args.widgets, com)
+    factory_error(b, args.widgets)
+    stalled_select(b, sorted(army[:3]))
     paused_command(b, args.widgets, com)
     b.sleep(1)
     state = probe(args.widgets)

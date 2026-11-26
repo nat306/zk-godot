@@ -10,6 +10,7 @@ const Controls := preload("res://input/controls.gd")
 const CELL := Vector2(54, 54)
 const GAP := 4.0
 const PAD := 8.0
+const MARGIN := 8.0  # Abstand zum Bildrand
 const ORDER_SIZE := Vector2(40, 40)
 const KEYS := {"move": "M", "fight": "F", "patrol": "P", "attack": "T", "stop": "X", "repair": "R"}
 const ORDER_TINT := {"move": Color(1.0, 0.8, 0.3), "fight": Color(1.0, 0.58, 0.22), "patrol": Color(0.5, 0.75, 1.0),
@@ -27,12 +28,14 @@ var order_tiles := {}  # Befehl -> Tile
 var tab_tiles := {}    # Reiter -> Tile
 var build_tiles := {}  # defid -> Tile
 var signature := ""
+var slots: Array[Rect2] = []  # Plaetze des Rasters, leere bleiben als Andeutung sichtbar
 
 func setup(world: WorldState, input: Controls, pictures: Portraits) -> void:
 	state = world
 	controls = input
 	portraits = pictures
 	mouse_filter = Control.MOUSE_FILTER_STOP  # Klicks auf die Flaeche treffen nicht die Welt
+	theme = Style.tooltip_theme()
 	visible = false
 
 func _process(_delta: float) -> void:
@@ -59,6 +62,7 @@ func _rebuild(orders: Array, tabs: Array, menu: Dictionary) -> void:
 	order_tiles.clear()
 	tab_tiles.clear()
 	build_tiles.clear()
+	slots.clear()
 	var width := PAD * 2 + CELL.x * 6 + GAP * 5
 	var y := PAD
 	for i in orders.size():
@@ -82,7 +86,7 @@ func _rebuild(orders: Array, tabs: Array, menu: Dictionary) -> void:
 			var name: String = tabs[i]
 			var tile := Tile.new(Vector2(tab_width, 28))
 			tile.icon = name
-			tile.tint = Style.ENERGY if name == "economy" else Style.TEXT
+			tile.tint = Style.DIM if name != tab else (Style.ENERGY if name == "economy" else Style.TEXT)
 			tile.active = name == tab
 			tile.tooltip_text = TAB_NAMES[name]
 			tile.position = Vector2(PAD + i * (tab_width + GAP), y)
@@ -96,6 +100,9 @@ func _rebuild(orders: Array, tabs: Array, menu: Dictionary) -> void:
 		for name in tabs:
 			for entry in menu[name]:
 				rows = maxi(rows, entry["cell"].y + 1)
+		for row in rows:
+			for column in state.catalog.COLUMNS:
+				slots.append(Rect2(Vector2(PAD, y) + Vector2(column, row) * (CELL + Vector2(GAP, GAP)), CELL))
 		for entry in menu[tab]:
 			var def: String = entry["def"]
 			var tile := Tile.new(CELL)
@@ -109,7 +116,7 @@ func _rebuild(orders: Array, tabs: Array, menu: Dictionary) -> void:
 			build_tiles[def] = tile
 		y += rows * (CELL.y + GAP) - GAP + PAD
 	size = Vector2(width, y)
-	position = Vector2(12, get_parent_viewport_height() - y - 12)
+	position = Vector2(MARGIN, get_parent_viewport_height() - y - MARGIN)
 	queue_redraw()
 
 func get_parent_viewport_height() -> float:
@@ -119,7 +126,7 @@ func get_parent_viewport_height() -> float:
 func _refresh() -> void:
 	if not visible:
 		return
-	position = Vector2(12, get_parent_viewport_height() - size.y - 12)
+	position = Vector2(MARGIN, get_parent_viewport_height() - size.y - MARGIN)
 	for order in order_tiles:
 		_show(order_tiles[order], "active", controls.order == order)
 	var counts := {}
@@ -158,4 +165,6 @@ func _on_build(button: int, event: InputEventMouseButton, def: String) -> void:
 	controls.commands.factory(def, count, button == MOUSE_BUTTON_RIGHT, event.alt_pressed)
 
 func _draw() -> void:
-	Style.box(self, Rect2(Vector2.ZERO, size), Style.PANEL, 12, Style.EDGE)
+	Style.panel(self, Rect2(Vector2.ZERO, size))
+	for slot in slots:
+		Style.box(self, slot, Style.SLOT)

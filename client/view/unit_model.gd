@@ -4,6 +4,7 @@ extends RefCounted
 
 const Shapes := preload("res://view/shapes.gd")
 const GroundDetail := preload("res://view/ground_detail.gd")
+const Nanoframe := preload("res://view/nanoframe.gd")
 const TEAM_SHADER := preload("res://view/team_unit.gdshader")
 const LAYERS := 1 | 2  # Ebene 2: eigenes Fuehrungslicht nur fuer Einheiten (world_view.gd)
 const SIZE := 48.0  # Masse des eigenen Laeufers aus Primitiven (vor Skalierung)
@@ -28,6 +29,7 @@ static func team_color(unit: Dictionary) -> Color:
 static func release() -> void:
 	meshes.clear()
 	materials.clear()
+	Nanoframe.materials.clear()
 	GroundDetail.cache.clear()
 
 static func build(unit: Dictionary, look: Dictionary, assets: RefCounted) -> Dictionary:

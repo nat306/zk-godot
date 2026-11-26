@@ -963,8 +963,10 @@ local function descJson(e)
 end
 
 -- Befehlskatalog der gespiegelten Auswahl: nach jedem select, sonst nur bei Aenderung.
+-- force ist die Antwort auf select und geht immer raus, auch bei vollem Sendepuffer (wie status und
+-- error; Grenze ist OUT_HARD). Nur die ungefragten Aenderungsmeldungen warten.
 local function sendDescs(force)
-  if not mirrored or not catalogSent or #outbuf > OUT_SOFT then return end
+  if not force and (not mirrored or not catalogSent or #outbuf > OUT_SOFT) then return end
   local units = ownUnits(mirrored)
   local commands = {}
   for i, e in ipairs(collectDescs(units)) do
@@ -1273,7 +1275,10 @@ local function handleCommand(msg)
   end
   restoreSelection()
   if failed then
-    return sendError("widget_error", "Widgetfehler: nicht selbst ausgegeben, Wirkung unbekannt", id)
+    -- factory: fruehere Schritte kann die Bridge schon selbst ausgegeben haben.
+    return sendError("widget_error", next(reached)
+      and "Widgetfehler: Teil schon ausgegeben, Rest nicht, Wirkung unbekannt"
+      or "Widgetfehler: nicht selbst ausgegeben, Wirkung unbekannt", id)
   end
   local done = 0
   for _, unitID in ipairs(able) do

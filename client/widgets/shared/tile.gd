@@ -38,27 +38,40 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var all := Rect2(Vector2.ZERO, size)
-	var fill := Style.TILE_HOVER if hover else Style.TILE
-	Style.box(self, all, fill.lerp(Style.ACCENT, 0.22) if active else fill, 7,
-		Style.ACCENT if active else Style.EDGE, 2 if active else 1)
+	var fill := Style.TILE_ACTIVE if active else (Style.TILE_HOVER if hover else Style.TILE)
+	var edge := Color(Style.ACCENT, 0.55) if hover else Color(Style.EDGE, Style.EDGE.a * 0.55)
+	Style.box(self, all, fill, Style.TILE_RADIUS, edge)
 	if icon != "":
-		Style.icon(self, icon, size / 2.0, minf(size.x, size.y) * 0.28, tint)
+		var middle := size / 2.0 + (Vector2(2, 2) if key != "" else Vector2.ZERO)  # Platz fuer die Taste
+		Style.icon(self, icon, middle, minf(size.x, size.y) * 0.28, tint)
 	elif picture != null:
-		draw_texture_rect(picture, all.grow(-2.0), false)
+		draw_texture_rect(picture, all.grow(-2.0), false, Color.WHITE if not hover else Color(1.18, 1.18, 1.18))
 	elif short != "":
-		Style.text(self, Vector2(0, size.y * 0.58), short, int(size.y * 0.3), Style.DIM, HORIZONTAL_ALIGNMENT_CENTER, size.x)
+		Style.text(self, Vector2(0, size.y * 0.58), short, int(size.y * 0.28), Style.DIM, HORIZONTAL_ALIGNMENT_CENTER,
+			size.x, true)
 	if progress >= 0.0:
 		draw_rect(Rect2(3, 3 + (size.y - 6) * progress, size.x - 6, (size.y - 6) * (1.0 - progress)), Color(0, 0, 0, 0.45))
-		draw_rect(Rect2(4, size.y - 6, (size.x - 8) * progress, 3), Style.ACCENT)
-	if health >= 0.0:
-		draw_rect(Rect2(4, size.y - 7, size.x - 8, 4), Color(0, 0, 0, 0.75))
-		draw_rect(Rect2(4, size.y - 7, (size.x - 8) * health, 4), Health.color(health))
 	if cost > 0:
-		Style.text(self, Vector2(3, size.y - 4), str(cost), 11, Style.METAL)
+		Style.shade(self, Rect2(2, size.y - 22, size.x - 4, 20), Color(0, 0, 0, 0.88))
+		var amount := str(cost)
+		var left := size.x - 5.0 - Style.text_width(amount, 11, true)
+		Style.icon(self, "metal", Vector2(left - 7.0, size.y - 8.5), 4.5, Style.METAL)
+		Style.text(self, Vector2(left, size.y - 4.5), amount, 11, Style.METAL, HORIZONTAL_ALIGNMENT_LEFT, -1, true)
+	if progress >= 0.0:
+		Style.bar(self, Rect2(4, size.y - (20 if cost > 0 else 8), size.x - 8, 4), progress, Style.ACCENT)
+	if health >= 0.0:
+		Style.bar(self, Rect2(5, size.y - 9, size.x - 10, 5), health, Health.color(health))
+	# Rahmen der aktiven Kachel ueber Bild und Verlauf.
+	if active:
+		Style.box(self, all, Color.TRANSPARENT, Style.TILE_RADIUS, Style.ACCENT, 2)
 	if count > 0:
 		var label := str(count)
-		var wide := 10.0 + label.length() * 8.0
-		Style.box(self, Rect2(size.x - wide - 1, 1, wide, 17), Color(0.05, 0.3, 0.46, 0.96), 8)
-		Style.text(self, Vector2(size.x - wide - 1, 14), label, 12, Style.TEXT, HORIZONTAL_ALIGNMENT_CENTER, wide)
+		var wide := maxf(17.0, Style.text_width(label, 12, true) + 9.0)
+		var badge := Rect2(size.x - wide - 2, 2, wide, 16)
+		Style.box(self, badge, Style.ACCENT, 5)
+		Style.text(self, Vector2(badge.position.x, 14.5), label, 12, Color(Style.BADGE, 1.0),
+			HORIZONTAL_ALIGNMENT_CENTER, wide, true)
 	if key != "":
-		Style.text(self, Vector2(4, 13), key, 10, Style.DIM)
+		var wide := maxf(14.0, Style.text_width(key, 10, true) + 7.0)
+		Style.box(self, Rect2(2, 2, wide, 14), Style.BADGE, 4)
+		Style.text(self, Vector2(2, 12.5), key, 10, Style.KEY, HORIZONTAL_ALIGNMENT_CENTER, wide, true)
