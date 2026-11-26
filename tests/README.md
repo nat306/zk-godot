@@ -1,9 +1,51 @@
 Tests für Protokoll, Bridge, Client und Asset-Konverter:
 
 - `python3 -B tests/test_protocol.py` prüft den Vertrag v1: `protocol/examples/` und die JSON-Zeilen in `protocol/PROTOCOL.md` gegen die Pflichtfelder, die Beispiele gegen die Ausgabe der Mock-Bridge, dazu die Mock-Bridge selbst (alle Befehlstypen und Fehlercodes samt Prüfreihenfolge, im Prozess und über TCP). Ohne Godot.
+- `python3 -B tests/test_widget_rules.py [--root <Repo>]`: statischer Prüfer der Widget-Regeln W1 bis W12 (ADR 0011), ohne Godot; läuft in jeder Prüfung (siehe «Widget-Regeln»).
 - `python3 -I tests/test_assets.py`: Konverter `tools/zk_assets` an eigenen Minidaten (S3O, Collada samt Achsen und Begleitdatei, Tangenten, Verdeckung, SMF/SMT, DDS, rapid, Negativfälle) und Herkunftszeile samt Hash für jede Datei in `assets-extern/`.
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: der Anzeigeclient (`client/play_test.gd`) läuft headless gegen `mock_bridge.py --scene skirmish` und `client/formation_test.gd` (Befehlslinien, Sendetakt, Bauzeile) gegen `--scene army`; beide enden mit Exit 0. Braucht Godot 4.7 und den freien Port 47800. Frischer Klon: vorher einmal `<Godot> --headless --path client --import`.
 - `python3 tests/test_zkg_spiel.py` (nur Linux, etwa 3 Minuten): Mac-Startdatei `launcher/macos/zkg-spiel.command`, Paketbau `launcher/macos/paket.py` und Einrichtungsblock der Anleitung mit nachgebauten Mac-Befehlen, Engine und Godot.
+
+## Widget-Regeln
+
+`test_widget_rules.py` prüft erst sich selbst (erlaubte Fälle ohne Befund, je Regel Gegenbeispiele an erfundenen Widgets in `$TMPDIR`), dann den Stand unter `--root`. Jeder Befund ist eine Zeile `FAIL W<n> <Datei>:<Zeile>: <Grund>`, Exit 1. Jeder Ordner unter `client/widgets/` außer `shared/` und `host/` gilt als Widget; ohne Widgets bleiben nur die Regeln für `shared/`, `host/` und die Bridge wirksam.
+
+| Regel | Geprüft |
+| --- | --- |
+| W1 | `widget.json`, `widget.gd`, `README.md` (nennt Zweck, Vorlage, Funktionen, Abweichungen); Manifestfelder; Platz aus der Liste des Hosts, je Platz höchstens ein `default` an; Basisklasse; nur `.gd`/`.tscn`/`.tres` als Code |
+| W2 | keine `_input`-Callins und `Input`-Abfragen, keine Schreibzugriffe auf `state`/`zustand`, keine selbst gebaute `command`-Nachricht, keine Suche nach fremden Knoten |
+| W3 | `preload`/`load` nur mit fester Zeichenkette aus eigenem Ordner, `shared/`, `host/api*`; keine fremden Pfade, `class_name`, Autoloads, Wurzelzugriffe, Datei-, Netz- und Prozessklassen; `shared/` und `host/` nennen kein Widget |
+| W4 | `rechte` nur aus der Liste; Host lädt nichts aus `user://widgets/` und kein Skript aus `user://` |
+| W5 | kein `KEY_*`/`InputEventKey`; `tasten` mit `<id>.<name>`, Taste, Kontext; keine doppelte Standardtaste (im Widget und unter allen mit `default` an); `api.bind("…")` nur deklarierte Aktionen |
+| W6 | Felder und Typen der `einstellungen`; `api.setting("…")` nur deklarierte; keine eigenen Dateien |
+| W7 | `play_test.gd` greift für vorhandene Widgets nicht auf `main.<id>` zu |
+| W8 | `id` klein mit `_`, gleich dem Platz oder `<platz>_<zusatz>`; Dateinamen klein |
+| W9 | `vorlage` nennt `.lua`-Datei und Version; kein Lua, keine Bilder, Schriften oder Spring-Bildnamen im Widget |
+| W10 | keine `res://`- oder `uid://`-Pfade im Manifest |
+| W11 | `quelle` ist `godot` oder `engine`; kein eigenes Fenster |
+| W12 | jede `GiveOrder`-Stelle der Bridge fragt vorher `CommandNotify`, die Funktion spiegelt die Auswahl |
+
+Nicht geprüft (Host-Test, Engine-Lauf oder Review): Starten und Stoppen ohne verwaiste Knoten (W2), Übergabe nur vergebener Rechte (W4), Ladefehler bei Tastenkonflikt zur Laufzeit (W5), Speichern und Zurücksetzen (W6), Prüfpunkte je Platz (W7), Sprache von Code und Anzeige (W8), abgeschriebener ZK-Text (W9), Menüs `settings`/`keys` und Werte der Engine (W11), Wirkung in der Engine und Befehlskatalog (W12). Es ist eine Textprüfung: Umwege (Zweitname für den Zustand, `call("…")`) findet sie nicht. Eigene Variablen eines Widgets mit Namen `state`, `zustand`, `Window`, `Shortcut` oder `KEY_…` meldet sie als Verstoß.
+
+### Manifest `widget.json`
+
+Genau diese Felder: `id`, `api` (1), `platz`, `ebene` (Ganzzahl), `default` (`true`/`false` oder `"an"`/`"aus"`), `rechte`, `tasten`, `einstellungen`, `vorlage`. Die Form innerhalb der letzten drei legt der ADR nicht fest; der Prüfer erwartet:
+
+```json
+{
+  "id": "economy", "api": 1, "platz": "economy", "ebene": 10, "default": true,
+  "rechte": ["zustand"],
+  "tasten": [{"aktion": "economy.toggle", "taste": "Ctrl+E", "kontext": "global"}],
+  "einstellungen": [{"schluessel": "show_storage", "typ": "bool", "standard": true,
+                     "pfad": "HUD/Wirtschaft", "quelle": "godot"}],
+  "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_economy_panel2.lua"], "version": "v1.14.10.3"}
+}
+```
+
+- `tasten`: Liste wie oben oder Objekt Aktion → `{taste, kontext}`; `taste` (oder `standard`) ist eine Zeichenkette oder Liste, `""` heißt unbelegt. Kontexte: `global`, `zielwahl`, `platzierung`, `fokus`.
+- `einstellungen`: `bereich` ist wahlfrei, die übrigen fünf Felder sind Pflicht.
+- Platzliste: `const PLAETZE`, `PLATZLISTE` oder `SLOTS` (Liste, oder Wörterbuch mit Platznamen als Schlüsseln) in einer `.gd`-Datei unter `client/widgets/host/`, oder `plaetze.json`/`slots.json` dort.
+- Basisklasse: `extends` auf eine Datei `res://widgets/host/api*` oder `res://widgets/shared/…`, oder ein `class_name`, der «Widget» enthält.
 
 ## Mit echter Engine
 
