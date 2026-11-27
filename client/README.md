@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -64,7 +64,7 @@ Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie
 
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
-| `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
+| `net/` | `bridge_link.gd`: TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze); `activity.gd`: Lebenszeichen `afk` auf echte Nutzereingabe (höchstens alle 2 s, nie ohne Eingabe; Zero-K-Lag-Monitor) | nur das Transportformat; `activity.gd` die Vertragsversion aus `state/world_state.gd` |
 | `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (Darstellung: `view/fog.gdshaderinc`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
 | `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau, Statusanzeige und Hinweise (`hud.gd`); liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge), `widgets/shared/` (Farben) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`), Auswahlrahmen beim Ziehen (`selection_box.gd`, auf dem HUD unter den Widgets) | `state/`, `view/` (Kamera, Auswahl am Bildschirm), `widgets/host/` (Tasten, Nutzerdateien), `widgets/shared/` (Farben) |

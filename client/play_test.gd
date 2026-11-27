@@ -173,6 +173,73 @@ func _while_held(codes: Array) -> Dictionary:
 	await _frames(1)
 	return {"move": rig.focus_goal - from[0], "far": rig.distance_goal - from[1], "turn": rig.yaw_goal - from[2]}
 
+# Lebenszeichen (afk): nur auf echte Eingabe, gedrosselt, nie nachtraeglich. Uhr und Versand mitgehoert.
+func _activity() -> void:
+	var activity: Node = main.activity
+	var real: Callable = activity.send
+	var clock: Callable = activity.clock
+	var now := [clock.call() + activity.INTERVAL_MS]  # nach jeder frueheren Meldung
+	var beats := []
+	var errors := []
+	var listen := func(m):
+		if m.get("msg") == "error":
+			errors.append(m)
+	main.link.message.connect(listen)
+	activity.clock = func(): return now[0]
+	activity.send = func(m):
+		beats.append(m)
+		return real.call(m)
+	await _frames(10)
+	_check(beats.is_empty(), "ohne Eingabe kein Lebenszeichen")
+	_motion(Vector2(640, 300))  # Bewegung ohne Weg, wie sie nur ein Programm erzeugt
+	var release := InputEventKey.new()
+	release.keycode = KEY_ESCAPE
+	get_viewport().push_input(release, true)
+	_check(beats.is_empty(), "weder Loslassen noch Bewegung ohne Weg zaehlen")
+	await _key(KEY_ESCAPE)
+	_check(beats == [{"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "afk"}], "Taste meldet: %s" % [beats])
+	await _key(KEY_ESCAPE)
+	now[0] += activity.INTERVAL_MS - 1
+	await _key(KEY_ESCAPE)
+	_check(beats.size() == 1, "hoechstens eine Meldung je Abstand")
+	now[0] += 100000
+	await _frames(10)
+	_check(beats.size() == 1, "Zeit allein meldet nichts, auch nicht Zurueckgehaltenes")
+	var move := InputEventMouseMotion.new()
+	move.position = Vector2(641, 300)
+	move.relative = Vector2(1, 0)
+	var wheel := InputEventMouseButton.new()
+	wheel.position = Vector2(641, 300)
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	var gesture := InputEventMagnifyGesture.new()
+	gesture.position = Vector2(641, 300)
+	for event in [move, wheel, gesture]:
+		now[0] += activity.INTERVAL_MS
+		var before := beats.size()
+		get_viewport().push_input(event, true)
+		_check(beats.size() == before + 1, "meldet: %s" % event.get_class())
+	# Fog verbraucht seine Taste: das Lebenszeichen sieht sie trotzdem.
+	for i in 2:
+		now[0] += activity.INTERVAL_MS
+		var before := beats.size()
+		await _key(KEY_L, {"ctrl": true})
+		_check(beats.size() == before + 1, "verbrauchte Taste zaehlt")
+	# Nicht gesendet (keine Verbindung): die naechste Eingabe versucht es sofort wieder.
+	now[0] += activity.INTERVAL_MS
+	var tries := []
+	activity.send = func(m):
+		tries.append(m)
+		return false
+	await _key(KEY_ESCAPE)
+	await _key(KEY_ESCAPE)
+	_check(tries.size() == 2, "nach Fehlschlag kein Abstand")
+	activity.send = real
+	activity.clock = clock
+	await _frames(5)
+	_check(errors.is_empty(), "Gegenstelle nimmt afk an: %s" % [errors])
+	main.link.message.disconnect(listen)
+
 # ZK-Standardbelegung (zk_keys.lua) im Spiel und auf den Befehlsknoepfen.
 func _zk_keys() -> void:
 	var before := sent.size()
@@ -312,6 +379,7 @@ func _run() -> void:
 	_check(not panel.visible and not menu.visible and not _selection().visible, "ohne Auswahl keine Menues")
 	await _unknown_type()
 	await _smoothness()
+	await _activity()
 
 	# Mehrfachauswahl
 	await _look(Vector3(1020, 0, 3240))
@@ -864,7 +932,7 @@ func _factory_tabs() -> void:
 	main.set_process(false)  # kein Snapshot und Katalog der Bridge zwischen Aenderung und Pruefung
 	var second: Dictionary = state.units[FACTORY].duplicate(true)
 	second["id"] = 900002
-	state.handle({"protocol_version": 4, "msg": "unit_created", "unit": {"id": 900002, "defid": second["defid"],
+	state.handle({"protocol_version": 5, "msg": "unit_created", "unit": {"id": 900002, "defid": second["defid"],
 		"team": 0, "pos": [1300.0, 0.0, 3300.0], "dir": 0.0, "visibility": "own", "hp": 1.0}})
 	await _key(KEY_N)
 	_check(tabs.tab == "" and state.selected == [FACTORY], "Fabrik: Befehle gewaehlt")
@@ -886,7 +954,7 @@ func _factory_tabs() -> void:
 	await _key(KEY_N)
 	_check(tabs.tab == "", "N im Baureiter (Rastertaste ohne Knopf): Befehle")
 	state.handle(catalog_message)
-	state.handle({"protocol_version": 4, "msg": "unit_removed", "id": 900002, "reason": "left_view"})
+	state.handle({"protocol_version": 5, "msg": "unit_removed", "id": 900002, "reason": "left_view"})
 	state.select([FACTORY])
 	await _key(KEY_N)
 	_check(tabs.tab == "units_factory", "N: wieder die Einheiten der Fabrik")
@@ -1018,14 +1086,14 @@ func _set_health(id: int, value: float) -> void:
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
-	state.handle({"protocol_version": 4, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
+	state.handle({"protocol_version": 5, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
 		"team": 0, "pos": [1000.0, 0.0, 3240.0], "dir": 0.0, "visibility": "own", "hp": 0.5}})
 	state.select([900001])
 	await _frames()
 	_check(view.views.has(900001) and panel.visible and _selection().visible \
 		and panel.tiles.keys() == ["stop", "fight", "move", "patrol", "attack"] and not menu.visible,
 		"unbekannter Typ als Platzhalter bedienbar")
-	state.handle({"protocol_version": 4, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
+	state.handle({"protocol_version": 5, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
 	await _frames()
 	_check(not state.units.has(900001) and not panel.visible, "Platzhalter wieder weg")
 	main.set_process(true)

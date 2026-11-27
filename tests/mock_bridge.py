@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v4, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v5, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
-command, select und pause, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
+command, select, pause und afk, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
 dazu die Wahl der Startposition (startbox, startpos).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 4
+VERSION = 5
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -84,7 +84,7 @@ def unit_type(human, metal, health, footprint, kind, build_options=(), weapons=(
     orders = ["move", "fight", "patrol"] if mobile or kind == "factory" else []
     if weapons: orders.append("attack")
     orders.append("stop")
-    if builder: orders.append("repair")
+    if kind == "builder": orders.append("repair")
     out = {"human": human, "metal": metal, "energy": metal, "buildtime": metal, "health": health,
             "footprint": list(footprint), "mobile": mobile, "builder": builder, "factory": kind == "factory",
             "extractor": kind == "extractor", "build_range": 128 if kind == "builder" else 0,
@@ -348,7 +348,7 @@ class Bridge:
     # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile (None: commander, startpos und pause haben angenommen keine); Reihenfolge der
+        """Antwort auf eine Client-Zeile (None: commander, startpos und pause haben angenommen keine, afk nie); Reihenfolge der
         Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
@@ -383,6 +383,7 @@ class Bridge:
             if not isinstance(m.get("paused"), bool): return error("bad_param")
             self.paused = m["paused"]
             return None
+        if m.get("msg") == "afk": return None  # Lebenszeichen: keine Antwort, der Mock hat keinen Lag-Monitor
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", cid): return error("bad_id")
