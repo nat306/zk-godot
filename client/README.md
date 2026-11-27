@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -10,7 +10,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet 
 | Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
-| Rechtsklick (Mac auch Ctrl-Klick) | Gegner/Radar: Angriff; beschädigte oder unfertige eigene mit Bauer: Reparieren; sonst Fahren. Shift hängt an |
+| Rechtsklick (Mac auch Ctrl-Klick) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
 | Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
 | Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
@@ -43,13 +43,28 @@ Darstellung:
 
 Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
 
+## Rechtsklick
+
+`state/commands.gd` (`context_type`) bestimmt den Befehl, die erste passende Zeile gilt. Welt und Minimap verhalten sich gleich. Quellen: Zero-K v1.14.10.3, `LuaUI/Widgets/`; die Bridge wendet diese `DefaultCommand`-Regeln nicht an.
+
+| Unter dem Zeiger, Auswahl | Befehl | Quelle |
+| --- | --- | --- |
+| Gegner oder Radarkontakt, Auswahl mit Waffe | Angriff | wie bisher |
+| unfertiger Gegner, keine Waffe, Zurückgewinnen angeboten | Zurückgewinnen (fertige Gegner: Fahren) | `unit_default_commands.lua:47-54` |
+| fertige eigene oder verbündete Fabrik oder fertiger mobiler Bauer, Bewachen angeboten (beschädigt oder nicht) | Bewachen | `unit_default_commands.lua:13-45, 55-69`; unbeschädigt wie die Engine |
+| sonst beschädigte oder unfertige eigene oder verbündete Einheit, Auswahl mit Bauer | Reparieren | wie bisher |
+| Boden höchstens 60 Elmos neben einem freien Metallpunkt, alle Gewählten bauen Extraktoren | Extraktor auf dem Punkt; steht dort ein unfertiger eigener oder verbündeter, weiterbauen; mit Meta nichts (das Protokoll kann Bauen nicht vorn einreihen) | `cmd_mex_placement.lua:357-374, 1322-1347, 1392-1397`, `api_shared_functions.lua:290-316` |
+| sonst | Fahren | wie bisher |
+
+Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie bewacht (`cmd_customformations2.lua:95-109, 182-184`). Auf dem Metallpunkt baut schon der Druck, Ziehen zeichnet dort keine Linie.
+
 ## Aufbau
 
 `main.gd` verdrahtet Verbindung, Zustand, Darstellung und Eingabe, legt die Einheitenbilder an (der Host reicht sie an Widgets), startet den Widget-Host und die Testmodi; Menüs baut es keine. Jeder Teil ist einzeln austauschbar. `--port=<n>` ändert den Port der Bridge (Vorgabe 47800).
 
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
-| `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
+| `net/` | `bridge_link.gd`: TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze); `activity.gd`: Lebenszeichen `afk` auf echte Nutzereingabe (höchstens alle 2 s, nie ohne Eingabe; Zero-K-Lag-Monitor) | nur das Transportformat; `activity.gd` die Vertragsversion aus `state/world_state.gd` |
 | `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (Darstellung: `view/fog.gdshaderinc`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
 | `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau, Statusanzeige und Hinweise (`hud.gd`); liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge), `widgets/shared/` (Farben) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`), Auswahlrahmen beim Ziehen (`selection_box.gd`, auf dem HUD unter den Widgets) | `state/`, `view/` (Kamera, Auswahl am Bildschirm), `widgets/host/` (Tasten, Nutzerdateien), `widgets/shared/` (Farben) |

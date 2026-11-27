@@ -1,7 +1,7 @@
--- ZKG Bridge (Protokoll v4, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v5, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
 -- command_descs, status, error; nimmt command und select fuer eigene Einheiten an, dazu commander und
--- startpos vor Spielbeginn und pause. Nur LuaUI,
+-- startpos vor Spielbeginn, pause und das Lebenszeichen afk. Nur LuaUI,
 -- nichts Synchronisiertes.
 -- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 
@@ -20,7 +20,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 4
+local PROTOCOL_VERSION = 5
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -112,11 +112,14 @@ local function logOnce(state, text)
   Spring.Echo("ZKG Bridge: " .. text)
 end
 
+local lastActivity = nil  -- zuletzt an den Lag-Monitor gemeldete Spielsekunde
+
 local function resetSession()
   inbuf, outbuf = "", ""
   known = {}
   snapshotInterval = SNAPSHOT_INTERVAL
   lastSeq = 0
+  lastActivity = nil
   seenIds, idRing, idPos = {}, {}, 0
   catalogSent, mexSent = false, false
   lastGame, winners, lastCommanders, lastStartbox = nil, nil, nil, nil
@@ -472,7 +475,8 @@ local function ordersOf(ud)
   if ud.canMove then orders = { "move", "fight", "patrol" } end
   if ud.canAttack and #weaponDefsOf(ud) > 0 then orders[#orders + 1] = "attack" end
   orders[#orders + 1] = "stop"
-  if ud.canRepair or ud.isBuilder then orders[#orders + 1] = "repair" end
+  -- Fabriken sind Bauer, reparieren aber nicht: cmd_guard_remove naehme den Befehl an, ohne ihnen etwas zu geben.
+  if (ud.canRepair or ud.isBuilder) and not ud.isFactory then orders[#orders + 1] = "repair" end
   return orders
 end
 
@@ -1715,6 +1719,16 @@ local function handlePause(msg)
   Spring.SendCommands(msg.paused and "pause 1" or "pause 0")
 end
 
+-- Nutzereingabe im Client: dieselbe Meldung wie api_lag_monitor.lua, das Eingaben am Engine-Fenster sieht
+-- (game_lagmonitor.lua wertet sie aus; Zuschauer uebergeht es). Je Spielsekunde hoechstens einmal.
+local function handleAfk()
+  local now = Spring.GetGameSeconds()  -- mit Nachkommastellen, je Frame verschieden
+  local second = math.floor(now)
+  if second == lastActivity then return end
+  lastActivity = second
+  Spring.SendLuaRulesMsg("AFK" .. now)
+end
+
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
   if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
@@ -1728,7 +1742,8 @@ local function handleLine(line)
   if msg.msg == "commander" then return handleCommander(msg) end
   if msg.msg == "startpos" then return handleStartpos(msg) end
   if msg.msg == "pause" then return handlePause(msg) end
-  sendError("bad_message", "nur command, select, commander, startpos und pause sind erlaubt")
+  if msg.msg == "afk" then return handleAfk() end
+  sendError("bad_message", "nur command, select, commander, startpos, pause und afk sind erlaubt")
 end
 
 local function receive()

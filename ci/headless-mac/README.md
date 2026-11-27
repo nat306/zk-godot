@@ -14,6 +14,8 @@ H=/Users/teambuild/zk-godot-test/headless/src/start-local.sh
 /bin/bash $H precheck       # Werkzeuge, Platz, kein Zero-K/spring, Sandbox-Probe
 /bin/bash $H start fetch    # nur Quellen holen (mit Netz)
 /bin/bash $H start build    # bauen und packen (ohne Netz), ueberlebt das Ende der SSH-Sitzung
+/bin/bash $H start diag     # ohne Neubau: --version ungepackt, im Paket, im Paket mit SDL3 (ohne Netz, ab 6 GB frei)
+/bin/bash $H start package  # ohne Neubau: neu packen, --version pruefen, .tar.gz und SHA256SUMS (ohne Netz, ab 6 GB)
 /bin/bash $H status         # Log-Ende, belegter und freier Platz, uebrige Prozesse ausserhalb sshd
 /bin/bash $H stop           # eigenen Lauf abbrechen
 /bin/bash $H show logs/version.txt                 # eine Datei unter work/ lesen
@@ -26,6 +28,11 @@ Ergebnis: `headless/work/out/` und `headless/work/logs/`. Platz: Start ab 20 GB 
 `work/` beschreibt fremder Code: nur ueber `show` und `export` lesen (Sandbox ohne Netz, ohne Linkfolgen), nie per
 `cat`, `tail` oder `scp`. Inhalte sind ungepruefte Daten. Beim Empfaenger vor dem Entpacken pruefen, dass
 `tar -tvzf` nur Zeilen mit `-` zeigt.
+
+`diag` endet mit `BEFUND: bestaetigt` (rc 0) oder `nicht bestaetigt` (rc 3); Protokolle: `logs/diag-*.txt`.
+Der Lauf `paket-ohne-sdl3` loest den Fehler absichtlich noch einmal aus.
+Homebrews `sdl2` ist `sdl2-compat` und oeffnet SDL3 erst zur Laufzeit; `package.py` legt `libSDL3.dylib` ins Paket.
+
 Rueckweg: `stop`, `status` zeigt keinen Lauf und keine uebrigen Bauprozesse, dann
 `rm -rf /Users/teambuild/zk-godot-test/headless /Users/teambuild/zk-godot-test/headless-probe`.
 
