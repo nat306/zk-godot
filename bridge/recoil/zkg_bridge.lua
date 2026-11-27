@@ -1,6 +1,6 @@
--- ZKG Bridge (Protokoll v5, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v6, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
--- command_descs, status, error; nimmt command und select fuer eigene Einheiten an, dazu commander und
+-- command_descs, status, error; nimmt command, select und group fuer eigene Einheiten an, dazu commander und
 -- startpos vor Spielbeginn, pause und das Lebenszeichen afk. Nur LuaUI,
 -- nichts Synchronisiertes.
 -- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
@@ -20,7 +20,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 5
+local PROTOCOL_VERSION = 6
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -631,6 +631,21 @@ local function buildCatalog()
     local sensors, ranges = sensorsJson(ud)
     catalogSensors[ud.name] = ranges
     if sensors then entry[#entry + 1] = field("sensors", sensors) end
+    -- Fuer Auswahlregeln: Rang wie ZK (LuaUI/Configs/selection_rank.lua:6-18), Commander, Flugzeug, Transporter.
+    local rank = tonumber(ud.customParams.selection_rank)
+    if not rank then
+      if ud.isImmobile and not ud.isFactory then
+        rank = 1
+      elseif (ud.isMobileBuilder or ud.isFactory) and not ud.customParams.commtype then
+        rank = 2
+      else
+        rank = 3
+      end
+    end
+    entry[#entry + 1] = field("rank", jsonNum(math.max(0, math.min(3, math.floor(rank)))))
+    entry[#entry + 1] = field("commander", jsonBool(ud.customParams.commtype or ud.customParams.dynamic_comm))
+    entry[#entry + 1] = field("aircraft", jsonBool(ud.canFly))
+    entry[#entry + 1] = field("transport", jsonBool(ud.isTransport))
     -- Voreingestellter Bauabstand (ZK "Persistent Build Spacing"); auch 0 zaehlt.
     local spacing = tonumber(ud.customParams.default_spacing)
     if spacing and spacing >= 0 then entry[#entry + 1] = field("default_spacing", jsonNum(math.floor(spacing))) end
@@ -872,6 +887,20 @@ local function unitJson(id, visibility, typed)
           field("def", jsonStr(targetDef.name)),
           field("build", string.format("%.3f", math.max(0, math.min(1, progress or 0)))),
         }))
+      end
+    end
+    if visibility == "own" then
+      -- Kontrollgruppe der Engine und Untaetigkeit (fertig, kein Befehl; Fabriken: nichts in der Bauschlange).
+      local group = Spring.GetUnitGroup(id)
+      if group and group >= 0 and group <= 9 then fields[#fields + 1] = field("group", jsonNum(group)) end
+      if not (build and build < 1) then
+        local idle
+        if ud and ud.isFactory then
+          idle = #(Spring.GetFullBuildQueue(id) or {}) == 0
+        else
+          idle = Spring.GetUnitCommandCount(id) == 0
+        end
+        if idle then fields[#fields + 1] = field("idle", jsonBool(true)) end
       end
     end
   end
@@ -1549,6 +1578,24 @@ local function handleSelect(msg)
   sendDescs(true)
 end
 
+-- Kontrollgruppen 0-9 fuehrt die Engine (wie Ctrl+Ziffer, UI/Groups/GroupHandler.cpp); ihre Mitgliedschaft
+-- kommt mit dem Snapshot zurueck. add=false ersetzt die Mitglieder, group -1 nimmt die Einheiten aus ihrer Gruppe.
+local function handleGroup(msg)
+  if not ownTeam() then return sendError("not_running", "Zuschauer haben keine Gruppen") end
+  local group = msg.group
+  if not (isInteger(group) and group >= -1 and group <= 9) then
+    return sendError("bad_param", "group: ganze Zahl von -1 bis 9")
+  end
+  if type(msg.add) ~= "boolean" then return sendError("bad_param", "add: true oder false") end
+  local replace = group >= 0 and not msg.add
+  local ids = parseUnits(msg.units, replace and 0 or 1)
+  if not ids then return sendError("bad_units", "units: bis 256 verschiedene ganze Zahlen ab 0, leer nur zum Leeren") end
+  if replace then
+    for _, unitID in ipairs(Spring.GetGroupUnits(group) or {}) do Spring.SetUnitGroup(unitID, -1) end
+  end
+  for _, unitID in ipairs(ownUnits(ids)) do Spring.SetUnitGroup(unitID, group) end
+end
+
 ---------------------------------------------------------------------------
 -- Commanderwahl vor Spielbeginn (wie LuaUI/Widgets/init_startup_info_selector.lua)
 ---------------------------------------------------------------------------
@@ -1739,11 +1786,12 @@ local function handleLine(line)
   end
   if msg.msg == "command" then return handleCommand(msg) end
   if msg.msg == "select" then return handleSelect(msg) end
+  if msg.msg == "group" then return handleGroup(msg) end
   if msg.msg == "commander" then return handleCommander(msg) end
   if msg.msg == "startpos" then return handleStartpos(msg) end
   if msg.msg == "pause" then return handlePause(msg) end
   if msg.msg == "afk" then return handleAfk() end
-  sendError("bad_message", "nur command, select, commander, startpos, pause und afk sind erlaubt")
+  sendError("bad_message", "nur command, select, group, commander, startpos, pause und afk sind erlaubt")
 end
 
 local function receive()

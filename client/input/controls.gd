@@ -1,6 +1,7 @@
 extends Node
-# Eingabe (Maus, Trackpad, Tastatur): Kamera, Auswahl (Klick, Shift, Rahmen, Doppelklick), Befehle per
-# Rechtsklick (Mac: auch Ctrl-Klick), Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, Bildschirmrand
+# Eingabe (Maus, Trackpad, Tastatur): Kamera, Auswahl (Klick, Rahmen, Doppelklick mit Zusatztasten wie ZK,
+# Auswahltasten, Kontrollgruppen; Regeln in input/selection.gd und input/groups.gd), Befehle per Rechtsklick,
+# Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, Bildschirmrand
 # und die Kameratasten. Welche Taste was tut, steht in widgets/host/keys.gd (ZK-Standard).
 # Ziehen wie Zero-K: Befehlslinie (rechts; mit gewaehltem move/fight/patrol auch links; attack mit Alt),
 # Flaechenbefehl als Kreis (Zielwahl attack, repair, reclaim und andere Flaechenbefehle des Katalogs, links)
@@ -17,12 +18,19 @@ const Placement := preload("res://input/placement.gd")
 const Formation := preload("res://input/formation.gd")
 const SelectionBox := preload("res://input/selection_box.gd")
 const Keys := preload("res://widgets/host/keys.gd")
+const Selection := preload("res://input/selection.gd")
+const Groups := preload("res://input/groups.gd")
+const GroupMarks := preload("res://input/group_marks.gd")
+const MacCtrl := preload("res://input/mac_ctrl.gd")
 const ZOOM_STEP := 1.15
 const PAN_SPEED := 0.9  # Anteil des Kameraabstands je Sekunde
 const TURN_SPEED := 1.6  # Bogenmass je Sekunde
 const ZOOM_RATE := 8.0  # Zoomstufen je Sekunde bei gehaltener Taste
 const EDGE_PX := 4.0    # Streifen am Fensterrand, der die Kamera schiebt
 const DRAG_PX := 6.0
+# gui_selection_modkeys.lua "leeway_time"/"leeway_distance": ein kurzer Zug ab einer Einheit ist ein Klick.
+const LEEWAY_MS := 150
+const LEEWAY_PX := 150.0
 const LINE_ORDERS := ["move", "fight", "patrol"]
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
 const WIDE_PX := 3000.0
@@ -43,6 +51,13 @@ var panning := false
 var pressed := false     # linke Taste auf der Welt gedrueckt
 var press_at := Vector2.ZERO
 var boxing := false
+var press_unit := -1     # eigene Einheit unter dem Druck, sonst -1
+var press_ms := 0
+var groups := Groups.new()
+var comm_next := 0       # naechster Commander bzw. untaetiger Bauer der Auswahltasten
+var con_next := 0
+var mac := MacCtrl.new()
+var marks: GroupMarks = null
 var mouse := Vector2.ZERO
 var hovering := false    # Zeiger wurde im Fenster bewegt und hat es nicht verlassen
 var box: SelectionBox = null  # Anzeige des Auswahlrahmens, ohne add_box() keine
@@ -66,13 +81,27 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 		# ZK-Standard (zk_keys.lua).
 		for entry in [["buildspacing_inc", ["Any+Z"], "platzierung"], ["buildspacing_dec", ["Any+X"], "platzierung"],
 				["reclaim", ["E"], "global"]]:
-			if not keys.actions.has(entry[0]):
-				var error: String = keys.define(entry[0], entry[1], entry[2], entry[2] == "global")
-				if error != "":
-					push_warning(error)
+			_define(entry[0], entry[1], entry[2], entry[2] == "global")
+		for action in Selection.FILTER_KEYS:
+			_define(action, [Selection.FILTER_KEYS[action][0]])
+		for action in Selection.UNIT_KEYS:
+			_define(action, [Selection.UNIT_KEYS[action]])
+		for number in 10:
+			_define("group%d" % number, ["Any+%d" % number])
+		_define("groupclear", ["Shift+Q"])
+	if OS.get_name() == "macOS" and is_inside_tree():
+		get_window().window_input.connect(mac.adapt)
 
-# Auswahlrahmen anlegen, auf dem HUD (blendet mit ihm aus).
+func _define(action: String, specs: Array, where := "global", shift := false) -> void:
+	if not keys.actions.has(action):
+		var error: String = keys.define(action, specs, where, shift)
+		if error != "":
+			push_warning(error)
+
+# Gruppennummern und Auswahlrahmen anlegen, auf dem HUD (blenden mit ihm aus).
 func add_box(hud: Node) -> void:
+	marks = GroupMarks.new(state, view)
+	hud.add_child(marks)
 	box = SelectionBox.new()
 	hud.add_child(box)
 
@@ -187,7 +216,7 @@ func _input(event: InputEvent) -> void:
 		if boxing and box != null:
 			box.show_rect(_rect(event.position))
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		_release(event.position, event.shift_pressed)
+		_release(event)
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
@@ -219,9 +248,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMagnifyGesture:
 		_zoom(1.0 / maxf(event.factor, 0.1), event.position)
 	elif event is InputEventKey and event.pressed and not event.echo:
-		_key(keys.resolve(event))
+		_key(keys.resolve(event), event)
 
-func _key(action: String) -> void:
+func _key(action: String, event: InputEventKey) -> void:
 	match action:
 		"cancel":
 			if not drag.is_empty():
@@ -247,16 +276,26 @@ func _key(action: String) -> void:
 			_home()
 		"pause":
 			commands.pause(not state.paused)
+		"groupclear":
+			commands.group(state.selected, -1)
+		"selectcomm":
+			_select_commander(event.shift_pressed)
+		"selectidlecon":
+			_select_idle_con(event.shift_pressed)
+		"selectidlecon_all":
+			var cons := Selection.idle_cons(state)
+			state.select(Selection.union(state.selected, cons) if event.shift_pressed else cons)
+		_ when action in Selection.FILTER_KEYS:
+			state.select(Selection.by_key(action, state, _on_screen()))
+		_ when action.begins_with("group"):
+			_group(action.trim_prefix("group").to_int(), event)
 		_:
 			var type: String = ORDER_ACTIONS.get(action, "")
 			if type in state.catalog.common_orders(state.selected_defs()):
 				start_order(type)
 
 func _left(event: InputEventMouseButton) -> void:
-	# Ctrl-Klick ist auf dem Mac ein Rechtsklick, ausser beim Rand-Rechteck (Shift+Alt+Ctrl).
-	if event.ctrl_pressed and OS.get_name() == "macOS" and not (placement.active() and event.shift_pressed):
-		_right(event)
-	elif placement.active():
+	if placement.active():
 		if placement.lines() and state.can_command():
 			_start_drag(event, "build", false)
 		else:
@@ -274,11 +313,13 @@ func _left(event: InputEventMouseButton) -> void:
 		if at != null:
 			commands.start_at(Vector2(at.x, at.z))
 	elif event.double_click:
-		_same_type(event.position)
+		_same_type(event)
 	else:
 		pressed = true
 		boxing = false
 		press_at = event.position
+		press_unit = view.pick_own(event.position)
+		press_ms = Time.get_ticks_msec()
 
 # Zieht dieser Druck eine Befehlslinie? attack nur mit Alt (ZK "requiresAlt"), sonst ist es ein Kreis.
 func _line_order(event: InputEventMouseButton) -> bool:
@@ -307,39 +348,111 @@ func _wheel(direction: int, strength: float, event: InputEventMouseButton) -> vo
 	else:
 		_zoom(pow(ZOOM_STEP, -direction * strength), event.position)
 
-func _release(at: Vector2, add: bool) -> void:
+# Loslassen der linken Taste: Rahmen oder Klick, mit den Zusatztasten dieses Augenblicks.
+func _release(event: InputEventMouseButton) -> void:
 	pressed = false
 	if box != null:
 		box.hide_rect()
 	if not state.can_command() and state.phase == "over":
 		return
+	var at := event.position
+	var keep := event.ctrl_pressed or event.shift_pressed
+	var picked := -1
 	if boxing:
 		boxing = false
-		var inside := view.own_in_rect(_rect(at))
-		if not inside.is_empty():
-			follow_start = false
-			state.select(state.selected + inside if add else inside)
-		elif not add:
-			state.select([])
-		return
-	var picked := view.pick_own(at)
+		if state.is_own(press_unit) and (view.pick_own(at) == press_unit or Time.get_ticks_msec() - press_ms \
+				< LEEWAY_MS and absf(at.x - press_at.x) < LEEWAY_PX and absf(at.y - press_at.y) < LEEWAY_PX):
+			picked = press_unit
+		else:
+			var inside := view.own_in_rect(_rect(at), false)
+			if not inside.is_empty():
+				follow_start = false
+			_choose(Selection.box(state.selected, inside, event.ctrl_pressed, event.shift_pressed), event)
+			return
+	else:
+		picked = view.pick_own(at)
 	if picked >= 0:
 		follow_start = false
-		if add:
-			state.toggle(picked)
-		else:
-			state.select([picked])
-	elif not add:
+		var same := _of_type(_on_screen(), picked) if event.ctrl_pressed else []
+		_choose(Selection.click(state.selected, picked, same, event.ctrl_pressed, event.shift_pressed), event)
+	elif not keep:
 		state.select([])
 
-# Doppelklick: alle eigenen Einheiten desselben Typs im Bild.
-func _same_type(at: Vector2) -> void:
-	var picked := view.pick_own(at)
+# Doppelklick: alle eigenen Einheiten desselben Typs im Bild, mit Ctrl auf der ganzen Karte.
+func _same_type(event: InputEventMouseButton) -> void:
+	var picked := view.pick_own(event.position)
 	if picked < 0 or state.phase == "over":
 		return
-	var def: String = state.units[picked]["defid"]
-	var all := view.own_in_rect(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size), false)
-	state.select(all.filter(func(id): return state.units[id]["defid"] == def))
+	follow_start = false
+	_choose(Selection.double_click(state.selected, _of_type(_on_screen(), picked),
+		_of_type(state.own_units(), picked), event.ctrl_pressed, event.shift_pressed), event)
+
+# Neue Auswahl durch den Rangfilter von ZK.
+func _choose(wanted: Array, event: InputEventWithModifiers, group := false) -> void:
+	state.select(Selection.filtered(wanted, state.selected, func(id):
+		return Selection.rank(state.catalog.info(state.units[id]["defid"])),
+		event.ctrl_pressed, event.shift_pressed, event.alt_pressed, group))
+
+func _on_screen() -> Array:
+	return view.own_in_rect(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size), false)
+
+func _of_type(ids: Array, like: int) -> Array:
+	var def: String = state.units[like]["defid"]
+	return ids.filter(func(id): return state.units[id]["defid"] == def)
+
+# ---- Kontrollgruppen und Auswahltasten
+
+func _group(number: int, event: InputEventKey) -> void:
+	var effect := groups.press(state, number, event.ctrl_pressed, event.shift_pressed, event.alt_pressed,
+		_meta(event), Time.get_ticks_msec())
+	if effect.has("assign"):
+		commands.group(state.selected, number, effect["assign"])
+	elif effect.has("select"):
+		follow_start = false
+		_choose(effect["select"], event, true)
+	elif effect.has("camera"):
+		_approach(effect["camera"])
+
+# selectcomm: der naechste nicht gewaehlte Commander; Shift nimmt ihn dazu, sonst faehrt die Kamera hin.
+func _select_commander(add: bool) -> void:
+	var list := Selection.commanders(state)
+	if list.is_empty():
+		return
+	var id := -1
+	for i in list.size():
+		id = list[comm_next % list.size()]
+		comm_next = (comm_next + 1) % list.size()
+		if not id in state.selected:
+			break
+	if add:
+		state.select(Selection.union(state.selected, [id]))
+	else:
+		state.select([id])
+		_approach([id])
+
+# selectidlecon: reihum ein untaetiger Bauer samt Kamera; Shift nimmt den dem Zeiger naechsten dazu.
+func _select_idle_con(add: bool) -> void:
+	var list := Selection.idle_cons(state)
+	if add:
+		var hit = _ground(mouse)
+		var near := Vector2(hit.x, hit.z) if hit != null else state.map_size / 2.0
+		var best := -1
+		var distance := INF
+		for id in Selection.without(list, state.selected):
+			var at := state.position_of(id)
+			var d := near.distance_squared_to(Vector2(at.x, at.z))
+			if d < distance:
+				best = id
+				distance = d
+		if best >= 0:
+			state.select(state.selected + [best])
+	elif list.is_empty():
+		state.select([])
+	else:
+		con_next %= list.size()
+		state.select([list[con_next]])
+		_approach([list[con_next]])
+		con_next += 1
 
 # Gegner angreifen und reparieren wirken sofort; Fahren erst beim Loslassen (Klick oder Linie).
 func _right(event: InputEventMouseButton) -> void:
@@ -626,6 +739,11 @@ func _home() -> void:
 	if list.is_empty():
 		view.camera.frame_map(state.map_size)
 		return
+	_approach(list)
+
+# Kamera in die Mitte der Einheiten.
+func _approach(list: Array) -> void:
+	follow_start = false
 	var middle := Vector3.ZERO
 	for id in list:
 		middle += state.position_of(id)

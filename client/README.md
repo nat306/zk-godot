@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v6: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -7,11 +7,10 @@ Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet 
 | Commanderwahl vor Spielbeginn | Klick auf eine Kachel wählt, das Kreuz schließt ohne Wahl (Vorgabe Strike), die Kachel am rechten Rand öffnet wieder ([README](widgets/commander_select/README.md)) |
 | Startposition vor Spielbeginn (wenn die Partie sie verlangt) | Linksklick auf den Boden wählt, erneut wählt neu; die Welt zeigt Fläche, empfohlene Punkte und die bestätigte Stelle ([README](widgets/start_position/README.md)) |
 | Pause | Taste Pause, Kachel links neben der Spieluhr oder Klick auf das Banner (weiter); Befehle bleiben möglich ([README](widgets/pause/README.md)) |
-| Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
-| Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
-| Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
-| Rechtsklick (Mac auch Ctrl-Klick) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
-| Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Linksklick, Rahmen, Doppelklick | eigene Einheiten wählen wie Zero-K, mit Zusatztasten und Rangfilter: [Auswahl](#auswahl-und-kontrollgruppen) |
+| 0 bis 9, mit Ctrl oder Shift; Shift+Q | Kontrollgruppen: [Auswahl](#auswahl-und-kontrollgruppen) |
+| Rechtsklick (rechte Taste oder zwei Finger) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
+| Rechts ziehen (mit Zielwahl M, A, P auch links) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
 | Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
 | Flächenbefehle: Zielwahl (F, R, E = Zurückgewinnen), links ziehen | Kreis um den Druckpunkt ab 25 Pixeln Mausweg (breite Bilder: 50); Shift hängt an und behält die Zielwahl, Alt/Ctrl/Meta werden mitgesendet. Angriff mit Alt gezogen ist eine Angriffslinie |
@@ -25,7 +24,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet 
 | Ctrl+L | Nebel ein/aus (wie `togglelos` in Zero-K); beim Start an |
 | Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
-Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.
+Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, die Fabriktasten mit Alt gleichen Zero-K noch nicht; Abweichungen der Auswahl stehen unter [Auswahl](#auswahl-und-kontrollgruppen).
 
 Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Reiter, Raster 6 x 3 nach `catalog.menu`, Zustände aus `command_descs`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
@@ -43,6 +42,36 @@ Darstellung:
 - `--shots` rendert unabhängig von Fenster und Bildschirm in 1920 x 1080.
 
 Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
+
+## Auswahl und Kontrollgruppen
+
+Regeln in `input/selection.gd` und `input/groups.gd`. Quellen: Zero-K v1.14.10.3 (Pfade unter `LuaUI/`) und die Engine Recoil (`rts/Game/`).
+
+| Eingabe | Wirkung | Quelle |
+| --- | --- | --- |
+| Klick | nur diese eigene Einheit; ins Leere: Auswahl aufheben (mit Shift oder Ctrl bleibt sie) | Engine `UI/MouseHandler.cpp` |
+| Shift-Klick | Einheit dazu, gewählte abwählen | `Widgets/gui_selection_modkeys.lua:127-158` |
+| Ctrl-Klick | alle des Typs im Bild; mit Shift dazu, auf eine gewählte: Typ im Bild abwählen | ebenda |
+| kurzer Zug ab einer Einheit (unter 0,15 s und 150 Pixel) | zählt als Klick | ebenda (`leeway`) |
+| Rahmen | ersetzt; Shift hängt an; Ctrl wählt Gewählte im Rahmen ab und die übrigen dazu | Engine `UI/MouseHandler.cpp`, `SelectedUnitsHandler.cpp` |
+| Doppelklick | alle des Typs im Bild, mit Ctrl auf der Karte; Shift und Ctrl behalten die Auswahl | Engine `SelectedUnitsHandler.cpp` |
+| Rangfilter (Rahmen, Klick mit mehreren Treffern, Gruppen) | nur der höchste Rang bleibt: Gebäude 1, Bauer und Fabriken 2, sonst 3 (Wert des Katalogs, `rank`). Alt streicht Rang 3, Ctrl und Gruppentaste unterscheiden ab Rang 1 nicht mehr, Shift gar nicht; eine einzelne Einheit und reine Abwahl bleiben | `Widgets/gui_selection_hierarchy.lua:315-422`, `Configs/selection_rank.lua:6-18` |
+| Ctrl+A / Ctrl+Z / Ctrl+X | alle / alle Typen der Auswahl / diese Typen im Bild | `Configs/zk_keys.lua:173-183`, Engine `UI/SelectionKeyHandler.cpp` |
+| Ctrl+E / Ctrl+I | aus der Auswahl: höchstens 30 % Leben / die untätigen | ebenda |
+| Ctrl+F / Ctrl+G | bewegliche ohne Bauer / Name enthält «Raptor» | ebenda |
+| Ctrl+S / Ctrl+T | Flugzeuge mit Radar, ohne Bauer und Transporter / fliegende Transporter | ebenda |
+| Ctrl+C | nächster Commander samt Kamera | `Widgets/gui_chili_core_selector.lua:456-490`, `zk_keys.lua:92` |
+| Ctrl+B / Z | alle untätigen Bauer / reihum einer samt Kamera, Shift+Z: der dem Zeiger nächste dazu (ohne Fabriken, Airpad, Reef) | ebenda `:122-142, 536-590`, `zk_keys.lua:174, 181` |
+| Ctrl+0 bis 9 / Ctrl+Shift+Ziffer | Gruppe auf die Auswahl setzen (ohne Auswahl leeren) / Auswahl dazu; eine Einheit hat höchstens eine Gruppe | Engine `UI/Groups/GroupHandler.cpp` |
+| Ziffer / Shift+Ziffer | Gruppe wählen / zur Auswahl nehmen | ebenda |
+| Ziffer ein zweites Mal innerhalb von 0,4 s (oder mit Leertaste/Meta) | Kamera zur gewählten Gruppe | `Widgets/gui_group_recall_fix.lua:24-50, 139-176` |
+| Shift+Q | Auswahl aus ihren Gruppen nehmen | `zk_keys.lua:111` |
+
+Die Gruppen führt die Engine (Snapshot-Feld `group`, Nachricht `group`); gruppierte eigene Einheiten tragen ihre Nummer als kleine Marke (`input/group_marks.gd`, wie `Widgets/unit_auto_group.lua`). Ob neue Einheiten die Gruppe ihrer Fabrik erben (Zero-K-Option «Inherit Factory Control Group», Standard aus) und dass eine verwandelte Einheit ihre Gruppe behält, regelt `Widgets/unit_start_state.lua:1212-1230` in der Engine selbst; der Client tut dazu nichts. Die Tasten-Widgets von Zero-K sehen die Eingaben des Clients nicht, deshalb setzt der Client ihre Regeln selbst um.
+
+macOS: Ctrl-Klick dient wie in Zero-K der Auswahl, Rechtsklick ist die rechte Taste oder zwei Finger. Godot macht aus Ctrl-Klick die rechte Taste; `input/mac_ctrl.gd` dreht das als einzige Stelle zurück. Folge: Auch ein Rechtsklick mit gehaltenem Ctrl zählt auf dem Mac als linker (auf dem Mac ungetestet).
+
+Abweichungen von Zero-K: keine automatischen Gruppen (Alt+Ziffer), kein `selectmissiles`, keine Rang-Einstellung je Einheit und keine Rücksicht auf Rückzug im Rangfilter, die unbelegten Auswahltasten fehlen; bei offenem Baumenü gehören Shift+Q und Z den Rastertasten.
 
 ## Rechtsklick
 
