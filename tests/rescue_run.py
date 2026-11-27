@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Real headless engine run for zk-widgets/constructor_rescue with the test widget zkg_rescueprobe.lua (NullAI).
 
-  python3 tools/zkg_run.py --long --timeout 900 -- python3 -B tests/rescue_run.py main|radar --engine <dir>
+  python3 tools/zkg_run.py --long --timeout 900 -- python3 -B tests/rescue_run.py main|radar|fix|over|perf --engine <dir>
       --data <dir with maps/packages/rapid> --out <new dir> [--libs <LD_LIBRARY_PATH>] [--port 47936]
-      [--widget on|off|nohold]
+      [--widget on|off|nohold] [--source <widget file>]
 
 --widget off (widget not installed) and nohold (resumes without looking at the work site) are negative controls:
 the run then must report failed checks. Exit 0 only if every check passes, all scenes finish and the infolog has
-no Lua error. Writes infolog.txt and engine.log to --out. Waits for 5 GB of free memory before starting."""
+no Lua error. --source tests another version of the widget (to show a check failing there). The perf run's checks are the
+time limit of 5 ms mean per ten frames. Writes infolog.txt and engine.log to --out. Waits for 5 GB of free memory before starting."""
 import argparse, os, re, shutil, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -17,13 +18,17 @@ RUNS = {
              ' "static" },'
              ' { "idlejump", "idleair" }, { "commander" }, { "chase" } } }'),
     "radar": '{ globallos = false, speed = 3, stages = { { "radar" } } }',
+    "fix": ('{ globallos = true, speed = 3, stages = { { "calm", "formation", "extend" }, { "waitwait", "stray" },'
+            ' { "waituser", "stun" }, { "transport" }, { "fall" }, { "morph" } } }'),
+    "over": '{ globallos = true, speed = 3, stages = { { "over" } } }',
+    "perf": '{ globallos = true, speed = 1, stages = { { "perf" } } }',
 }
 # The line removed by the negative control "nohold" and its replacement.
-HOLD = """	local unsafe = Threatened(circles, x, z, margin)
-		or Threatened(circles, s.originX, s.originZ, margin)
-		or (goalX and goalZ and Threatened(circles, goalX, goalZ, margin))
+HOLD = """	local unsafe = Threatened(ownKey, x, z, margin)
+		or Threatened(ownKey, s.originX, s.originZ, margin)
+		or (goalX and goalZ and Threatened(ownKey, goalX, goalZ, margin))
 """
-NOHOLD = """	local unsafe = Threatened(circles, x, z, 0)
+NOHOLD = """	local unsafe = Threatened(ownKey, x, z, 0)
 """
 SCRIPT = """[GAME]
 {
@@ -41,7 +46,9 @@ LUA_ERROR = re.compile(r"Error in |LUA_ERR|\[string \"|Failed to load|Removed wi
                        r"Error, missing command", re.I)
 # Lines the unchanged game logs in a headless engine as well (shader widgets without a GPU, a broken game widget).
 BASELINE = re.compile(r"gui_tech_k\.lua|gfx_distortion_gl4|gfx_deferred_rendering_gl4|Distortion GL4|"
-                      r"Deferred rendering GL4|Error: Error in Shutdown\(\)$")
+                      r"Deferred rendering GL4|Error: Error in Shutdown\(\)$|"
+                      # The game's "Stop Self-D" widget fails in this engine when a unit is stopped after unloading.
+                      r"cmd_stop_selfd\.lua|Removed widget: Stop Self-D$")
 
 
 def available():
@@ -58,6 +65,7 @@ def main():
     p.add_argument("--libs", default="")
     p.add_argument("--port", type=int, default=47936)
     p.add_argument("--widget", choices=("on", "off", "nohold"), default="on")
+    p.add_argument("--source", default=WIDGET)
     p.add_argument("--timeout", type=int, default=420)
     p.add_argument("--memory-wait", type=int, default=420)
     a = p.parse_args()
@@ -75,7 +83,7 @@ def main():
     os.makedirs(os.path.join(w, "LuaUI", "Config"))
     shutil.copy(os.path.join(ROOT, "tests", "zkg_rescueprobe.lua"), widgets)
     if a.widget != "off":
-        with open(WIDGET, encoding="utf-8") as f:
+        with open(a.source, encoding="utf-8") as f:
             source = f.read()
         if a.widget == "nohold":
             if source.count(HOLD) != 1:

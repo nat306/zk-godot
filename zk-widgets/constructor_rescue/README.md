@@ -29,8 +29,14 @@ What happens when an enemy approaches:
 - The constructor keeps waiting while the enemy threatens its current position, the place it left or the target of
   its next order, so it does not walk back and forth.
 - A constructor that was idle returns to where it stood.
-- A manual order wins at once, and the constructor does not evade for a few seconds afterwards. Orders queued with
-  Shift are appended and do not interrupt an evasion.
+- A manual order wins at once, and the constructor does not evade for a few seconds afterwards. Every further
+  manual order extends this pause, also one given by a formation drag. Orders queued with Shift are appended and do
+  not interrupt an evasion; a Wait order does, so that it applies to your own queue.
+- The widget's wait orders are marked. One that belongs to no evasion any more is removed. If the game restarts a
+  waiting constructor (after a hard landing, for example), the widget's wait is restored and your own Wait stays.
+- Stunned, transported and morphing constructors are not ordered around. A constructor which you carry away while it
+  is waiting stays where you put it down.
+- When the game ends, the widget takes back its orders and gives no more.
 
 What counts as a threat: visible, finished, armed enemies whose weapons can hit the constructor, within weapon
 range plus a reserve (larger for faster enemies). Unidentified radar dots count only while they move and are close.
@@ -58,20 +64,27 @@ Settings menu, `Unit Behaviour / Constructor Rescue`:
 - It reacts to what you can see. Enemies that are cloaked, out of sight and off radar, long range fire from
   outside the checked distance (weapon ranges are capped at 1500) and shots already in the air are not noticed.
   The widget does not look at projectiles.
-- It checks about three times per second. A fast or surprising attacker can still hit a constructor.
+- It checks about three times per second. A fast or surprising attacker can still hit a constructor. With many
+  threatened constructors at once, at most two escape routes are computed per game frame; the others follow in the
+  next frames.
 - If there is no better place to go (cornered), the constructor keeps working.
 - Escape spots are checked for passability, not for a complete path to them.
 - While a threat covers the next target, the constructor waits. This also holds for attack or fight orders aimed
   at armed enemies: switch evasion off for a constructor that is meant to fight.
 - The move state (hold position and so on) is ignored.
 - Enemy commanders whose weapons are unknown are assumed to reach 300.
-- Zero-K's retreat order has priority; stunned, transported and morphing units are not ordered around.
+- Zero-K's retreat order has priority.
+- Morphing (a commander upgrade) during an evasion while you have a Wait order of your own in the queue can lose that
+  Wait: the game copies the queue to the new unit by repeating the orders.
 - The button setting of a single constructor is forgotten when the widget or the interface is reloaded.
 - With a high network delay (several seconds) a manual order can cross an order of the widget; in the worst case a
-  leftover wait or move order remains in the queue and has to be removed by hand.
+  leftover move order remains in the queue (a leftover wait of the widget is removed).
+- Orders which other widgets give without announcing them are only noticed when they change the front of the queue.
 
 ## Test status
 
 Tested with the headless engine and game data on one local host (no network delay, no graphical interface), by
-`tests/rescue_run.py` with `tests/zkg_rescueprobe.lua`. Not tested: the look of the button in the real command
-panel, a multiplayer game, ships and amphibious constructors, submerged units, retreat, stun, transport and morph.
+`tests/rescue_run.py` with `tests/zkg_rescueprobe.lua`, including stun, transport, a hard landing, a commander
+upgrade, the end of the game and a load run with 40 constructors and 400 enemies. A wait order arriving late is only
+simulated (there is no network delay on one host). Not tested: the look of the button in the real command panel, a
+multiplayer game, ships and amphibious constructors, submerged units, retreat.

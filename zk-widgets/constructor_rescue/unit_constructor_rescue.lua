@@ -27,10 +27,12 @@ local CMD_RAW_BUILD = 31110
 local CMD_AREA_MEX  = 30100
 local CMD_JUMP      = 38521
 local CMD_EVADE     = 39871 -- Command ID of the toggle button.
+local WAIT_MARK     = CMD_EVADE -- Parameter which tells our wait orders from all others.
 
 local INTERNAL = CMD.OPT_INTERNAL
 
 local UPDATE_FRAMES   = 10   -- Threat check about three times per second.
+local SEARCH_BUDGET   = 2    -- Escape searches per frame, the other constructors follow in the next one.
 local ORDER_GAP       = 30   -- Minimum frames between two orders to one unit.
 local CONFIRM_FRAMES  = 90   -- Time an order may take to show up in the queue.
 local CLEANUP_FRAMES  = 45   -- Time to catch own orders which were still in flight.
@@ -51,8 +53,14 @@ local queueCommands = {
 	[CMD.REPAIR] = true, [CMD.RECLAIM] = true, [CMD.RESTORE] = true, [CMD.RESURRECT] = true,
 	[CMD.CAPTURE] = true, [CMD.LOAD_ONTO] = true, [CMD.LOAD_UNITS] = true,
 	[CMD.UNLOAD_UNIT] = true, [CMD.UNLOAD_UNITS] = true, [CMD.MANUALFIRE] = true,
-	[CMD.INSERT] = true,
+	[CMD.INSERT] = true, [CMD.REMOVE] = true,
 	[CMD_RAW_MOVE] = true, [CMD_RAW_BUILD] = true, [CMD_AREA_MEX] = true, [CMD_JUMP] = true,
+	-- Zero-K commands (LuaRules/Configs/customcmds.lua): area guard, orbit, area mex with terraform, transport,
+	-- rearm, one-click weapon, beacons and terraform.
+	[13922] = true, [13923] = true, [30101] = true, [31200] = true, [31202] = true, [31203] = true,
+	[31204] = true, [33410] = true, [33411] = true, [35000] = true, [35170] = true, [35171] = true,
+	[39734] = true, [39736] = true, [39737] = true, [39738] = true, [39739] = true, [39740] = true,
+	[39801] = true,
 }
 
 --------------------------------------------------------------------------------
@@ -113,12 +121,24 @@ options = {
 
 local myTeamID
 local active = false
+local gameOver = false
 
 local builders = {}   -- unitID -> unitDefID of own mobile constructors
+local commanders = {} -- unitID -> true for the commanders among them
 local overrides = {}  -- unitID -> true/false set with the button
 local states = {}     -- unitID -> evasion state
 local pausedUntil = {} -- unitID -> frame
+local userWaitAt = {}  -- unitID -> frame of the last wait order of the player
+local gameWaitAt = {}  -- unitID -> frame of the last wait order given by the game
+local released = {}    -- unitID -> our wait order which was taken back recently
+local sweptAt = {}     -- unitID -> frame of the last removal of a stray wait order
 local radarTracks = {} -- enemy unitID -> {x, z, frame, moving, seen}
+
+-- Round robin over the constructors, spread over the frames between two looks at the enemies.
+local roster, rosterPos = {}, {} -- index -> unitID and back
+local cursor = 0
+local checkedAt = {}  -- unitID -> frame
+local searches = 0    -- Escape searches in the current frame.
 
 --------------------------------------------------------------------------------
 -- Unit definitions
@@ -137,11 +157,10 @@ local function IsEnabled(unitID)
 	if overrides[unitID] ~= nil then
 		return overrides[unitID]
 	end
-	local unitDefID = builders[unitID]
-	if not unitDefID then
+	if not builders[unitID] then
 		return false
 	end
-	if IsCommanderDef(UnitDefs[unitDefID]) then
+	if commanders[unitID] then
 		return options.commandersOn.value
 	end
 	return options.defaultOn.value
@@ -172,18 +191,17 @@ local function WeaponCanHit(weapon, wd, targetDef, inWater)
 	return true
 end
 
-local rangeCache = {}
+-- Reach of an enemy type against one of our constructor types, false if harmless. "ownKey" is the unit
+-- definition of the constructor times two, plus one while it is in the water.
+local function ComputeRange(info, ownKey)
+	local ed = UnitDefs[info.defID]
+	local inWater = ownKey % 2 == 1
+	local own = UnitDefs[(ownKey - ownKey % 2) / 2]
 
--- Reach of an enemy type against one of our constructor types, nil if harmless.
-local function ThreatRange(enemyID, enemyDefID, ownDefID, inWater)
-	local ed = UnitDefs[enemyDefID]
-	local own = UnitDefs[ownDefID]
-
-	if ed.customParams.dynamic_comm then
+	if info.comm then
 		local range
 		for slot = 1, 2 do
-			local num = sp.GetUnitRulesParam(enemyID, "comm_weapon_num_" .. slot)
-			local weapon = num and ed.weapons[num]
+			local weapon = info[-slot] and ed.weapons[info[-slot]]
 			local wd = weapon and WeaponDefs[weapon.weaponDef]
 			if wd and WeaponCanHit(weapon, wd, own, inWater) then
 				range = math.max(range or 0, wd.range)
@@ -192,11 +210,6 @@ local function ThreatRange(enemyID, enemyDefID, ownDefID, inWater)
 		return range or COMM_RANGE
 	end
 
-	local key = enemyDefID .. ":" .. ownDefID .. (inWater and "w" or "")
-	local cached = rangeCache[key]
-	if cached ~= nil then
-		return cached or nil
-	end
 	local range
 	for i = 1, #ed.weapons do
 		local weapon = ed.weapons[i]
@@ -210,12 +223,17 @@ local function ThreatRange(enemyID, enemyDefID, ownDefID, inWater)
 		local reach = (ed.kamikazeDistance or 0) + (blast and blast.damageAreaOfEffect or 0)
 		range = math.max(range or 0, reach)
 	end
-	rangeCache[key] = range or false
-	return range
+	return range or false
 end
 
 --------------------------------------------------------------------------------
 -- Enemies
+
+local defData = {}   -- enemy unitDefID -> {comm, static, speed}
+local rangeInfo = {} -- enemy type (and commander weapons) -> {defID, comm, [ownKey] = reach}
+
+-- Snapshot of the enemies, the tables are reused.
+local enemies, enemyCount = {}, 0
 
 local function RadarDotMoving(enemyID, x, z, frame)
 	local track = radarTracks[enemyID]
@@ -233,8 +251,37 @@ local function RadarDotMoving(enemyID, x, z, frame)
 	return track.moving
 end
 
+local function DefData(unitDefID)
+	local data = defData[unitDefID]
+	if not data then
+		local ud = UnitDefs[unitDefID]
+		data = {comm = ud.customParams.dynamic_comm and true or false,
+			static = (ud.isImmobile or (ud.speed or 0) <= 0) and true or false, speed = ud.speed or 0}
+		defData[unitDefID] = data
+	end
+	return data
+end
+
+local function RangeInfo(unitID, unitDefID, comm)
+	local key, w1, w2 = unitDefID, nil, nil
+	if comm then
+		w1 = sp.GetUnitRulesParam(unitID, "comm_weapon_num_1")
+		w2 = sp.GetUnitRulesParam(unitID, "comm_weapon_num_2")
+		key = unitDefID + 100000 * ((w1 or 0) + 1000 * (w2 or 0))
+	end
+	local info = rangeInfo[key]
+	if not info then
+		info = {defID = unitDefID, comm = comm, [-1] = w1, [-2] = w2}
+		rangeInfo[key] = info
+	end
+	return info
+end
+
 local function CollectEnemies(frame)
-	local enemies = {}
+	local reserve, leadTime = options.reserve.value, options.leadTime.value
+	local evadeStatic, radarContacts = options.evadeStatic.value, options.radarContacts.value
+	local radarRange = options.radarRange.value
+	local count = 0
 	local units = sp.GetAllUnits()
 	for i = 1, #units do
 		local unitID = units[i]
@@ -242,73 +289,72 @@ local function CollectEnemies(frame)
 			local x, _, z = sp.GetUnitPosition(unitID)
 			if x then
 				local unitDefID = sp.GetUnitDefID(unitID)
-				local _, _, _, _, buildProgress = sp.GetUnitHealth(unitID)
-				local enemy = {id = unitID, defID = unitDefID, x = x, z = z}
-				if not unitDefID then
-					enemy.moving = RadarDotMoving(unitID, x, z, frame)
-					enemies[#enemies + 1] = enemy
-				elseif (buildProgress or 1) >= 1 then
-					enemies[#enemies + 1] = enemy
+				local info, extra, trigger
+				if unitDefID then
+					local _, _, _, _, buildProgress = sp.GetUnitHealth(unitID)
+					if (buildProgress or 1) >= 1 then
+						local data = DefData(unitDefID)
+						info = RangeInfo(unitID, unitDefID, data.comm)
+						extra = reserve
+						if not data.static then
+							extra = extra + math.min(data.speed * leadTime, MAX_SPEED_PAD)
+						end
+						trigger = (not data.static) or evadeStatic
+					end
+				elseif radarContacts then
+					trigger = RadarDotMoving(unitID, x, z, frame)
+					extra = trigger and radarRange or radarRange / 2
+				end
+				if extra then
+					count = count + 1
+					local e = enemies[count]
+					if not e then
+						e = {}
+						enemies[count] = e
+					end
+					e.x, e.z, e.info, e.extra, e.trigger = x, z, info, extra, trigger
 				end
 			end
 		end
 	end
-	return enemies
+	enemyCount = count
 end
 
--- Danger circles for one constructor. "trigger" circles start and prolong an
--- evasion; the others are only avoided when choosing where to go.
-local function DangerCircles(unitID, enemies)
-	local ownDefID = builders[unitID]
+-- Radius of the danger circle around an enemy for one constructor, nil if it is harmless.
+local function Radius(e, ownKey)
+	local info = e.info
+	if not info then
+		return e.extra -- radar dot
+	end
+	local range = info[ownKey]
+	if range == nil then
+		range = ComputeRange(info, ownKey)
+		info[ownKey] = range
+	end
+	return range and range + e.extra
+end
+
+local function OwnKey(unitID)
 	local _, y = sp.GetUnitPosition(unitID)
-	local inWater = (y or 0) < -5
-	local circles = {}
-	for i = 1, #enemies do
-		local e = enemies[i]
-		if e.defID then
-			local range = ThreatRange(e.id, e.defID, ownDefID, inWater)
-			if range then
-				local ed = UnitDefs[e.defID]
-				local static = ed.isImmobile or (ed.speed or 0) <= 0
-				local radius = range + options.reserve.value
-				if not static then
-					radius = radius + math.min(ed.speed * options.leadTime.value, MAX_SPEED_PAD)
-				end
-				circles[#circles + 1] = {x = e.x, z = e.z, r = radius,
-					trigger = (not static) or options.evadeStatic.value}
-			end
-		elseif options.radarContacts.value then
-			circles[#circles + 1] = {x = e.x, z = e.z,
-				r = e.moving and options.radarRange.value or options.radarRange.value / 2,
-				trigger = e.moving}
-		end
-	end
-	return circles
+	return builders[unitID] * 2 + (((y or 0) < -5) and 1 or 0)
 end
 
-local function Threatened(circles, x, z, margin)
-	for i = 1, #circles do
-		local c = circles[i]
-		if c.trigger then
-			local dx, dz = x - c.x, z - c.z
-			local r = c.r + margin
-			if dx*dx + dz*dz <= r*r then
-				return true
+-- True if a circle which starts and prolongs an evasion covers the spot.
+local function Threatened(ownKey, x, z, margin)
+	for i = 1, enemyCount do
+		local e = enemies[i]
+		if e.trigger then
+			local r = Radius(e, ownKey)
+			if r then
+				local dx, dz = x - e.x, z - e.z
+				r = r + margin
+				if dx*dx + dz*dz <= r*r then
+					return true
+				end
 			end
 		end
 	end
 	return false
-end
-
--- Smallest distance to the border of any danger circle (negative: inside).
-local function Slack(circles, x, z)
-	local best = math.huge
-	for i = 1, #circles do
-		local c = circles[i]
-		local dx, dz = x - c.x, z - c.z
-		best = math.min(best, math.sqrt(dx*dx + dz*dz) - c.r)
-	end
-	return best
 end
 
 --------------------------------------------------------------------------------
@@ -317,31 +363,93 @@ end
 local ANGLES = {0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180}
 local DISTANCE_FACTORS = {1, 1.5, 2.2}
 
-local function FindDestination(unitID, circles)
+-- The circles near enough to matter for one search.
+local nearX, nearZ, nearR, nearCount = {}, {}, {}, 0
+
+-- Distance to the border of the nearest circle (negative: inside), at most "cap". Stops as soon as the
+-- result is known to be "stop" or less.
+local function Slack(x, z, cap, stop)
+	local best = cap
+	for i = 1, nearCount do
+		local dx, dz = x - nearX[i], z - nearZ[i]
+		local limit = nearR[i] + best
+		if limit > 0 then
+			local d2 = dx*dx + dz*dz
+			if d2 < limit*limit then
+				best = math.sqrt(d2) - nearR[i]
+				if best <= stop then
+					return best
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- True if the spot is deeper in some circle than "floor" (a negative distance to its border) allows.
+local function Deeper(x, z, floor)
+	for i = 1, nearCount do
+		local limit = nearR[i] + floor
+		if limit > 0 then
+			local dx, dz = x - nearX[i], z - nearZ[i]
+			if dx*dx + dz*dz < limit*limit then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function FindDestination(unitID)
+	searches = searches + 1
 	local ownDefID = builders[unitID]
+	local ownKey = OwnKey(unitID)
 	local x, _, z = sp.GetUnitPosition(unitID)
 	local margin = options.clearMargin.value
 
 	local awayX, awayZ, need = 0, 0, 0
-	for i = 1, #circles do
-		local c = circles[i]
-		local dx, dz = x - c.x, z - c.z
-		local d = math.max(1, math.sqrt(dx*dx + dz*dz))
-		local depth = c.r + margin + 100 - d
-		if depth > 0 then
-			awayX = awayX + dx / d * depth
-			awayZ = awayZ + dz / d * depth
-			if c.trigger then
-				need = math.max(need, c.r + margin - d)
+	for i = 1, enemyCount do
+		local e = enemies[i]
+		local r = Radius(e, ownKey)
+		if r then
+			local dx, dz = x - e.x, z - e.z
+			local reach = r + margin + 100
+			local d2 = dx*dx + dz*dz
+			if d2 < reach*reach then
+				local d = math.max(1, math.sqrt(d2))
+				awayX = awayX + dx / d * (reach - d)
+				awayZ = awayZ + dz / d * (reach - d)
+				if e.trigger then
+					need = math.max(need, r + margin - d)
+				end
 			end
 		end
 	end
 	need = math.max(need + 80, 160)
-	local baseAngle = math.atan2(awayZ, awayX)
-	local slackNow = Slack(circles, x, z)
-	local floor = math.min(slackNow, 0) - 24 -- The way out must not lead deeper in.
 
-	local best, bestSlack
+	-- Circles further away than this keep at least "margin" to every candidate.
+	local travel = need * DISTANCE_FACTORS[#DISTANCE_FACTORS] + margin
+	nearCount = 0
+	for i = 1, enemyCount do
+		local e = enemies[i]
+		local r = Radius(e, ownKey)
+		if r then
+			local dx, dz = x - e.x, z - e.z
+			local reach = r + travel
+			if dx*dx + dz*dz <= reach*reach then
+				nearCount = nearCount + 1
+				nearX[nearCount], nearZ[nearCount], nearR[nearCount] = e.x, e.z, r
+			end
+		end
+	end
+
+	local baseAngle = math.atan2(awayZ, awayX)
+	local slackNow = Slack(x, z, margin, -math.huge)
+	local floor = math.min(slackNow, 0) - 24 -- The way out must not lead deeper in.
+	local canFly = UnitDefs[ownDefID].canFly
+
+	local bestX, bestY, bestZ
+	local bestSlack = slackNow + 32 -- A worse spot has to be at least this much better than the current one.
 	for f = 1, #DISTANCE_FACTORS do
 		for a = 1, #ANGLES do
 			local angle = baseAngle + math.rad(ANGLES[a])
@@ -349,30 +457,28 @@ local function FindDestination(unitID, circles)
 			local tx = math.max(MAP_EDGE, math.min(Game.mapSizeX - MAP_EDGE, x + math.cos(angle) * length))
 			local tz = math.max(MAP_EDGE, math.min(Game.mapSizeZ - MAP_EDGE, z + math.sin(angle) * length))
 			local ty = sp.GetGroundHeight(tx, tz)
-			if UnitDefs[ownDefID].canFly or sp.TestMoveOrder(ownDefID, tx, ty, tz) then
+			if canFly or sp.TestMoveOrder(ownDefID, tx, ty, tz) then
 				local clearWay = true
 				for step = 1, 4 do
 					local t = step / 4
-					if Slack(circles, x + (tx - x) * t, z + (tz - z) * t) < floor then
+					if Deeper(x + (tx - x) * t, z + (tz - z) * t, floor) then
 						clearWay = false
 						break
 					end
 				end
 				if clearWay then
-					local slack = Slack(circles, tx, tz)
+					local slack = Slack(tx, tz, margin, bestSlack)
 					if slack >= margin * 0.5 then
 						return tx, ty, tz
 					end
-					if not bestSlack or slack > bestSlack then
-						best, bestSlack = {tx, ty, tz}, slack
+					if slack > bestSlack then
+						bestX, bestY, bestZ, bestSlack = tx, ty, tz, slack
 					end
 				end
 			end
 		end
 	end
-	if best and bestSlack > slackNow + 32 then
-		return best[1], best[2], best[3]
-	end
+	return bestX, bestY, bestZ
 end
 
 --------------------------------------------------------------------------------
@@ -388,7 +494,7 @@ local function ScanQueue(unitID, s)
 	for i = 1, math.min(sp.GetUnitCommandCount(unitID) or 0, SCAN_DEPTH) do
 		local cmdID, opts, tag, x, _, z = sp.GetUnitCurrentCommand(unitID, i)
 		if cmdID and IsInternal(opts) then
-			if cmdID == CMD.WAIT and not found.waitTag then
+			if cmdID == CMD.WAIT and x == WAIT_MARK and not found.waitTag then
 				found.waitPos, found.waitTag = i, tag
 			elseif cmdID == CMD_RAW_MOVE and x and z then
 				for t = 1, #s.targets do
@@ -433,21 +539,88 @@ local function InsertMove(unitID, x, y, z)
 	sp.GiveOrderToUnit(unitID, CMD.INSERT, {0, CMD_RAW_MOVE, INTERNAL, x, y, z}, CMD.OPT_ALT)
 end
 
--- Take back everything we ordered, including orders which are still in flight.
-local function Cancel(unitID, frame)
+local function InsertWait(unitID, position)
+	sp.GiveOrderToUnit(unitID, CMD.INSERT, {position, CMD.WAIT, INTERNAL, WAIT_MARK}, CMD.OPT_ALT)
+end
+
+-- Stunned (this includes being carried), transported and morphing units are not ordered around.
+local function Blocked(unitID)
+	return sp.GetUnitIsStunned(unitID) or sp.GetUnitTransporter(unitID)
+		or sp.GetUnitRulesParam(unitID, "morphing") == 1
+end
+
+-- Tag of a normal wait order at a queue position.
+local function NormalWait(unitID, position)
+	local cmdID, opts, tag = sp.GetUnitCurrentCommand(unitID, position)
+	if cmdID == CMD.WAIT and not IsInternal(opts) then
+		return tag
+	end
+end
+
+-- The game switches the wait state twice to restart a unit (after a collision or a jump, for example). If our
+-- wait order is in front, this replaces it with a normal wait which nobody would ever remove.
+local function RemoveReleasedOrphan(unitID, frame)
+	local r = released[unitID]
+	if not r then
+		return
+	end
+	if frame > r.frame + CLEANUP_FRAMES then
+		released[unitID] = nil
+		return
+	end
+	if Blocked(unitID) then
+		return
+	end
+	if (gameWaitAt[unitID] or -1) < r.frame or (userWaitAt[unitID] or -1) >= r.since then
+		return
+	end
+	local tag = NormalWait(unitID, 1)
+	if tag then
+		sp.GiveOrderToUnit(unitID, CMD.REMOVE, {tag}, 0)
+		released[unitID] = nil
+	end
+end
+
+local function Release(unitID, s, frame)
+	if not s.userWait then
+		released[unitID] = {frame = frame, since = s.since}
+	end
+end
+
+-- Take back everything we ordered, including orders which are still in flight. A blocked unit keeps them until
+-- it can be ordered again, unless "force" is set.
+local function Cancel(unitID, frame, force)
 	local s = states[unitID]
 	if not s or s.phase == "cleanup" then
 		return
 	end
+	if not force and Blocked(unitID) then
+		s.drop = true
+		return
+	end
 	local hasWait = s.phase == "evading"
-	RemoveOwn(unitID, ScanQueue(unitID, s), hasWait)
+	local found = ScanQueue(unitID, s)
+	RemoveOwn(unitID, found, hasWait)
+	if hasWait then
+		Release(unitID, s, frame)
+		if not found.waitTag and s.gameWait and not s.userWait and (userWaitAt[unitID] or -1) < s.since then
+			local tag = NormalWait(unitID, found.movePos and found.movePos + 1 or 1)
+			if tag then
+				sp.GiveOrderToUnit(unitID, CMD.REMOVE, {tag}, 0)
+			end
+		end
+	end
 	states[unitID] = {phase = "cleanup", targets = s.targets, hadWait = hasWait,
 		untilFrame = frame + CLEANUP_FRAMES, inFlight = not s.confirmed}
 end
 
+local function Pause(unitID, frame)
+	pausedUntil[unitID] = math.max(pausedUntil[unitID] or 0, frame + options.manualPause.value * 30)
+end
+
 local function Override(unitID, frame)
 	Cancel(unitID, frame)
-	pausedUntil[unitID] = frame + options.manualPause.value * 30
+	Pause(unitID, frame)
 end
 
 -- True if the queue holds nothing but internally generated move orders,
@@ -492,31 +665,44 @@ local function ResumeTarget(unitID, first)
 end
 
 local function CanBeOrdered(unitID)
-	if sp.GetUnitIsStunned(unitID) or sp.GetUnitTransporter(unitID) then
-		return false
+	return not Blocked(unitID) and sp.GetUnitRulesParam(unitID, "retreat") ~= 1
+end
+
+-- A wait order of the player in front of the queue: {next = tag of the command behind it, 0 if there is none}.
+local function UserWait(unitID)
+	for i = 1, sp.GetUnitCommandCount(unitID) or 0 do
+		local cmdID, opts = sp.GetUnitCurrentCommand(unitID, i)
+		if not IsInternal(opts) then
+			if cmdID ~= CMD.WAIT then
+				return
+			end
+			local _, _, tag = sp.GetUnitCurrentCommand(unitID, i + 1)
+			return {next = tag or 0}
+		end
 	end
-	return sp.GetUnitRulesParam(unitID, "retreat") ~= 1
-		and sp.GetUnitRulesParam(unitID, "morphing") ~= 1
 end
 
 --------------------------------------------------------------------------------
 -- Behaviour
 
-local function StartEvasion(unitID, circles, frame, previous)
-	local tx, ty, tz = FindDestination(unitID, circles)
+local function StartEvasion(unitID, frame, previous)
+	local tx, ty, tz = FindDestination(unitID)
 	if not tx then
 		return false
 	end
 	local x, _, z = sp.GetUnitPosition(unitID)
 	local idle = (previous and previous.idle) or (not previous and IsIdle(unitID))
+	local userWait = UserWait(unitID)
 	InsertMove(unitID, tx, ty, tz)
-	sp.GiveOrderToUnit(unitID, CMD.INSERT, {1, CMD.WAIT, INTERNAL}, CMD.OPT_ALT)
+	InsertWait(unitID, 1)
 	states[unitID] = {
 		phase = "evading",
 		targets = {{tx, tz}},
 		originX = previous and previous.originX or x,
 		originZ = previous and previous.originZ or z,
 		idle = idle,
+		userWait = userWait,
+		since = frame,
 		orderFrame = frame,
 		confirmed = false,
 	}
@@ -537,6 +723,7 @@ local function Resume(unitID, s, found, frame)
 	-- Idle constructors go back unless they have been given work meanwhile.
 	local goHome = s.idle and IsIdle(unitID, own)
 	RemoveOwn(unitID, found, true)
+	Release(unitID, s, frame)
 	if not goHome then
 		states[unitID] = nil
 		return
@@ -548,13 +735,61 @@ local function Resume(unitID, s, found, frame)
 		targets = {{s.originX, s.originZ}},
 		originX = s.originX, originZ = s.originZ,
 		idle = true,
+		since = frame,
 		orderFrame = frame,
 		confirmed = false,
 	}
 end
 
-local function UpdateEvading(unitID, s, circles, frame)
+-- Our wait order is gone and the player has not touched the wait state: repair what the game did to it.
+local function RepairWait(unitID, s, found, frame)
+	if found.waitTag then
+		s.seen = true
+		return false
+	end
+	if not (s.seen or s.gameWait) or (userWaitAt[unitID] or -1) >= s.since then
+		return false
+	end
+	local position = found.movePos and found.movePos + 1 or 1
+	local tag = NormalWait(unitID, position)
+	local index = position - 1 -- CMD.INSERT counts from zero.
+	if s.userWait then
+		-- The player's own wait stays. If the double switch took it away together with ours, put it back.
+		local _, _, behind = sp.GetUnitCurrentCommand(unitID, position)
+		if tag or (behind or 0) ~= s.userWait.next then
+			return false
+		end
+		sp.GiveOrderToUnit(unitID, CMD.INSERT, {index, CMD.WAIT, 0}, CMD.OPT_ALT)
+	elseif tag then
+		sp.GiveOrderToUnit(unitID, CMD.REMOVE, {tag}, 0)
+	else
+		return false
+	end
+	InsertWait(unitID, index)
+	s.seen, s.gameWait, s.confirmed, s.safeSince = false, nil, false, nil
+	s.orderFrame = frame
+	return true
+end
+
+local function UpdateEvading(unitID, s, frame)
 	local found = ScanQueue(unitID, s)
+
+	if s.displaced then
+		-- A transport has moved the unit: forget the escape spot and the place it left.
+		if found.moveTag then
+			RemoveTags(unitID, {found.moveTag})
+		end
+		RemoveTags(unitID, found.oldTags or {})
+		local x, _, z = sp.GetUnitPosition(unitID)
+		s.originX, s.originZ, s.idle = x, z, false
+		s.displaced, s.safeSince = nil, nil
+		s.orderFrame, s.confirmed = frame, false
+		return
+	end
+
+	if RepairWait(unitID, s, found, frame) then
+		return
+	end
 
 	if not s.confirmed then
 		local moveShown = found.movePos == 1
@@ -580,13 +815,15 @@ local function UpdateEvading(unitID, s, circles, frame)
 		return
 	end
 
+	local ownKey = OwnKey(unitID)
 	local x, _, z = sp.GetUnitPosition(unitID)
 	local margin = options.clearMargin.value
+	local threatened = Threatened(ownKey, x, z, 0)
 
-	if Threatened(circles, x, z, 0) and frame - s.orderFrame >= ORDER_GAP then
+	if threatened and frame - s.orderFrame >= ORDER_GAP then
 		local target = s.targets[#s.targets]
-		if (not found.movePos) or Slack(circles, target[1], target[2]) < 0 then
-			local tx, ty, tz = FindDestination(unitID, circles)
+		if (not found.movePos) or Threatened(ownKey, target[1], target[2], 0) then
+			local tx, ty, tz = FindDestination(unitID)
 			if tx and (math.abs(tx - target[1]) > 64 or math.abs(tz - target[2]) > 64) then
 				InsertMove(unitID, tx, ty, tz)
 				if found.moveTag then
@@ -602,9 +839,9 @@ local function UpdateEvading(unitID, s, circles, frame)
 	end
 
 	local goalX, goalZ = ResumeTarget(unitID, found.waitPos + 1)
-	local unsafe = Threatened(circles, x, z, margin)
-		or Threatened(circles, s.originX, s.originZ, margin)
-		or (goalX and goalZ and Threatened(circles, goalX, goalZ, margin))
+	local unsafe = Threatened(ownKey, x, z, margin)
+		or Threatened(ownKey, s.originX, s.originZ, margin)
+		or (goalX and goalZ and Threatened(ownKey, goalX, goalZ, margin))
 	if unsafe then
 		s.safeSince = nil
 		return
@@ -615,7 +852,7 @@ local function UpdateEvading(unitID, s, circles, frame)
 	end
 end
 
-local function UpdateReturning(unitID, s, circles, frame)
+local function UpdateReturning(unitID, s, frame)
 	local found = ScanQueue(unitID, s)
 	if not s.confirmed then
 		if found.movePos == 1 then
@@ -632,8 +869,9 @@ local function UpdateReturning(unitID, s, circles, frame)
 		return
 	end
 	local x, _, z = sp.GetUnitPosition(unitID)
-	if Threatened(circles, x, z, 0) and frame - s.orderFrame >= ORDER_GAP and CanBeOrdered(unitID) then
-		if StartEvasion(unitID, circles, frame, s) then
+	if Threatened(OwnKey(unitID), x, z, 0) and frame - s.orderFrame >= ORDER_GAP
+			and frame >= (pausedUntil[unitID] or 0) and CanBeOrdered(unitID) then
+		if StartEvasion(unitID, frame, s) then
 			RemoveTags(unitID, {found.moveTag})
 		end
 	end
@@ -650,13 +888,46 @@ local function UpdateCleanup(unitID, s, frame)
 	end
 end
 
-local function UpdateUnit(unitID, enemies, frame)
+-- A wait order of ours which belongs to no evasion (late arrival under high network delay, a unit received with
+-- it, a reloaded interface) is removed.
+local function Sweep(unitID, frame)
+	if frame - (sweptAt[unitID] or -ORDER_GAP) < ORDER_GAP then
+		return
+	end
+	for i = 1, math.min(sp.GetUnitCommandCount(unitID) or 0, SCAN_DEPTH) do
+		local cmdID, opts, tag, p1 = sp.GetUnitCurrentCommand(unitID, i)
+		if cmdID == CMD.WAIT and p1 == WAIT_MARK and IsInternal(opts) then
+			if not Blocked(unitID) then
+				sp.GiveOrderToUnit(unitID, CMD.REMOVE, {tag}, 0)
+				sweptAt[unitID] = frame
+			end
+			return
+		end
+	end
+end
+
+local function UpdateUnit(unitID, frame)
+	RemoveReleasedOrphan(unitID, frame)
 	local s = states[unitID]
+	if s and Blocked(unitID) then
+		-- Nothing is ordered now; the time limits start again afterwards.
+		s.orderFrame, s.safeSince = frame, nil
+		if sp.GetUnitTransporter(unitID) then
+			widget:UnitLoaded(unitID)
+		end
+		if s.phase == "cleanup" then
+			s.untilFrame = frame + CLEANUP_FRAMES
+		end
+		return
+	end
 	if s and s.phase == "cleanup" then
 		UpdateCleanup(unitID, s, frame)
 		return
 	end
-	if not IsEnabled(unitID) then
+	if not s then
+		Sweep(unitID, frame)
+	end
+	if not IsEnabled(unitID) or (s and s.drop) then
 		Cancel(unitID, frame)
 		return
 	end
@@ -664,20 +935,19 @@ local function UpdateUnit(unitID, enemies, frame)
 		Cancel(unitID, frame) -- Zero-K's retreat order has priority.
 		return
 	end
-	local circles = DangerCircles(unitID, enemies)
 	if not s then
 		if frame < (pausedUntil[unitID] or 0) or not CanBeOrdered(unitID) then
 			return
 		end
 		local x, _, z = sp.GetUnitPosition(unitID)
 		local _, _, _, _, buildProgress = sp.GetUnitHealth(unitID)
-		if x and (buildProgress or 1) >= 1 and Threatened(circles, x, z, 0) then
-			StartEvasion(unitID, circles, frame)
+		if x and (buildProgress or 1) >= 1 and Threatened(OwnKey(unitID), x, z, 0) then
+			StartEvasion(unitID, frame)
 		end
 	elseif s.phase == "evading" then
-		UpdateEvading(unitID, s, circles, frame)
+		UpdateEvading(unitID, s, frame)
 	else
-		UpdateReturning(unitID, s, circles, frame)
+		UpdateReturning(unitID, s, frame)
 	end
 end
 
@@ -685,22 +955,43 @@ end
 -- Units
 
 local function Forget(unitID)
+	local index = rosterPos[unitID]
+	if index then
+		local last = roster[#roster]
+		roster[index], rosterPos[last] = last, index
+		roster[#roster], rosterPos[unitID] = nil, nil
+	end
 	builders[unitID] = nil
+	commanders[unitID] = nil
 	overrides[unitID] = nil
 	states[unitID] = nil
 	pausedUntil[unitID] = nil
+	userWaitAt[unitID] = nil
+	gameWaitAt[unitID] = nil
+	released[unitID] = nil
+	sweptAt[unitID] = nil
+	checkedAt[unitID] = nil
 end
 
 local function AddUnit(unitID, unitDefID, teamID)
-	if active and teamID == myTeamID and IsConstructorDef(UnitDefs[unitDefID]) then
+	if active and teamID == myTeamID and not builders[unitID] and IsConstructorDef(UnitDefs[unitDefID]) then
 		builders[unitID] = unitDefID
+		commanders[unitID] = IsCommanderDef(UnitDefs[unitDefID]) or nil
+		roster[#roster + 1] = unitID
+		rosterPos[unitID] = #roster
 	end
 end
 
+local function MayAct()
+	return not (gameOver or sp.IsGameOver() or sp.GetSpectatingState() or sp.IsReplay())
+end
+
 local function Reset()
-	builders, overrides, states, pausedUntil, radarTracks = {}, {}, {}, {}, {}
+	builders, commanders, overrides, states, pausedUntil, radarTracks = {}, {}, {}, {}, {}, {}
+	userWaitAt, gameWaitAt, released, sweptAt, checkedAt = {}, {}, {}, {}, {}
+	roster, rosterPos, cursor, enemyCount = {}, {}, 0, 0
 	myTeamID = sp.GetMyTeamID()
-	active = not (sp.GetSpectatingState() or sp.IsReplay())
+	active = MayAct()
 	if not active then
 		return
 	end
@@ -710,21 +1001,35 @@ local function Reset()
 	end
 end
 
+-- Take back all open orders, also those of units which cannot be ordered right now.
+local function CancelAll()
+	local frame = sp.GetGameFrame()
+	for unitID in pairs(states) do
+		Cancel(unitID, frame, true)
+	end
+end
+
 function widget:Initialize()
 	Reset()
 end
 
 function widget:PlayerChanged()
-	local nowActive = not (sp.GetSpectatingState() or sp.IsReplay())
-	if sp.GetMyTeamID() ~= myTeamID or nowActive ~= active then
+	if sp.GetMyTeamID() ~= myTeamID or MayAct() ~= active then
 		Reset()
 	end
 end
 
+function widget:GameOver()
+	if active then
+		CancelAll()
+	end
+	gameOver = true
+	Reset()
+end
+
 function widget:Shutdown()
-	local frame = sp.GetGameFrame()
-	for unitID in pairs(states) do
-		Cancel(unitID, frame)
+	if active then
+		CancelAll()
 	end
 end
 
@@ -741,20 +1046,85 @@ function widget:UnitTaken(unitID)
 	Forget(unitID)
 end
 
+-- A morph replaces the unit; Zero-K copies the queue, including our orders, to the new one afterwards.
+local function Inherit(oldID, newID)
+	local frame = sp.GetGameFrame()
+	overrides[newID] = overrides[oldID]
+	pausedUntil[newID] = pausedUntil[oldID]
+	userWaitAt[newID] = userWaitAt[oldID]
+	local s = states[oldID]
+	if s then
+		-- The command tags are new, so the orders have to show up again.
+		s.confirmed, s.seen, s.orderFrame = false, false, frame
+		if s.userWait then
+			s.userWait = nil -- Its command tag is gone as well.
+			s.seen, s.gameWait = false, nil
+			s.since = math.huge -- Never touch a normal wait of this unit.
+		end
+		if s.phase == "cleanup" then
+			s.inFlight, s.untilFrame = true, frame + CLEANUP_FRAMES
+		end
+		states[newID] = s
+	end
+end
+
 function widget:UnitDestroyed(unitID)
+	if builders[unitID] then
+		local newID = sp.GetUnitRulesParam(unitID, "wasMorphedTo")
+		if newID and builders[newID] then
+			Inherit(unitID, newID)
+		end
+	end
 	Forget(unitID)
 	radarTracks[unitID] = nil
 end
 
-function widget:GameFrame(frame)
-	if not active or frame % UPDATE_FRAMES ~= 0 then
+function widget:UnitLoaded(unitID)
+	local s = states[unitID]
+	if not s then
 		return
 	end
-	local enemies
-	for unitID in pairs(builders) do
-		if IsEnabled(unitID) or states[unitID] then
-			enemies = enemies or CollectEnemies(frame)
-			UpdateUnit(unitID, enemies, frame)
+	if s.phase == "evading" then
+		s.displaced = true
+	elseif s.phase == "returning" then
+		s.drop = true -- Do not walk back to where it was picked up.
+	end
+end
+
+-- Wait orders given by the game itself (not by a player or a widget).
+function widget:UnitCommand(unitID, unitDefID, teamID, cmdID, cmdParams, cmdOpts, cmdTag, playerID, fromSynced)
+	if cmdID == CMD.WAIT and fromSynced and builders[unitID] then
+		gameWaitAt[unitID] = sp.GetGameFrame()
+		if states[unitID] then
+			states[unitID].gameWait = true
+		end
+	end
+end
+
+function widget:GameFrame(frame)
+	if not active then
+		return
+	end
+	local total = #roster
+	if total == 0 then
+		return
+	end
+	if frame % UPDATE_FRAMES == 0 then
+		CollectEnemies(frame) -- The constructors follow in the next frames.
+		return
+	end
+	local quota = math.ceil(total / (UPDATE_FRAMES - 1))
+	searches = 0
+	for _ = 1, total do
+		if quota <= 0 or searches >= SEARCH_BUDGET then
+			break
+		end
+		cursor = cursor % total + 1
+		local unitID = roster[cursor]
+		if frame - (checkedAt[unitID] or -UPDATE_FRAMES) >= UPDATE_FRAMES then
+			checkedAt[unitID] = frame
+			quota = quota - 1
+			UpdateUnit(unitID, frame)
 		end
 	end
 end
@@ -788,6 +1158,23 @@ function widget:CommandsChanged()
 	})
 end
 
+-- A manual order always wins: no evasion for a while, every further order extends this. Queued (shift) orders
+-- are only appended and do not interrupt an evasion which is already running (except wait orders).
+local function ManualOrder(unitID, cmdID, cmdParams, cmdOptions, frame)
+	if not builders[unitID] or not (cmdID < 0 or queueCommands[cmdID]) then
+		return
+	end
+	local waitOrder = cmdID == CMD.WAIT or (cmdID == CMD.INSERT and cmdParams[2] == CMD.WAIT)
+	if waitOrder then
+		userWaitAt[unitID] = frame
+	end
+	Pause(unitID, frame)
+	-- A queued wait order would switch off ours, so ours is taken back first.
+	if waitOrder or cmdID == CMD.INSERT or not cmdOptions.shift then
+		Cancel(unitID, frame)
+	end
+end
+
 function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 	if not active then
 		return false
@@ -816,14 +1203,16 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 		return true
 	end
 
-	-- A manual order wins at once. Queued (shift) orders are only appended and do
-	-- not disturb an evasion.
-	if (cmdID < 0 or queueCommands[cmdID]) and (cmdID == CMD.INSERT or not cmdOptions.shift) then
-		for i = 1, #selected do
-			if states[selected[i]] then
-				Override(selected[i], frame)
-			end
-		end
+	for i = 1, #selected do
+		ManualOrder(selected[i], cmdID, cmdParams, cmdOptions, frame)
+	end
+	return false
+end
+
+-- Orders which other widgets give to single units for the player, for example formation moves.
+function widget:UnitCommandNotify(unitID, cmdID, cmdParams, cmdOptions)
+	if active then
+		ManualOrder(unitID, cmdID, cmdParams, cmdOptions, sp.GetGameFrame())
 	end
 	return false
 end

@@ -153,7 +153,12 @@ end
 -- Every order the engine accepts for an own unit, to count how often the widget interferes.
 local orders = {}
 
-function widget:UnitCommand(id, _, _, cmd, params)
+local gameWaits = {} -- unitID -> number of wait orders given by the game itself
+
+function widget:UnitCommand(id, _, _, cmd, params, _, _, _, fromSynced)
+	if cmd == CMD.WAIT and fromSynced then
+		gameWaits[id] = (gameWaits[id] or 0) + 1
+	end
 	if cmd == CMD.INSERT and params[2] == CMD_RAW_MOVE then
 		orders[id] = orders[id] or {}
 		table.insert(orders[id], frame)
@@ -514,6 +519,428 @@ function scenes.radar()
 	result("radar.moving_dot_evaded", evades and seenDef == nil, "distance=%.0f def while triggering=%s full %s",
 		dist(con, foe), tostring(seenDef), fullQueue(con))
 	if w then w.options.radarRange.value = 400 end
+end
+
+--------------------------------------------------------------------------------
+-- Manual orders, waits left behind, blocked units, morph (run "fix")
+
+-- An order the way the command panel gives it: the widgets see it first.
+local function notify(id, cmd, params, opts)
+	waitFor(20, function() return not selectionBusy end)
+	selectionBusy = true
+	Spring.SelectUnitArray({ id })
+	local o = opts or { coded = 0 }
+	if not widgetHandler:CommandNotify(cmd, params, o) then
+		order(id, cmd, params, o.coded)
+	end
+	Spring.SelectUnitArray({})
+	selectionBusy = false
+end
+
+local function point(x, z)
+	return { x, Spring.GetGroundHeight(x, z), z }
+end
+
+local function anyWait(id)
+	for _, c in ipairs(queue(id)) do
+		if c.id == CMD.WAIT then return true end
+	end
+	return false
+end
+
+-- Arrived at the waiting place: our wait order is in front.
+local function holding(id)
+	local q = queue(id)
+	return q[1] and q[1].id == CMD.WAIT and q[1].options.internal
+end
+
+-- Most own commands seen until the given frame.
+local function watchOwn(id, untilFrame)
+	local most = 0
+	waitFor(60, function()
+		most = math.max(most, ownCount(id))
+		return frame >= untilFrame
+	end)
+	return most
+end
+
+-- A calm constructor gets a manual order, then an enemy appears: no evasion for the configured pause.
+local function calm(name, x, z, give)
+	local con = spawn("shieldcon", 0, x, z)
+	wait(45)
+	local given = frame
+	give(con, point(x + 30, z))
+	local foe = enemy("shieldraid", x + 320, z)
+	local most = watchOwn(con, given + 135)
+	result(name .. ".pause_after_order", most == 0 and ordersSince(con, given) == 0,
+		"own commands within 4.5 s after the order=%d, enemy distance=%.0f", most, dist(con, foe))
+	local evades = waitFor(8, function() return ownCount(con) > 0 end)
+	result(name .. ".evades_after_pause", evades, "after %d frames full %s", frame - given, fullQueue(con))
+	moveOrder(foe, x + 1000, z + 500)
+end
+
+function scenes.calm()
+	calm("calm", 900, 800, function(con, p) notify(con, CMD_RAW_MOVE, p) end)
+end
+
+-- The same through the call-in which formation widgets use.
+function scenes.formation()
+	calm("formation", 2600, 800, function(con, p)
+		if not widgetHandler:UnitCommandNotify(con, CMD_RAW_MOVE, p, { coded = 0 }) then
+			order(con, CMD_RAW_MOVE, p)
+		end
+	end)
+end
+
+function scenes.extend()
+	local con = spawn("shieldcon", 0, 4300, 800)
+	wait(15)
+	local foe = enemy("shieldraid", 4620, 800)
+	local evading = waitFor(10, function() return ownCount(con) > 0 end)
+	result("extend.evades", evading, "full %s", fullQueue(con))
+	wait(30)
+	local x, z = pos(con)
+	moveOrder(foe, x + 300, z)
+	local first = frame
+	notify(con, CMD_RAW_MOVE, point(x + 20, z))
+	wait(90)
+	local second = frame
+	x, z = pos(con)
+	notify(con, CMD_RAW_MOVE, point(x - 20, z), { coded = CMD.OPT_SHIFT, shift = true })
+	wait(5)
+	local most = watchOwn(con, second + 135)
+	result("extend.second_order_extends", most == 0 and ordersSince(con, first + 10) == 0,
+		"own commands until 4.5 s after the second order=%d (first order %d frames before it), enemy distance=%.0f",
+		most, second - first, dist(con, foe))
+	local again = waitFor(10, function() return ownCount(con) > 0 end)
+	result("extend.evades_after_pause", again, "full %s", fullQueue(con))
+	moveOrder(foe, 5600, 400)
+end
+
+-- An idle constructor which has evaded and holds, with the enemy still near.
+local function holder(name, x, z, before)
+	local con = spawn("shieldcon", 0, x, z)
+	wait(45)
+	if before then before(con) end
+	local sx, sz = pos(con)
+	local foe = enemy("shieldraid", x + 1000, z)
+	moveOrder(foe, x + 230, z)
+	local held = waitFor(40, function() return holding(con) end)
+	result(name .. ".holding", held, "full %s", fullQueue(con))
+	wait(60)
+	return con, foe, sx, sz
+end
+
+-- Two wait orders in a row, as GG.WaitWaitMoveUnit gives them after a ground collision.
+function scenes.waitwait()
+	local con, foe, sx, sz = holder("waitwait", 1200, 2000)
+	order(con, CMD.WAIT, {})
+	order(con, CMD.WAIT, {})
+	wait(60)
+	log("waitwait after the double switch full %s", fullQueue(con))
+	moveOrder(foe, 2600, 2300)
+	local free = waitFor(30, function() return #queue(con) == 0 end)
+	wait(60)
+	result("waitwait.no_permanent_wait", free and not anyWait(con) and distTo(con, sx, sz) < 120,
+		"distance to origin=%.0f full %s", distTo(con, sx, sz), fullQueue(con))
+end
+
+-- The same with a wait order of the user: it must survive.
+function scenes.waituser()
+	local con, foe = holder("waituser", 1200, 2800, function(id) notify(id, CMD.WAIT, {}) wait(180) end)
+	log("waituser holding full %s", fullQueue(con))
+	order(con, CMD.WAIT, {})
+	order(con, CMD.WAIT, {})
+	wait(60)
+	log("waituser after the double switch full %s", fullQueue(con))
+	moveOrder(foe, 2600, 3100)
+	wait(15 * 30)
+	local q = queue(con)
+	result("waituser.user_wait_kept", #q == 1 and q[1].id == CMD.WAIT and not q[1].options.internal,
+		"full %s", fullQueue(con))
+end
+
+-- A wait order of the widget which arrives when no evasion is running (as under high network delay).
+function scenes.stray()
+	local con = spawn("shieldcon", 0, 4300, 2000)
+	wait(45)
+	order(con, CMD.INSERT, { 0, CMD.WAIT, CMD.OPT_INTERNAL, CMD_EVADE }, CMD.OPT_ALT)
+	local seen = waitFor(1, function() return anyWait(con) end)
+	local gone = waitFor(5, function() return not anyWait(con) end)
+	result("stray.removed", seen and gone, "seen=%s full %s", tostring(seen), fullQueue(con))
+	order(con, CMD.WAIT, {})
+	wait(150)
+	local q = queue(con)
+	result("stray.user_wait_kept", #q == 1 and q[1].id == CMD.WAIT, "full %s", fullQueue(con))
+end
+
+-- Stunned during an evasion by an enemy paralyzer turret: no orders while stunned.
+function scenes.stun()
+	local con, foe = holder("stun", 4300, 2800)
+	local x, z = pos(con)
+	local turret = enemy("turretemp", x - 100, z + 280)
+	wait(30)
+	order(turret, CMD.FIRE_STATE, { 2 })
+	order(turret, CMD.ATTACK, { con })
+	local stunned = waitFor(30, function() return (Spring.GetUnitIsStunned(con)) end)
+	result("stun.stunned", stunned, "turret distance=%.0f", dist(con, turret))
+	wait(15)
+	local since = frame
+	x, z = pos(con)
+	moveOrder(foe, x + 40, z)
+	local stunnedFrames, lastStunned = 0, since
+	waitFor(5, function()
+		if Spring.GetUnitIsStunned(con) then lastStunned = frame end
+		return frame >= since + 120
+	end)
+	result("stun.not_ordered", stunned and lastStunned > since + 60 and ordersSince(con, since + 5) - ordersSince(con, lastStunned) == 0,
+		"move orders while stunned (%d frames)=%d enemy distance=%.0f", lastStunned - since,
+		ordersSince(con, since + 5) - ordersSince(con, lastStunned), dist(con, foe))
+	Spring.SendCommands("luarules destroyunit " .. turret)
+	local free = waitFor(60, function() return not Spring.GetUnitIsStunned(con) end)
+	local freed = frame
+	moveOrder(foe, x + 150, z)
+	local again = waitFor(10, function() return ordersSince(con, freed) > 0 end)
+	result("stun.evades_afterwards", free and again, "full %s", fullQueue(con))
+	moveOrder(foe, 5900, 3300)
+	local clean = waitFor(60, function() return ownCount(con) == 0 and not anyWait(con) end)
+	result("stun.no_leftovers", clean, "full %s", fullQueue(con))
+end
+
+local function loadInto(con, transport)
+	order(transport, CMD.LOAD_UNITS, { con })
+	return waitFor(30, function() return Spring.GetUnitTransporter(con) ~= nil end)
+end
+
+-- A waiting idle constructor is carried away by the user: it stays where it was put down.
+function scenes.transport()
+	local con, foe, sx, sz = holder("transport", 1800, 1500)
+	local x, z = pos(con)
+	local transport = spawn("gunshiptrans", 0, x - 200, z)
+	local loaded = loadInto(con, transport)
+	result("transport.loaded", loaded, "full %s", fullQueue(con))
+	local since = frame
+	local dx, dz = sx - 200, sz + 1100
+	moveOrder(foe, 3500, 700)
+	moveOrder(transport, dx - 900, dz)
+	order(transport, CMD.UNLOAD_UNITS, { dx, Spring.GetGroundHeight(dx, dz), dz, 120 }, CMD.OPT_SHIFT)
+	local carried = 0
+	local down = waitFor(60, function()
+		if Spring.GetUnitTransporter(con) then carried = frame end
+		return not Spring.GetUnitTransporter(con)
+	end)
+	log("transport carried until frame %d (%d frames)", carried, carried - since)
+	result("transport.not_ordered", down and ordersSince(con, since + 5) - ordersSince(con, carried) == 0,
+		"move orders while carried=%d", ordersSince(con, since + 5) - ordersSince(con, carried))
+	local ux, uz = pos(con)
+	log("transport unloaded at %.0f,%.0f full %s", ux, uz, fullQueue(con))
+	order(transport, CMD_RAW_MOVE, point(ux - 900, uz))
+	wait(25 * 30)
+	result("transport.stays", down and distTo(con, ux, uz) < 150 and distTo(con, sx, sz) > 600 and not anyWait(con),
+		"moved since unloading=%.0f distance to origin=%.0f full %s", distTo(con, ux, uz), distTo(con, sx, sz), fullQueue(con))
+end
+
+-- A real trigger of GG.WaitWaitMoveUnit: the transport is destroyed in the air and the constructor hits the ground.
+function scenes.fall()
+	local con, foe = holder("fall", 3000, 2900)
+	local x, z = pos(con)
+	local transport = spawn("gunshiptrans", 0, x - 200, z)
+	local loaded = loadInto(con, transport)
+	order(transport, CMD_RAW_MOVE, point(x - 500, z))
+	wait(75)
+	local _, y = Spring.GetUnitPosition(con)
+	local height = y - Spring.GetGroundHeight(pos(con))
+	local before = gameWaits[con] or 0
+	Spring.SendCommands("luarules destroyunit " .. transport)
+	wait(150)
+	local switches = (gameWaits[con] or 0) - before
+	result("fall.game_switched_wait", loaded and switches >= 2, "height=%.0f wait orders of the game=%d alive=%s full %s",
+		height, switches, tostring(Spring.ValidUnitID(con) and not Spring.GetUnitIsDead(con)), fullQueue(con))
+	moveOrder(foe, 4800, 3300)
+	wait(20 * 30)
+	result("fall.no_permanent_wait", not anyWait(con), "full %s", fullQueue(con))
+end
+
+local created = {}
+
+function widget:UnitCreated(id, udid, team)
+	created[#created + 1] = { id = id, udid = udid, team = team }
+end
+
+-- The commander is upgraded (a morph) while it evades.
+function scenes.morph()
+	local w = rescueWidget()
+	if w then w.options.commandersOn.value = true end
+	local com
+	for _, id in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
+		if UnitDefs[Spring.GetUnitDefID(id)].customParams.dynamic_comm then com = id end
+	end
+	assert(com, "no commander")
+	local x, z = pos(com)
+	local side = x > Game.mapSizeX / 2 and -1 or 1
+	local foe = enemy("cloakraid", x + side * 330, z)
+	local held = waitFor(40, function() return holding(com) end)
+	result("morph.holding", held, "full %s", fullQueue(com))
+	local _, chassisDefs = VFS.Include("LuaRules/Configs/dynamic_comm_defs.lua")
+	local level = Spring.GetUnitRulesParam(com, "comm_level")
+	local chassis = Spring.GetUnitRulesParam(com, "comm_chassis")
+	local owned = Spring.GetUnitRulesParam(com, "comm_module_count") or 0
+	local slots = chassisDefs[chassis].levelDefs[level + 1].upgradeSlots
+	local params = { level, chassis, owned, #slots }
+	for i = 1, owned do params[#params + 1] = Spring.GetUnitRulesParam(com, "comm_module_" .. i) end
+	for i = 1, #slots do params[#params + 1] = slots[i].defaultModule end
+	local from = #created
+	order(com, 31207, params)
+	local started = waitFor(10, function() return Spring.GetUnitRulesParam(com, "morphing") == 1 end)
+	log("morph level=%d chassis=%d started=%s full %s", level, chassis, tostring(started), fullQueue(com))
+	local new
+	local done = waitFor(240, function()
+		if Spring.ValidUnitID(com) and not Spring.GetUnitIsDead(com) then return false end
+		for i = from + 1, #created do
+			local c = created[i]
+			if c.team == Spring.GetMyTeamID() and UnitDefs[c.udid].customParams.dynamic_comm then new = c.id end
+		end
+		return new
+	end)
+	result("morph.finished", started and done, "old=%d new=%s", com, tostring(new))
+	assert(new, "no morphed unit")
+	claimed[new] = nil
+	wait(15)
+	log("morph new unit full %s", fullQueue(new))
+	moveOrder(foe, x + side * 2500, z)
+	wait(25 * 30)
+	result("morph.no_permanent_wait", not anyWait(new), "distance to origin=%.0f full %s", distTo(new, x, z), fullQueue(new))
+	if w then w.options.commandersOn.value = false end
+end
+
+--------------------------------------------------------------------------------
+-- Run "over": the game ends while constructors evade.
+
+local overAt
+
+function widget:GameOver()
+	overAt = frame
+	log("game over frame=%d", frame)
+end
+
+function scenes.over()
+	local con, foe = holder("over", 1500, 1500)
+	local other = spawn("shieldcon", 0, 1500, 2400)
+	-- The game never ends while cheats are on. So own tanks wait beside both enemies, cheats are switched off
+	-- and the tanks then destroy the last enemies, which ends the game the regular way.
+	local fx, fz = pos(foe)
+	local tanks = { spawn("tankheavyassault", 0, fx + 250, fz), spawn("tankheavyassault", 0, 2150, 2400) }
+	for i = 1, #tanks do order(tanks[i], CMD.FIRE_STATE, { 0 }) end
+	wait(30)
+	local foe2 = enemy("shieldraid", 1820, 2400)
+	waitFor(10, function() return ownCount(other) > 0 end)
+	for _, id in ipairs(Spring.GetAllUnits()) do
+		if Spring.GetUnitTeam(id) == 1 and id ~= foe and id ~= foe2 then
+			log("over removes another enemy unit %s", tostring(Spring.GetUnitDefID(id) and UnitDefs[Spring.GetUnitDefID(id)].name))
+			Spring.SendCommands("luarules destroyunit " .. id)
+		end
+	end
+	wait(15)
+	Spring.SendCommands("cheat 0")
+	wait(5)
+	log("over before: holding %s moving %s cheats=%s", fullQueue(con), fullQueue(other),
+		tostring(Spring.IsCheatingEnabled()))
+	for i, target in ipairs({ foe, foe2 }) do
+		order(tanks[i], CMD.FIRE_STATE, { 2 })
+		order(tanks[i], CMD.ATTACK, { target })
+	end
+	local over = waitFor(60, function() return overAt end)
+	result("over.game_over", over, "frame=%s", tostring(overAt))
+	wait(30)
+	wait(150) -- longer than the quiet time after which the widget would send the constructors back
+	local after = overAt or 0
+	result("over.cleaned_up", over and ownCount(con) == 0 and ownCount(other) == 0,
+		"full %s and %s", fullQueue(con), fullQueue(other))
+	result("over.nothing_ordered", over and ordersSince(con, after + 10) + ordersSince(other, after + 10) == 0,
+		"move orders after the end=%d", ordersSince(con, after + 10) + ordersSince(other, after + 10))
+end
+
+--------------------------------------------------------------------------------
+-- Run "perf": 40 constructors and 400 enemies, time and Lua memory used by the widget.
+
+-- Measures every GameFrame call of the widget for "frames" frames. A "pass" is a window of ten frames.
+local function measure(name, frames, limit)
+	local w = rescueWidget()
+	local passes, current, total, peak, peakAlloc, alloc, calls = {}, 0, 0, 0, 0, 0, 0
+	local memSum, memMax = 0, 0
+	local original = w and w.GameFrame
+	local started = frame
+	if w then
+		w.GameFrame = function(self, f)
+			local m0 = collectgarbage("count")
+			local t0 = Spring.GetTimerMicros()
+			original(self, f)
+			local ms = Spring.DiffTimers(Spring.GetTimerMicros(), t0, true, true)
+			local grown = math.max(0, collectgarbage("count") - m0)
+			calls = calls + 1
+			total, alloc = total + ms, alloc + grown
+			peak, peakAlloc = math.max(peak, ms), math.max(peakAlloc, grown)
+			current = current + ms
+			if calls % 10 == 0 then
+				passes[#passes + 1] = current
+				current = 0
+			end
+		end
+	end
+	waitFor(frames, function()
+		local m = collectgarbage("count")
+		memSum, memMax = memSum + m, math.max(memMax, m)
+		return frame >= started + frames
+	end)
+	if w then w.GameFrame = original end
+	table.sort(passes)
+	local sum = 0
+	for _, v in ipairs(passes) do sum = sum + v end
+	local mean = #passes > 0 and sum / #passes or -1
+	local samples = math.floor(frames / 3)
+	local cons, own = 0, 0
+	for _, id in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
+		if UnitDefs[Spring.GetUnitDefID(id)].name == "cloakcon" then
+			cons = cons + 1
+			if ownCount(id) > 0 then own = own + 1 end
+		end
+	end
+	result("perf." .. name, w ~= nil and mean >= 0 and mean < limit,
+		"mean per 10 frames=%.2f ms p95=%.2f ms max=%.2f ms, per frame max=%.2f ms, allocated per 10 frames=%.0f KB" ..
+		" (max one frame %.0f KB), LuaUI memory mean=%.0f MB max=%.0f MB, constructors=%d evading=%d units=%d",
+		mean, passes[math.max(1, math.floor(#passes * 0.95))] or -1, passes[#passes] or -1, peak,
+		calls > 0 and alloc / calls * 10 or -1, peakAlloc, memSum / samples / 1024, memMax / 1024, cons, own,
+		#Spring.GetAllUnits())
+end
+
+function scenes.perf()
+	for i = 0, 3 do
+		Spring.SendCommands(string.format("give 10 cloakcon 0 @%d,%d,%d", 900 + 350 * i,
+			Spring.GetGroundHeight(900 + 350 * i, 900), 900))
+	end
+	wait(90)
+	measure("alone", 300, 5)
+	for i = 0, 7 do
+		local x, z = 3600 + 450 * (i % 4), 2000 + 700 * math.floor(i / 4)
+		Spring.SendCommands(string.format("give 50 cloakraid 1 @%d,%d,%d", x, Spring.GetGroundHeight(x, z), z))
+	end
+	wait(60)
+	local foes = {}
+	for _, id in ipairs(Spring.GetAllUnits()) do
+		if not Spring.IsUnitAllied(id) and UnitDefs[Spring.GetUnitDefID(id)].name == "cloakraid" then
+			foes[#foes + 1] = id
+			order(id, CMD.FIRE_STATE, { 0 })
+			order(id, CMD.MOVE_STATE, { 0 })
+		end
+	end
+	log("perf enemies=%d", #foes)
+	wait(90)
+	measure("far", 600, 5)
+	for i, id in ipairs(foes) do
+		moveOrder(id, 700 + 70 * (i % 25), 1250 + 40 * math.floor(i / 25))
+	end
+	measure("approach", 600, 5)
+	measure("contact", 900, 5)
 end
 
 function widget:UnitDestroyed(id, udid, team, attacker, attackerDef)
