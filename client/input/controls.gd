@@ -88,6 +88,7 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		hovering = false
 		space = false
+		mouse_mods.erase("meta")
 		cancel_drag()
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:
 		hovering = false
@@ -125,7 +126,10 @@ func start_order(type: String) -> void:
 		return
 	if type == "stop":
 		cancel_mode()
-		commands.stop()
+		if meta_held():
+			commands.front_stop()
+		else:
+			commands.stop()
 		return
 	cancel_drag()
 	placement.cancel()
@@ -164,6 +168,8 @@ func _input(event: InputEvent) -> void:
 		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed}
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
+	elif event is InputEventKey and event.keycode == KEY_META:
+		mouse_mods["meta"] = event.pressed  # losgelassen ohne Mausbewegung: nicht weiter gehalten
 	if not drag.is_empty():
 		_drag_input(event)
 	if not pressed:

@@ -77,6 +77,7 @@ func pump(now := Time.get_ticks_msec()) -> void:
 				return
 			outbox.pop_front()
 			send.call(msg)  # ohne Verbindung hinfaellig: die neue beginnt mit leerer Auswahl
+			_sent()
 			continue
 		if not state.can_command():
 			outbox.pop_front()
@@ -87,6 +88,12 @@ func pump(now := Time.get_ticks_msec()) -> void:
 		outbox.pop_front()
 		if not send.call(msg):
 			state.fail_command(msg["id"])
+		_sent()
+
+# Das Zeitfenster zaehlt ab der letzten wirklich gesendeten Zeile, nicht ab Beginn des pump: unter Last liegt
+# das Senden spaeter, und zwei Fenster rueckten sonst naeher als BURST_MS zusammen.
+func _sent() -> void:
+	burst_at = maxi(burst_at, Time.get_ticks_msec())
 
 # Platz im laufenden Zeitfenster belegen.
 func _take(msg: Dictionary, now: int) -> bool:
@@ -182,6 +189,15 @@ func _front(type: String, units: Array, target, queue: bool, right: bool) -> Str
 	var params: Array = [target] if target is int else _list(target)
 	var allowed := units.filter(func(id): return not (target is int and id == target))
 	return _cmd(entry["id"], allowed, params, queue, {"meta": true, "right": right})
+
+# Halt mit gehaltener Leertaste/Meta wie ZK: Stop vorn einreihen, die Warteschlange bleibt. Wie front ohne
+# Katalogeintrag nichts senden.
+func front_stop() -> String:
+	var entry := state.catalog.command("stop")
+	if entry.is_empty():
+		print("Vorn einreihen: Befehl stop nicht im Katalog, nichts gesendet")
+		return ""
+	return cmd(entry["id"], [], false, {"meta": true})
 
 # Flaechenbefehl (gezogener Kreis): cmd mit [x, y, z, Radius].
 func area(type: String, center: Vector3, radius: float, queue := false, options := {}) -> String:
@@ -282,7 +298,9 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 	if queue:
 		msg["queue"] = true
 	if outbox.is_empty() and _take(msg, Time.get_ticks_msec()):
-		if not send.call(msg):
+		var delivered: bool = send.call(msg)
+		_sent()
+		if not delivered:
 			return ""
 	else:
 		outbox.append(msg)

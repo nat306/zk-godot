@@ -15,7 +15,8 @@ const COVERED := ["move", "rawmove", "fight", "patrol", "attack", "stop", "repai
 # ZK blendet diese Befehle ab Werk aus.
 const HIDDEN := ["areaattack", "areaterramex", "canceltarget", "disembark", "excludepad", "guard", "settarget", "wait"]
 # ZK blendet diese Zustaende ab Werk aus (integral_menu_culling.lua; Formationsraenge bleiben ueber Befehle setzbar).
-const HIDDEN_STATES := ["autocalltransport", "formation_rank", "selection_rank"]
+const HIDDEN_STATES := ["autocalltransport", "fireatshields", "formation_rank", "preventoverkill", "selection_rank",
+	"unitai"]
 # Gruppen ab Platz 1, 7 und 13, darin in dieser Reihenfolge.
 const GROUPS := [
 	[0, ["stop", "fight", "rawmove", "patrol", "attack", "jump", "guard", "areaattack"]],

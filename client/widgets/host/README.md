@@ -25,7 +25,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 
 | Teil | Recht | Inhalt |
 | --- | --- | --- |
-| `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `bind(aktion, f)`, Signale `mode_changed`, `setting_changed` | immer | eigene Fläche (ganzes Fenster, Maus geht durch), Anker des Platzes |
+| `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `set_setting(k, wert)` (eigene Einstellung speichern; liefert Fehlertext oder `""`), `bind(aktion, f)`, Signale `mode_changed`, `setting_changed` | immer | eigene Fläche (ganzes Fenster, Maus geht durch), Anker des Platzes |
 | `key_label(aktion)`, `modifiers()`, `enable_key(aktion, an)`, `menu_keys(offen)`, Signal `keys_changed` | immer | Taste zur Beschriftung (auch Kernaktionen), Zusatztasten des laufenden Tastendrucks, eigene Aktion ein- und ausschalten, Kontext `menue` für das eigene Menü |
 | `menu` | `zustand` | `tab`, `show_tab(name)`, Signal `tab_changed`: offener Reiter des Befehlsmenüs, den sich Widgets teilen (`""` Befehle) |
 | `state` | `zustand` | Signale und Lesezugriffe von `world_state.gd`; Werte sind Kopien; `marks()` als schlanke Liste aller Einheiten |

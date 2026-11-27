@@ -23,8 +23,11 @@ func start_build(def: String) -> void:
 func factory(def: String, anzahl: int, remove := false, behind := false) -> void:
 	_commands.factory(def, anzahl, remove, behind)
 
-# Befehl aus dem Befehlskatalog (ID); options: "alt", "ctrl", "meta", "right".
+# Befehl aus dem Befehlskatalog (ID); options: "alt", "ctrl", "meta", "right". Gehaltene Leertaste/Meta setzt
+# "meta" wie bei Klicks in die Welt (vorn einreihen). Zustaende gehen ueber set_state, ohne meta.
 func cmd(command: int, queue := false, options := {}) -> void:
+	if _controls.meta_held():
+		options = options.merged({"meta": true}, true)
 	_commands.cmd(command, [], queue, options)
 
 # Zustandsknopf absolut setzen (ID oder Aktionsname).
