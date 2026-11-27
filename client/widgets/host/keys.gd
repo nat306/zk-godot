@@ -17,7 +17,8 @@ const META := 8
 const MODS := {"ctrl": CTRL, "alt": ALT, "shift": SHIFT, "meta": META}
 const MOD_NAMES := [[CTRL, "Ctrl"], [ALT, "Alt"], [SHIFT, "Shift"], [META, "Meta"]]
 const BRACKETS := {"[": KEY_BRACKETLEFT, "]": KEY_BRACKETRIGHT}
-# Aktionen, die der Kern selbst ausfuehrt: [Name, Standardtasten, Kontext, Shift heisst "anhaengen"].
+# Aktionen, die der Kern selbst ausfuehrt: [Name, Standardtasten, Kontext, Befehl: Shift heisst "anhaengen",
+# Meta "vorn einreihen"].
 const CORE := [
 	["cancel", ["Any+Escape"], "global", false],
 	["rawmove", ["M"], "global", true],
@@ -137,13 +138,15 @@ func current() -> String:
 	return context.call() if context.is_valid() else "global"
 
 # Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Engerer Kontext gewinnt;
-# je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen).
+# je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen) und Meta
+# (vorn einreihen). Tasten eines offenen Menues loesen mit Meta keinen Befehl aus.
 func resolve(event: InputEventKey, where := "") -> String:
 	var live := where == ""
 	if live:
 		where = current()
 	var mods := (CTRL if event.ctrl_pressed else 0) | (ALT if event.alt_pressed else 0) \
 		| (SHIFT if event.shift_pressed else 0) | (META if event.meta_pressed else 0)
+	var extra := SHIFT | META  # Zusatztasten, die ein Befehl neben seiner Belegung annimmt
 	if live and where != "fokus" and not menus.is_empty():
 		var place := event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 		var menu := _find("menue", place, mods, false)
@@ -151,6 +154,8 @@ func resolve(event: InputEventKey, where := "") -> String:
 			menu = _find("menue", place, mods, true)
 		if menu != "":
 			return menu
+		if _find("menue", place, mods & ~META, false) != "" or _find("menue", place, mods & ~META, true) != "":
+			extra = SHIFT
 	var codes := [event.keycode]
 	if event.physical_keycode in BRACKETS.values():  # Klammern auch auf anderen Tastaturlayouts
 		codes.append(event.physical_keycode)
@@ -159,8 +164,9 @@ func resolve(event: InputEventKey, where := "") -> String:
 			var found := _find(ctx, code, mods, false)
 			if found == "":
 				found = _find(ctx, code, mods, true)
-			if found == "" and mods & SHIFT:
-				found = _find(ctx, code, mods & ~SHIFT, false, true)
+			for drop in [SHIFT, META, SHIFT | META]:  # einzeln zuerst: eine Meta-Belegung bleibt bei Shift+Meta
+				if found == "" and drop & extra == drop and mods & drop == drop:
+					found = _find(ctx, code, mods & ~drop, false, true)
 			if found != "":
 				return found
 	return ""

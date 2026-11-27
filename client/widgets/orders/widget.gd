@@ -9,7 +9,9 @@ const PENDING_MS := 1000  # so lange gilt ein gesendeter Zustand ohne Bestaetigu
 var panel: View
 var stale := true
 var listed := {}  # gezeigte Katalogbefehle und Zustaende: Name -> Eintrag aus command_list
-var pending := {}  # gesendete, noch nicht gemeldete Zustaende: Name -> {"value", "until"}
+# Gesendete, noch nicht bestaetigte Zustaende: Name -> {"value", "base" (gemeldet vor dem ersten Druck),
+# "moved" (seither etwas anderes gemeldet), "until"}
+var pending := {}
 
 func start() -> void:
 	panel = View.new()
@@ -113,17 +115,24 @@ func _cycle(name: String, step: int) -> void:
 		var entry: Dictionary = listed[name]
 		var now := Time.get_ticks_msec()
 		var sent: Dictionary = pending.get(name, {})
-		var from: int = sent["value"] if not sent.is_empty() and now < sent["until"] else entry["value"]
-		var value := posmod(from + step, entry["states"].size())
-		pending[name] = {"value": value, "until": now + PENDING_MS}
+		if not sent.is_empty() and now >= sent["until"]:
+			sent = {}
+		var value := posmod(sent.get("value", entry["value"]) + step, entry["states"].size())
+		pending[name] = {"value": value, "base": sent.get("base", entry["value"]),
+			"moved": sent.get("moved", false), "until": now + PENDING_MS}
 		api.intents.set_state(entry["id"], value)
 
 func _forget() -> void:
 	pending.clear()
 
-# Meldet der Katalog den gesendeten Wert, gilt wieder der gemeldete.
+# Meldet der Katalog den gesendeten Wert, gilt wieder der gemeldete. Ist er zugleich der Ausgangswert (zweiter
+# Druck zurueck), zaehlt er erst, nachdem etwas anderes gemeldet war: sonst bestaetigte ein veralteter Katalog.
 func _confirm() -> void:
 	for entry in api.state.command_list():
 		var name: String = entry["action"] if entry["action"] != "" else "cmd%d" % entry["id"]
-		if pending.has(name) and entry.get("value", -1) == pending[name]["value"]:
-			pending.erase(name)
+		if pending.has(name):
+			var sent: Dictionary = pending[name]
+			var value: int = entry.get("value", -1)
+			sent["moved"] = sent["moved"] or value != sent["base"]
+			if sent["moved"] and value == sent["value"]:
+				pending.erase(name)

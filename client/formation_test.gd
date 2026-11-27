@@ -13,11 +13,15 @@ const SOLAR := "energysolar"  # 80 x 80: Schritt 80 + Abstand * 16
 const SPACING_FILE := "user://build_spacing_test.cfg"
 
 var times := []  # Sendezeitpunkt (ms) je Eintrag in sent
+var slow := 0  # so viele folgende Befehle brauchen je 1 ms (Senden unter Last)
 
 func _run() -> void:
 	var inner: Callable = commands.send
 	commands.send = func(m):
 		if m["msg"] == "command":
+			if slow > 0:
+				slow -= 1
+				OS.delay_msec(1)
 			times.append(Time.get_ticks_msec())
 		return inner.call(m)
 	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 2 \
@@ -49,6 +53,7 @@ func _run() -> void:
 	await _front_self()
 	await _alt_line_groups()
 	await _click_mods()
+	await _button_front()
 	await _minimap()
 	_line_cost()
 	await _loss()
@@ -179,6 +184,28 @@ func _pacing() -> void:
 		"nach Spielende wird Wartendes verworfen")
 	own.reset()
 	_check(own.seq == 0, "neue Verbindung beginnt neu")
+	# Jeder Sendeweg zaehlt das Fenster ab dem Ende seines Sendens: sofort, pump mit Befehl, pump mit select.
+	world.phase = "running"
+	for way in ["sofort", "pump Befehl", "pump select"]:
+		own.reset()
+		var done := []
+		own.send = func(_m):
+			OS.delay_msec(20)
+			done.append(Time.get_ticks_msec())
+			return true
+		if way != "sofort":
+			own.burst_at = Time.get_ticks_msec() + 1000000  # volles Fenster: erst einreihen
+			own.burst_lines = Commands.BURST_LINES
+		if way == "pump select":
+			world.select([])
+		else:
+			own.ground("move", Vector3(100, 0, 100))
+		if way != "sofort":
+			own.burst_at = -Commands.BURST_MS
+			own.pump()
+		_check(done.size() == 1 and own.burst_at >= done[0], "Sendefenster ab letzter Zeile (%s): %d, gesendet %s" \
+			% [way, own.burst_at, done])
+		world.select([CON])
 
 # ---- Bedienung
 
@@ -237,6 +264,9 @@ func _large_group() -> void:
 	await _shot("f1-linie")
 	commands.burst_at = -Commands.BURST_MS  # frisches Fenster, unabhaengig vom select davor
 	var begin := Time.get_ticks_msec()
+	# Das erste Fenster sendet langsam, das zweite sofort: zaehlte das Fenster ab seinem Beginn statt ab der
+	# letzten gesendeten Zeile, laegen die letzte Zeile des einen und des naechsten unter BURST_MS auseinander.
+	slow = Commands.BURST_LINES
 	_button(at, RIGHT, false)
 	print("TEST info: Loslassen mit %d Einheiten rechnet und stellt ein in %d ms" % [ARMY, Time.get_ticks_msec() - begin])
 	_check(not view.formation.visible, "Vorschau verschwindet")
@@ -948,6 +978,101 @@ func _click_mods() -> void:
 	_check(sent.size() == before + 1 and _circle_is(_last(), 30100, Vector3(2000, 0, 2300), 0.0) \
 		and _last().get("ctrl") == true and not _last().has("alt"), "Klick ohne Kreis mit Ctrl: %s" % [_since(before)])
 	await _drain(first)
+
+# Knoepfe des Befehlsmenues (widgets/orders) mit Leertaste oder Meta: vorn einreihen wie in der Welt.
+func _button_front() -> void:
+	state.select([CON])
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _descs([[0, "stop", "icon", [CON]], [31109, "rawmove", "icon_map", [CON]], [31000, "selfd", "icon", [CON]],
+		[34220, "priority", "icon_mode", [CON], ["Low", "Normal", "High"]]])
+	main.set_process(false)  # sonst ersetzt die Antwort des Mocks den Katalog
+	var panel: Control = main.host.widget("orders").panel
+	var first := sent.size()
+	var before := sent.size()
+	await _tile(panel.tiles, "selfd")
+	await _tile(panel.tiles, "stop")
+	_check(sent.size() == before + 2 and _since(before)[0] == {"msg": "command", "type": "cmd", "cmd": 31000,
+		"params": [], "units": [CON]} and _last()["type"] == "stop", "ohne Leertaste wie bisher: %s" % [_since(before)])
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _tile(panel.tiles, "selfd")
+	await _tile(panel.tiles, "selfd", LEFT, {"shift": true})
+	await _tile(panel.tiles, "stop")
+	await _key(KEY_S)
+	var list := _since(before)
+	_check(list.size() == 4 and list.all(func(m): return m["type"] == "cmd" and m.get("meta") == true \
+		and m["units"] == [CON] and m["params"].is_empty()) and list.map(func(m): return int(m["cmd"])) == [31000,
+		31000, 0, 0] and list[1].get("queue") == true and not list[0].has("queue"),
+		"Leertaste: Sofortbefehl, Halt-Knopf und Taste S vorn: %s" % [list])
+	before = sent.size()
+	await _tile(panel.state_tiles, "priority")
+	_check(sent.size() == before + 1 and _last().get("cmd") == 34220 and not _last().has("meta"),
+		"Zustandsknopf ohne meta: %s" % [_since(before)])
+	# Zielbefehl: Knopf, dann Klick aufs Ziel.
+	await _tile(panel.tiles, "move")
+	before = sent.size()
+	var spot := Vector3(2000, 0, 2300)
+	await _click(_screen_of(spot))
+	_check(sent.size() == before + 1 and _cmd_message([CON], 31109, spot, {}, _since(before)[0]),
+		"Bewegen-Knopf, Ziel mit Leertaste: vorn %s" % [_since(before)])
+	_hold(KEY_SPACE, false)
+	before = sent.size()
+	await _tile(panel.tiles, "selfd", LEFT, {"meta": true})
+	await _tile(panel.tiles, "stop", LEFT, {"meta": true})
+	_check(sent.size() == before + 2 and _since(before).all(func(m): return m.get("meta") == true \
+		and m["type"] == "cmd"), "Meta am Mausklick ebenso: %s" % [_since(before)])
+	_hold(KEY_META, true)
+	_hold(KEY_META, false)
+	before = sent.size()
+	await _key(KEY_S)
+	_check(sent.size() == before + 1 and _last()["type"] == "stop", "Meta losgelassen: S leert wieder")
+	# Meta wie vom Betriebssystem: die Taste selbst, dann jedes weitere Tastenereignis mit gesetztem Flag.
+	for run in [[true, false], [true, true], [false, false]]:  # [Meta-Taste gemeldet, Shift]
+		if run[0]:
+			_hold(KEY_META, true)
+		before = sent.size()
+		await _key(KEY_S, {"meta": true, "shift": run[1]})
+		_check(sent.size() == before + 1 and _last()["type"] == "cmd" and _last()["cmd"] == 0 and _last().get("meta") == true \
+			and _last()["units"] == [CON], "Meta+S (Meta-Ereignis %s, Shift %s): Stop vorn %s" % [run[0], run[1], _since(before)])
+		_hold(KEY_META, false)
+	before = sent.size()
+	await _key(KEY_S)
+	_check(sent.size() == before + 1 and _last()["type"] == "stop", "danach S ohne Meta: leert wieder")
+	_hold(KEY_META, true)
+	await _key(KEY_M, {"meta": true})
+	_check(controls.order == "move", "Meta+M: Zielwahl Bewegen")
+	before = sent.size()
+	await _click(_screen_of(spot), LEFT, {"meta": true})
+	_hold(KEY_META, false)
+	_check(sent.size() == before + 1 and _cmd_message([CON], 31109, spot, {}, _since(before)[0]),
+		"Meta+M, Ziel mit Meta: vorn %s" % [_since(before)])
+	for run in [[2000, KEY_A, "fight"], [2000, KEY_P, "patrol"], [2000, KEY_F, "attack"], [CON, KEY_R, "repair"],
+			[CON, KEY_E, "reclaim"]]:
+		controls.cancel_mode()
+		state.select([run[0]])
+		await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]]])
+		_hold(KEY_META, true)
+		await _key(run[1], {"meta": true})
+		_hold(KEY_META, false)
+		_check(controls.order == run[2], "Meta+%s: Zielwahl %s (%s)" % [OS.get_keycode_string(run[1]), run[2], controls.order])
+	controls.cancel_mode()
+	state.select([CON])
+	await _descs([[31000, "selfd", "icon", [CON]]])
+	_hold(KEY_META, true)
+	before = sent.size()
+	await _key(KEY_S, {"meta": true})
+	_hold(KEY_META, false)
+	_check(sent.size() == before, "Meta+S ohne Stop im Katalog: nichts gesendet")
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _key(KEY_S)
+	_hold(KEY_SPACE, false)
+	_check(sent.size() == before, "Stop fehlt im Katalog: nichts gesendet, kein ersetzender Befehl")
+	main.set_process(true)
+	# Der Mock kennt selfd und Stop nicht und lehnt sie ab: jede Nachricht ist angenommen oder abgelehnt.
+	await _until(func(): return commands.outbox.is_empty() and sent.slice(first).filter(func(m):
+		return accepted.has(m["id"])).size() + rejected.size() >= sent.size() - first, "alle beantwortet")
+	rejected.clear()
 
 # ---- Minimap (widgets/minimap ueber widgets/host/api_intents.gd)
 

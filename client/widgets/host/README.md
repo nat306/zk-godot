@@ -25,7 +25,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 
 | Teil | Recht | Inhalt |
 | --- | --- | --- |
-| `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `bind(aktion, f)`, Signale `mode_changed`, `setting_changed` | immer | eigene Fläche (ganzes Fenster, Maus geht durch), Anker des Platzes |
+| `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `set_setting(k, wert)` (eigene Einstellung speichern; liefert Fehlertext oder `""`), `bind(aktion, f)`, Signale `mode_changed`, `setting_changed` | immer | eigene Fläche (ganzes Fenster, Maus geht durch), Anker des Platzes |
 | `key_label(aktion)`, `modifiers()`, `enable_key(aktion, an)`, `menu_keys(offen)`, Signal `keys_changed` | immer | Taste zur Beschriftung (auch Kernaktionen), Zusatztasten des laufenden Tastendrucks, eigene Aktion ein- und ausschalten, Kontext `menue` für das eigene Menü |
 | `menu` | `zustand` | `tab`, `show_tab(name)`, Signal `tab_changed`: offener Reiter des Befehlsmenüs, den sich Widgets teilen (`""` Befehle) |
 | `state` | `zustand` | Signale und Lesezugriffe von `world_state.gd`; Werte sind Kopien; `marks()` als schlanke Liste aller Einheiten; `paused`, `commanders()`, `startbox()` |
@@ -38,7 +38,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 
 ## Tasten
 
-Schreibweise `A`, `Up`, `[`, `Ctrl+Tab`, `Shift+]`, `Any+PageUp` (mit jeder Zusatztaste). Kontexte `global`, `zielwahl`, `platzierung`, `fokus` (Texteingabe: nur `fokus`-Tasten), `menue` (offenes Menü: geht allen außer `fokus` vor, gilt nach der Lage der Taste); der engere gewinnt, dieselbe Taste zweimal im selben Kontext ist ein Fehler. Bei Befehlen heißt Shift «anhängen» und trifft dieselbe Aktion. `[` und `]` gelten auch nach der Lage der Taste.
+Schreibweise `A`, `Up`, `[`, `Ctrl+Tab`, `Shift+]`, `Any+PageUp` (mit jeder Zusatztaste). Kontexte `global`, `zielwahl`, `platzierung`, `fokus` (Texteingabe: nur `fokus`-Tasten), `menue` (offenes Menü: geht allen außer `fokus` vor, gilt nach der Lage der Taste); der engere gewinnt, dieselbe Taste zweimal im selben Kontext ist ein Fehler. Bei Befehlen heißt Shift «anhängen» und Meta «vorn einreihen»; beides trifft dieselbe Aktion (eine genaue Belegung geht vor; Tasten eines offenen Menüs lösen mit Meta keinen Befehl aus). `[` und `]` gelten auch nach der Lage der Taste.
 
 `keys.rebind(aktion, [tasten])`, `reset(aktion)`, `reset_all()` und `settings.set_value`, `reset`, `reset_widget` liefern einen Fehlertext oder `""`; bei einem Fehler bleibt alles, wie es war.
 

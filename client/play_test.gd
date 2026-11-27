@@ -116,6 +116,7 @@ func _button(at: Vector2, index: int, pressed: bool, mods := {}) -> void:
 	e.shift_pressed = mods.get("shift", false)
 	e.ctrl_pressed = mods.get("ctrl", false)
 	e.alt_pressed = mods.get("alt", false)
+	e.meta_pressed = mods.get("meta", false)
 	e.double_click = mods.get("double", false)
 	get_viewport().push_input(e, true)
 
@@ -144,6 +145,7 @@ func _key(code: Key, mods := {}) -> void:
 	e.shift_pressed = mods.get("shift", false)
 	e.ctrl_pressed = mods.get("ctrl", false)
 	e.alt_pressed = mods.get("alt", false)
+	e.meta_pressed = mods.get("meta", false)
 	if mods.has("printed"):  # anderes Tastaturlayout: aufgedruckte Taste an der Lage "code"
 		e.keycode = mods["printed"]
 	get_viewport().push_input(e, true)
@@ -642,7 +644,8 @@ func _command_filters(original: Dictionary) -> void:
 		and panel.commands.get_child_count() == 5 and panel.state_tiles.keys() == ["retreat"],
 		"nichts Fremdes, Ausgeblendetes oder Doppeltes: %s %s %d" % [panel.tiles.keys(), panel.state_tiles.keys(),
 		panel.commands.get_child_count()])
-	var hidden := ["selection_rank", "autocalltransport", "formation_rank"]
+	var hidden := ["selection_rank", "autocalltransport", "formation_rank", "unitai", "fireatshields",
+		"preventoverkill"]
 	for i in hidden.size():
 		extra.append(toggle.call(34200 + i, hidden[i]))
 	var names := ["retreat"]
@@ -733,6 +736,23 @@ func _state_lag() -> void:
 	state.select([CON, RAIDS[0]])
 	state.select([CON])
 	await press.call(2, "gemeldeter Wert gilt nach Wechsel der Auswahl")
+	# Zurueck zum Ausgangswert (links, rechts): der veraltete Katalog mit eben diesem Wert bestaetigt nicht.
+	var back := func():
+		state.select([CON, RAIDS[0]])
+		state.select([CON])
+		report.call(1)
+		await press.call(2, "hin")
+		await _tile(panel.state_tiles, "priority", MOUSE_BUTTON_RIGHT)
+		_check(_last().get("params") == [1], "zurueck zum Ausgangswert: %s" % [_last()])
+	await back.call()
+	report.call(1)
+	report.call(2)  # erst der erste Druck ist angekommen
+	await press.call(2, "veralteter Ausgangswert bestaetigt nicht")
+	await back.call()
+	report.call(2)
+	report.call(1)
+	report.call(0)
+	await press.call(1, "nach Zwischenwert und Ausgangswert gilt wieder der gemeldete")
 	state.handle(original)
 	main.set_process(true)
 	var id: String = commands.set_state("priority", 1)
