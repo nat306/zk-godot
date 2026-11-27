@@ -11,13 +11,13 @@ Tests für Protokoll, Bridge, Client und Asset-Konverter:
 
 ## Widget-Regeln
 
-`test_widget_rules.py` prüft erst sich selbst (erlaubte Fälle ohne Befund, je Regel Gegenbeispiele an erfundenen Widgets in `$TMPDIR`), dann den Stand unter `--root`. Jeder Befund ist eine Zeile `FAIL W<n> <Datei>:<Zeile>: <Grund>`, Exit 1. Jeder Ordner unter `client/widgets/` außer `shared/` und `host/` gilt als Widget; ohne Widgets bleiben nur die Regeln für `shared/`, `host/` und die Bridge wirksam.
+`test_widget_rules.py` prüft erst sich selbst (erlaubte Fälle ohne Befund, je Regel Gegenbeispiele an erfundenen Widgets in `$TMPDIR`), dann den Stand unter `--root`. Jeder Befund ist eine Zeile `FAIL W<n> <Datei>:<Zeile>: <Grund>`, Exit 1. Jeder Ordner unter `client/widgets/` außer `shared/` und `host/` gilt als Widget; ohne Widgets bleiben nur die Regeln für `shared/`, `host/`, den übrigen Client und die Bridge wirksam. Die Widget-Regeln gelten für jedes Widget ohne Ausnahmeliste; übergangen werden nur versteckte Dateien und Godots Beiwerk (`.uid`, `.import`). `shared/` und `host/` sind nach ADR 0011 keine Widgets; die Prüfwidgets in `client/host_test/` sind Testdaten (teils absichtlich fehlerhaft) und liegen deshalb nicht unter `client/widgets/`.
 
 | Regel | Geprüft |
 | --- | --- |
-| W1 | `widget.json`, `widget.gd`, `README.md` (nennt Zweck, Vorlage, Funktionen, Abweichungen); Manifestfelder; Platz aus der Liste des Hosts, je Platz höchstens ein `default` an; Basisklasse; nur `.gd`/`.tscn`/`.tres` als Code |
+| W1 | `widget.json`, `widget.gd`, `README.md` (nennt Zweck, Vorlage, Funktionen, Abweichungen); Manifestfelder; Platz aus der Liste des Hosts, je Platz höchstens ein `default` an; Basisklasse; nur `.gd`/`.tscn`/`.tres` als Code; nichts unter `client/ui/` |
 | W2 | keine `_input`-Callins und `Input`-Abfragen, keine Schreibzugriffe auf `state`/`zustand`, keine selbst gebaute `command`-Nachricht, keine Suche nach fremden Knoten |
-| W3 | `preload`/`load` nur mit fester Zeichenkette aus eigenem Ordner, `shared/`, `host/api*`; keine fremden Pfade, `class_name`, Autoloads, Wurzelzugriffe, Datei-, Netz- und Prozessklassen; `shared/` und `host/` nennen kein Widget |
+| W3 | `preload`/`load` nur mit fester Zeichenkette aus eigenem Ordner, `shared/`, `host/api*`; keine fremden Pfade, `class_name`, Autoloads, Wurzelzugriffe, Datei-, Netz- und Prozessklassen; außerhalb der Widgets nennt kein Code eines (`shared/`, `host/` und der übrige Client samt Tests, auch `main.gd`) |
 | W4 | `rechte` nur aus der Liste; Host lädt nichts aus `user://widgets/` und kein Skript aus `user://` |
 | W5 | kein `KEY_*`/`InputEventKey`; `tasten` mit `<id>.<name>`, Taste, Kontext; keine doppelte Standardtaste (im Widget und unter allen mit `default` an); `api.bind("…")` nur deklarierte Aktionen |
 | W6 | Felder und Typen der `einstellungen`; `api.setting("…")` nur deklarierte; keine eigenen Dateien |

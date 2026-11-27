@@ -15,6 +15,7 @@ const Commands := preload("res://state/commands.gd")
 const WorldView := preload("res://view/world_view.gd")
 const Placement := preload("res://input/placement.gd")
 const Formation := preload("res://input/formation.gd")
+const SelectionBox := preload("res://input/selection_box.gd")
 const Keys := preload("res://widgets/host/keys.gd")
 const ZOOM_STEP := 1.15
 const PAN_SPEED := 0.9  # Anteil des Kameraabstands je Sekunde
@@ -44,7 +45,7 @@ var press_at := Vector2.ZERO
 var boxing := false
 var mouse := Vector2.ZERO
 var hovering := false    # Zeiger wurde im Fenster bewegt und hat es nicht verlassen
-var box: Control = null  # Anzeige des Auswahlrahmens (ui/selection_box.gd)
+var box: SelectionBox = null  # Anzeige des Auswahlrahmens, ohne add_box() keine
 # Laufende Geste, leer: keine. {"button" (gedrueckte Taste), "right" (zaehlt als Rechtsklick), "type"
 # (move, fight, patrol, attack, build oder "area"), "order" (Flaechenbefehl), "at" (Bildschirm), "point"
 # (Boden), "target" (Einheit), "shift", "alt", "ctrl" (laufend), "units" (Auswahl beim Druecken), "dragged",
@@ -69,6 +70,11 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 				var error: String = keys.define(entry[0], entry[1], entry[2], entry[2] == "global")
 				if error != "":
 					push_warning(error)
+
+# Auswahlrahmen anlegen, auf dem HUD (blendet mit ihm aus).
+func add_box(hud: Node) -> void:
+	box = SelectionBox.new()
+	hud.add_child(box)
 
 func reset() -> void:
 	follow_start = true
