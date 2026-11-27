@@ -20,8 +20,8 @@ func start_order(name: String) -> void:
 func start_build(def: String) -> void:
 	_controls.start_build(def)
 
-func factory(def: String, anzahl: int, remove := false, front := false) -> void:
-	_commands.factory(def, anzahl, remove, front)
+func factory(def: String, anzahl: int, remove := false, behind := false) -> void:
+	_commands.factory(def, anzahl, remove, behind)
 
 # Befehl aus dem Befehlskatalog (ID); options: "alt", "ctrl", "meta", "right".
 func cmd(command: int, queue := false, options := {}) -> void:

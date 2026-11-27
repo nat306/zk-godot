@@ -1349,7 +1349,7 @@ local function handleCommand(msg)
   if kind == "cmd" and not (isInteger(msg.cmd) and msg.cmd >= 0 and msg.cmd < 2 ^ 31) then
     return sendError("bad_cmd", "cmd: Befehls-ID als ganze Zahl ab 0", id)
   end
-  local flags = (kind == "factory" and { "queue", "remove", "front" })
+  local flags = (kind == "factory" and { "queue", "remove", "front", "behind" })
     or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right" })
     or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
   for _, name in ipairs(flags) do
@@ -1365,6 +1365,9 @@ local function handleCommand(msg)
   end
   if kind == "factory" and not (isInteger(count) and count >= 1 and count <= MAX_COUNT) then
     return sendError("bad_param", "count: 1 bis 100", id)
+  end
+  if kind == "factory" and msg.behind and (msg.remove or msg.front) then
+    return sendError("bad_param", "behind nicht mit remove oder front", id)
   end
 
   local cmdParams
@@ -1449,6 +1452,17 @@ local function handleCommand(msg)
     params = { x, Spring.GetGroundHeight(x, z), z }
   end
 
+  -- ZK "Alt Inserts Behind" (gui_chili_integral_menu.lua, ClickFunc): ohne Dauerauftrag der ersten
+  -- Fabrik hinter deren laufenden Bau (Position 1), nur in diese; mit Dauerauftrag Engine-Alt fuer alle.
+  local behind, repeating = false, false
+  if kind == "factory" and msg.behind then
+    repeating = select(4, Spring.GetUnitStates(able[1], false, true)) and true or false
+    behind = not repeating
+    if behind then
+      for i = #able, 2, -1 do skipped[#skipped + 1] = table.remove(able, i) end
+    end
+  end
+
   local engineID
   if kind == "cmd" then engineID = msg.cmd
   else engineID = buildDef and -buildDef.id or CMD[ENGINE_CMD[kind]] end
@@ -1459,8 +1473,13 @@ local function handleCommand(msg)
   if msg.right and RIGHT_TYPES[kind] then coded = coded + CMD.OPT_RIGHT end
   if msg.queue then coded = coded + CMD.OPT_SHIFT end
   local steps = { coded }
-  if kind == "factory" then
-    steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
+  if behind then
+    -- Wie ZK je Stueck ein Einfuegen; Ctrl am INSERT meint die Bauschlange (nicht den Sammelpunkt).
+    params, engineID, steps = { 1, engineID, 0 }, CMD.INSERT, {}
+    for i = 1, count do steps[i] = CMD.OPT_ALT + CMD.OPT_CTRL end
+  elseif kind == "factory" then
+    steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0)
+      + ((msg.front or repeating) and CMD.OPT_ALT or 0))
   end
   -- Auswahl spiegeln (W12): waehrend des Befehls sind genau seine Einheiten gewaehlt, danach
   -- wieder die Auswahl des Clients.

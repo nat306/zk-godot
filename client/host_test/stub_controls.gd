@@ -24,5 +24,5 @@ func cancel_mode() -> void:
 	order = ""
 	mode_changed.emit()
 
-func factory(def: String, anzahl: int, remove := false, front := false) -> void:
-	calls.append(["factory", def, anzahl, remove, front])
+func factory(def: String, anzahl: int, remove := false, behind := false) -> void:
+	calls.append(["factory", def, anzahl, remove, behind])
