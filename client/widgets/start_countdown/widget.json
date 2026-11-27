@@ -1,0 +1,14 @@
+{
+	"id": "start_countdown",
+	"api": 1,
+	"platz": "start_countdown",
+	"ebene": 45,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaRules/Gadgets/init_auto_ready.lua"],
+		"version": "v1.14.10.3"
+	}
+}

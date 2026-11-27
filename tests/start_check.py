@@ -3,6 +3,7 @@
 Spielt den Client auf 127.0.0.1:47800 und prueft die Nachrichten gegen den Vertrag. startpos: die Partie
 verlangt eine Startposition (StartPosType=2); pause: sie verlangt keine. Zeilen PASS und FAIL; Exit 0 nur
 ohne FAIL.
+Both modes also check the start phase (game.start) against the engine's countdown of GameStartDelay=15.
 
   python3 -B tests/start_check.py --mode startpos|pause [--port 47800]"""
 import argparse, json, os, socket, sys, time
@@ -29,6 +30,35 @@ def commander(b):
 
 def in_area(boxes, x, z):
     return any(inside([tuple(c) for c in box], x, z) for box in boxes)
+
+def start_phase(games, mode):
+    """games: (arrival, message) of every game message until the match started."""
+    seen = [(at, m.get("start")) for at, m in games if m["phase"] == "pregame"]
+    stages = []
+    for _, start in seen:
+        if start and (not stages or stages[-1] != start["stage"]):
+            stages.append(start["stage"])
+    counted = [(at, s["countdown"]) for at, s in seen if s and s["stage"] == "countdown"]
+    values = [n for _, n in counted]
+    print("start phase: stages %s, countdown %s" % (stages, values), flush=True)
+    if mode == "startpos":
+        verdict("start: choose, then starting, then countdown", stages == ["choose", "starting", "countdown"], str(stages))
+    else:
+        # The engine says "Choose start pos" until the own player is ready, also without a choice.
+        verdict("start: ends with the countdown, choose at most at the beginning",
+                stages[-1:] == ["countdown"] and "choose" not in stages[1:], str(stages))
+    verdict("alone: no list of players", all("waiting" not in s for _, s in seen if s), json.dumps(seen[:3]))
+    if not verdict("countdown reports every second from 14 or 15 down to 0",
+                   bool(values) and values[0] in (14, 15) and values == list(range(values[0], -1, -1)), str(values)):
+        return
+    steps = [b[0] - a[0] for a, b in zip(counted[1:], counted[2:])]  # the first value lasts only a part
+    verdict("countdown steps one second apart", all(0.7 < d < 1.3 for d in steps),
+            "%.2f to %.2f s" % (min(steps), max(steps)))
+    running = next(at for at, m in games if m["phase"] == "running")
+    verdict("match starts when the countdown has run out", 0 <= running - counted[-1][0] < 3,
+            "%.2f s after 0, %.1f s after %d" % (running - counted[-1][0], running - counted[0][0], values[0]))
+    verdict("no start phase in the running match",
+            all("start" not in m for _, m in games if m["phase"] != "pregame"))
 
 def start_position(b, boxes_seen):
     """Wahl vor Spielbeginn; gibt die zuletzt bestaetigte Stelle zurueck."""
@@ -126,12 +156,15 @@ def run(port, mode):
         srv.settimeout(600)
         b = Bridge(srv)
     boxes, games = [], []  # alle startbox- und game-Nachrichten
+    timed = []             # (arrival, game message)
     read = b.read
 
     def reading(timeout=30):
         m = read(timeout)
         if m["msg"] in ("startbox", "game"):
             (boxes if m["msg"] == "startbox" else games).append(m)
+            if m["msg"] == "game":
+                timed.append((time.monotonic(), m))
             print(m["msg"], json.dumps(m)[:400], flush=True)
         return m
 
@@ -148,6 +181,7 @@ def run(port, mode):
     if chosen_at:
         print("Spielbeginn %.1f s nach der letzten Wahl" % (time.monotonic() - chosen_at), flush=True)
     b.sleep(8)
+    start_phase(timed, mode)
     if mode == "startpos":
         closed = {"protocol_version": 6, "msg": "startbox", "open": False, "boxes": [], "points": []}
         verdict("Wahl geschlossen", boxes[-1] == closed and sum(not m["open"] for m in boxes) == 1,

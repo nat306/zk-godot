@@ -78,8 +78,8 @@ class ClientPlay(unittest.TestCase):
         self.run_client("--commander-test", "skirmish", ["--pregame", "240"])
 
     def test_start(self):
-        """Startposition und Pause (client/start_test.gd): genaue Nachrichten, Anzeige nach gemeldetem Stand."""
-        self.run_client("--start-test", "skirmish", ["--pregame", "240", "--startpos"])
+        """Start position, start countdown and pause (client/start_test.gd): exact messages, display follows the reported state."""
+        self.run_client("--start-test", "skirmish", ["--pregame", "240", "--startpos", "--countdown", "5"])
 
     def test_formation(self):
         """Befehlslinien und Bauzeile (client/formation_test.gd) mit mehr als 256 Einheiten."""

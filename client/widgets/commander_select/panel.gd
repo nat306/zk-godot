@@ -15,6 +15,7 @@ const LABEL := 24.0
 const COLUMNS := 6
 const CHIP := 52.0
 const CHIP_TOP := 160.0  # wie der Seitenknopf des Zero-K-Fensters
+const CARD_TOP := 266.0  # a taller card starts below the start countdown while there is room
 
 class Choice extends Tile:
 	var id := ""
@@ -139,5 +140,7 @@ func _clicked(button: int, _event: InputEventMouseButton, id: String) -> void:
 
 func _process(_delta: float) -> void:
 	var view := get_viewport_rect().size
-	card.position = ((view - card.size) / 2.0).round()
+	var at := ((view - card.size) / 2.0).round()
+	at.y = maxf(at.y, minf(CARD_TOP, view.y - card.size.y - PAD))
+	card.position = at
 	reopen.position = Vector2(view.x - CHIP - 8, CHIP_TOP)

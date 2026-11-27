@@ -37,6 +37,9 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   offered identifiers. Spectators, replays, a fixed commander (`staticcomm`) and missions get no
   choice. How long the phase lasts is set by `GameStartDelay` in the start script (engine
   default about 4 s).
+- Start phase: before the match `game.start` carries what Zero-K's start text shows (stage,
+  countdown seconds, players waited for), taken from `widget:GameSetup`. The call-in must return
+  nothing: Zero-K's gadget `init_auto_ready.lua` runs after it and marks players ready.
 - Start position: only if the match requires it (`startPosType` = 2) and the game has not begun,
   the bridge reports `startbox` to the player (areas and Zero-K start points of the own alliance
   team, own choice) and passes `startpos` on with `Spring.RequestStartPosition`. A position

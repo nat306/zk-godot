@@ -15,7 +15,7 @@ Widget host after ADR 0011 (W1–W8, W11 without engine options). `main.gd` call
 Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer, higher lies in front), `default` (`true`/`false` or `"an"`/`"aus"`), `rechte`, `tasten`, `einstellungen`, `vorlage`.
 
 - `id`: folder name, equal to the slot or `<slot>_<suffix>`.
-- `platz`: `build_menu`, `orders`, `economy`, `selection`, `minimap`, `settings`, `keys`, `game_end`, `debug_perf`, `commander_select`, `pause`, `start_position`, `menu`.
+- `platz`: `build_menu`, `orders`, `economy`, `selection`, `minimap`, `settings`, `keys`, `game_end`, `debug_perf`, `commander_select`, `pause`, `start_position`, `start_countdown`, `menu`.
 - `rechte`: `zustand`, `absichten`, `welt`, `bilder`, `engine_optionen` (still without effect).
 - `tasten`: list `{"aktion": "<id>.<name>", "taste": "Ctrl+E" | ["…"], "kontext": …}` (`standard` also possible instead of `taste`), or object action -> `{taste, kontext}`.
 - `einstellungen`: list `{schluessel, typ, standard, pfad, quelle, bereich}`; `typ` `bool`, `zahl` (`bereich` either `[min, max]` or `[min, max, schritt]`; the step applies only to the display), `auswahl` (`bereich` is the choice), `farbe` (`"#rrggbb"`), `taste`. `quelle` is `godot`; `engine` is rejected until there are engine options. `aktiv` is reserved.
@@ -28,7 +28,7 @@ Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer, higher lies in
 | `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `set_setting(k, wert)` (store own setting; returns an error text or `""`), `bind(aktion, f)`, signals `mode_changed`, `setting_changed` | always | own area (whole window, mouse passes through), anchor of the slot |
 | `key_label(aktion)`, `modifiers()`, `enable_key(aktion, an)`, `menu_keys(offen)`, signal `keys_changed` | always | key for the label (also core actions), extra modifiers of the running key press, switch an own action on and off, context `menue` for the own menu |
 | `menu` | `zustand` | `tab`, `show_tab(name)`, signal `tab_changed`: open tab of the command menu shared by widgets (`""` commands); `corner`: width occupied at the bottom right (minimap on the right) |
-| `state` | `zustand` | signals and read access of `world_state.gd`; values are copies; `marks()` as a lean list of all units; `paused`, `commanders()`, `startbox()` |
+| `state` | `zustand` | signals and read access of `world_state.gd`; values are copies; `marks()` as a lean list of all units; `paused`, `commanders()`, `startbox()`, `start_phase` |
 | `map` | `zustand` | `frame()` camera corners in map coordinates; `picture()` top view of the map, only with the extra right `bilder`, otherwise null; `sight_texture()` sight grid (R sight, G radar, B own jammer, A explored; read only), null while unknown; `sight_area()` covered area in elmos; `fog_on()` fog overall on (Ctrl+L), signal `sight_changed`; `ground(Vector2)` terrain point above a map location |
 | `intents` | `absichten` | `select`, `start_order`, `start_build`, `factory`, `cancel`, `cancel_drag` (only the running drag gesture), for maps `camera_to`, `map_command`, `map_target`, `choose_commander`, `set_paused`, `choose_start`, `quit` (quit the client), `confine_mouse` (keep the pointer in the window), plus `cmd` and `set_state` (command catalog), `show_fog` (show switched-off fog again) |
 | `world` | `welt` | own `Node3D` in the world |

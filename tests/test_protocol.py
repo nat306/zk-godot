@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vertragstests v6: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
-import copy, json, os, re, socket, subprocess, sys
+import copy, json, os, re, socket, subprocess, sys, threading
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -114,6 +114,20 @@ def apply_sight(cells, sight, size):
         cells[row] = values[:cols]
     return cells
 
+def check_start(msg):
+    """game.start: only before the match; countdown exactly with its stage; waiting never empty."""
+    v = msg["start"]
+    if msg["phase"] != "pregame" or not isinstance(v, dict) or set(v) - {"stage", "countdown", "waiting"}:
+        return False
+    if v.get("stage") not in ("choose", "waiting", "starting", "countdown"):
+        return False
+    if ("countdown" in v) != (v["stage"] == "countdown") or "countdown" in v and not is_count(v["countdown"]):
+        return False
+    waiting = v.get("waiting")
+    return "waiting" not in v or v["stage"] != "starting" and isinstance(waiting, list) and bool(waiting) and all(
+        isinstance(w, dict) and set(w) == {"name", "state"} and isinstance(w["name"], str)
+        and w["state"] in ("notready", "missing") for w in waiting)
+
 def check(msg, name):
     version = msg.get("protocol_version")
     errs = [] if version == 6 and not isinstance(version, bool) else ["%s: protocol_version" % name]
@@ -149,6 +163,7 @@ def check(msg, name):
     elif kind == "game":
         if msg["phase"] not in ("pregame", "running", "over"): errs.append("%s: phase" % name)
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
+        if "start" in msg and not check_start(msg): errs.append("%s: start" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)
@@ -700,6 +715,53 @@ def test_start_position():
         assert other.startbox_change() == []  # Partie verlangt keine bzw. nicht waehlbar: keine Meldung
         refused(other, startpos([800, 0, 2000]), "no_choice")
     refused(mb.create("skirmish"), startpos("x"), "no_choice")  # Reihenfolge: Wahl vor target
+
+def test_start_phase():
+    """game.start: reported on change before the match, gone with the match; invalid forms are rejected."""
+    b = mb.create("skirmish").pregame()
+    assert "start" not in b.game()
+    waiting = [{"name": "anna", "state": "notready"}, {"name": "bert", "state": "missing"}]
+    sent = []
+    for args in (("choose", None, waiting), ("starting",), ("countdown", 12), ("countdown", 12), ("countdown", 0)):
+        sent += b.announce(*args)
+    assert [m["start"]["stage"] for m in sent] == ["choose", "starting", "countdown", "countdown"], sent
+    assert sent[0]["start"]["waiting"] == waiting and sent[-1]["start"] == {"stage": "countdown", "countdown": 0}
+    for m in sent:
+        assert not check(m, "mock"), m
+    assert "start" not in b.start() and "start" not in b.end("won")
+    good = sent[2]
+    for start in ({}, {"stage": "soon"}, {"stage": "countdown"}, {"stage": "countdown", "countdown": -1},
+                  {"stage": "countdown", "countdown": 1.5}, {"stage": "waiting", "countdown": 3},
+                  {"stage": "waiting", "waiting": []}, {"stage": "starting", "waiting": waiting},
+                  {"stage": "choose", "waiting": [{"name": "anna", "state": "ready"}]},
+                  {"stage": "waiting", "label": "x"}, "countdown"):
+        assert check({**good, "start": start}, "bad") == ["bad: start"], start
+    assert check({**good, "phase": "running"}, "bad") == ["bad: start"]
+
+def test_start_phase_over_tcp():
+    """--countdown: the mock reports choose or starting, counts down every second and then starts."""
+    seen = []
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        srv.settimeout(10)
+        t = threading.Thread(target=mb.run, daemon=True,
+                             args=(srv.getsockname()[1], 60, 0.01),
+                             kwargs={"scene": "skirmish", "pregame": 15, "countdown": 2})
+        t.start()
+        conn = srv.accept()[0]
+        with conn, conn.makefile("rb") as f:
+            conn.settimeout(10)
+            for raw in f:
+                m = json.loads(raw)
+                if m["msg"] == "game":
+                    assert not check(m, "tcp"), m
+                    seen.append((m["phase"], m.get("start")))
+                    if m["phase"] == "running": break
+        t.join(10)
+    count = lambda n: ("pregame", {"stage": "countdown", "countdown": n})
+    assert seen == [("pregame", None), ("pregame", {"stage": "starting"}), count(2), count(1), count(0),
+                    ("running", None)], seen
 
 def test_pause():
     """Pause ist absolut, game bestaetigt sie, das Spiel steht, Befehle gelten weiter."""

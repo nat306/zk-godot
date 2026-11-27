@@ -28,7 +28,7 @@ Recoil world coordinates in elmos: y up, x east, z south. Positions are `[x, y, 
 | Bridge → Client | `hello` | first message |
 | Bridge → Client | `catalog` | once after `hello`, before the first `snapshot` |
 | Bridge → Client | `mex_spots` | once per connection, as soon as available |
-| Bridge → Client | `game` | after `hello` and on every change of phase, pause, speed, end of game |
+| Bridge → Client | `game` | after `hello` and on every change of phase, pause, speed, start phase, end of game |
 | Bridge → Client | `commanders` | as long as the player can choose their commander: after `hello` and on every change; once when the choice closes |
 | Bridge → Client | `startbox` | as long as the player can choose their start position: after `hello` and on every change; once when the choice closes |
 | Bridge → Client | `snapshot` | about 10 per second |
@@ -129,6 +129,21 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 ```
 
 `phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
+
+Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
+
+```json
+{"protocol_version":6,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"countdown","countdown":12}}
+{"protocol_version":6,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"choose","waiting":[{"name":"anna","state":"notready"},{"name":"bert","state":"missing"}]}}
+```
+
+| `start` field | Content |
+| --- | --- |
+| `stage` | required; `choose` (start positions are being chosen), `waiting` (players not all ready, no countdown yet), `starting` (everyone has chosen, the countdown has not begun), `countdown`. As in the Zero-K text, `choose` also appears for a moment in a match without a start choice, until the own player counts as ready; a client asks for a position only while `startbox` is open |
+| `countdown` | exactly with `stage` = `countdown`: whole seconds as in the engine text `Starting in <n>`. The engine truncates, so the last value is `0`; it is not a promise of the exact start time, and the match starts only with `phase` = `running` |
+| `waiting` | optional, never empty; human players the game waits for, as `{"name", "state"}` with `state` `notready` (no position, not ready) or `missing` (not connected). Missing in a game with only one player. It can accompany every stage but `starting` |
+
+A client shows the reported value and does not count down on its own. `start` is missing in other phases, with the mod option `fixedstartpos` = `1` (Zero-K shows no text then) and until the engine has called `GameSetup`. The engine text comes from `rts/Game/UI/GameSetupDrawer.cpp` (Recoil): the countdown begins with `NETMSG_STARTPLAYING` and lasts `GameStartDelay` seconds of the start script. Not covered: the clock before a forced start that an autohost announces (`gui_epicmenu.lua`, `start_pregame_timer.lua`); local games have no autohost. In missions Zero-K disables its gadget and the engine's own text applies; `start` still follows the gadget's rules.
 
 ### `commanders`
 
