@@ -17,6 +17,7 @@ signal selection_changed
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)
 signal commanders_changed
+signal startbox_changed
 signal commands_changed
 
 var _world: RefCounted
@@ -60,6 +61,7 @@ func _init(world: RefCounted) -> void:
 	_link("orders_changed", func(unit): orders_changed.emit(unit))
 	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))
 	_link("commanders_changed", func(): commanders_changed.emit())
+	_link("startbox_changed", func(): startbox_changed.emit())
 	_link("commands_changed", func(): commands_changed.emit())
 
 func close() -> void:
@@ -112,6 +114,12 @@ func can_command() -> bool:
 # Kopie: "open", "options" ({"id", "name", "def", "chassis"}), "default", "chosen" (leer: keine).
 func commanders() -> Dictionary:
 	return _world.commanders.copy()
+
+# ---- Startposition
+
+# Kopie: "open", "boxes" ([PackedVector2Array]), "points" ([Vector2]), "chosen" (Vector2 oder null).
+func startbox() -> Dictionary:
+	return _world.start_box.copy()
 
 # ---- Katalog
 

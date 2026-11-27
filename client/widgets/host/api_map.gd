@@ -38,6 +38,11 @@ func picture() -> Texture2D:
 	var found: Texture2D = assets.texture(map, "preview")
 	return found if found != null else assets.texture(map, "color")
 
+# Punkt auf dem Gelaende ueber der Kartenstelle (x, z); ohne Gelaende auf Hoehe 0.
+func ground(at: Vector2) -> Vector3:
+	var flat := Vector3(at.x, 0, at.y)
+	return flat if _view == null or not _view.has_method("ground") else _view.ground(flat)
+
 # Weiterleitung als Methode: eine Lambda hielte die api selbst am Leben.
 func _sight() -> void:
 	sight_changed.emit()

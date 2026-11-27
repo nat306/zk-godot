@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v3), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v4), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -16,13 +16,15 @@ signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3
 signal selection_changed
 signal commands_changed  # neuer Befehlskatalog in catalog.commands
 signal commanders_changed  # Commanderwahl in commanders
+signal startbox_changed    # Wahl der Startposition in start_box
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
-const PROTOCOL_VERSION := 3
+const StartBox := preload("res://state/start_box.gd")
+const PROTOCOL_VERSION := 4
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -35,6 +37,7 @@ const VISIBILITY := ["own", "ally", "enemy", "radar"]
 var catalog := Catalog.new()
 var sight := Sight.new()  # Sichtraster der eigenen Allianz
 var commanders := Commanders.new()
+var start_box := StartBox.new()
 var map_name := ""
 var map_size := Vector2(8192, 8192)
 var frame := 0
@@ -72,6 +75,9 @@ func handle(msg: Dictionary) -> void:
 		"commanders":
 			commanders.read(msg)
 			commanders_changed.emit()
+		"startbox":
+			start_box.read(msg)
+			startbox_changed.emit()
 		"game":
 			phase = _text(msg.get("phase"))
 			sight.game_phase(phase)
@@ -271,6 +277,7 @@ func clear() -> void:
 	catalog.clear()
 	sight.disconnect_bridge()  # "erkundet" bleibt: gilt je Spiel
 	commanders.clear()
+	start_box.clear()
 	economy = {}
 	phase = ""
 	result = ""
@@ -282,6 +289,7 @@ func clear() -> void:
 	catalog_changed.emit()
 	commands_changed.emit()
 	commanders_changed.emit()
+	startbox_changed.emit()
 	spots_changed.emit()
 	economy_changed.emit()
 	game_changed.emit()
@@ -293,6 +301,22 @@ func commander_message(id: String) -> Dictionary:
 	if spectator or not commanders.open or not commanders.offers(id):
 		return {}
 	return {"protocol_version": PROTOCOL_VERSION, "msg": "commander", "commander": id}
+
+# ---- Startposition und Pause
+
+# Nachricht fuer die Startposition an der Kartenstelle (x, z); leer: Zuschauer, keine Wahl offen oder
+# Stelle ausserhalb der Karte. Ob die Stelle gilt, entscheiden die Spielregeln (start_box.chosen).
+func startpos_message(at: Vector2) -> Dictionary:
+	if spectator or not start_box.open or at.x < 0 or at.y < 0 or at.x > map_size.x or at.y > map_size.y:
+		return {}
+	return {"protocol_version": PROTOCOL_VERSION, "msg": "startpos", "target": [at.x, 0, at.y]}
+
+# Nachricht, die das Spiel anhaelt (true) oder weiterlaufen laesst; leer: Zuschauer oder keine laufende
+# Partie. Es gilt erst, was die Bridge in game.paused meldet.
+func pause_message(on: bool) -> Dictionary:
+	if spectator or phase != "running":
+		return {}
+	return {"protocol_version": PROTOCOL_VERSION, "msg": "pause", "paused": on}
 
 # ---- Auswahl
 

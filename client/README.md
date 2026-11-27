@@ -1,10 +1,12 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v3: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
 | Eingabe | Wirkung |
 | --- | --- |
 | Commanderwahl vor Spielbeginn | Klick auf eine Kachel wählt, das Kreuz schließt ohne Wahl (Vorgabe Strike), die Kachel am rechten Rand öffnet wieder ([README](widgets/commander_select/README.md)) |
+| Startposition vor Spielbeginn (wenn die Partie sie verlangt) | Linksklick auf den Boden wählt, erneut wählt neu; die Welt zeigt Fläche, empfohlene Punkte und die bestätigte Stelle ([README](widgets/start_position/README.md)) |
+| Pause | Taste Pause, Kachel links neben der Spieluhr oder Klick auf das Banner (weiter); Befehle bleiben möglich ([README](widgets/pause/README.md)) |
 | Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
@@ -51,14 +53,14 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet | `state/`, `input/controls.gd`, `widgets/shared/` |
 | `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
-| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
+| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange), `pause` (Kachel und Banner), `start_position` (Fläche und Wahl vor Spielbeginn) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
 | `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `card.gd` Menüfläche, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`, `commanders_changed`.
 
 ## Tests und Bilder
 
-- `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`.
+- `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) Startposition und Pause gegen `mock_bridge.py --scene skirmish --pregame 240 --startpos`.
 - Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
 - Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile).
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).

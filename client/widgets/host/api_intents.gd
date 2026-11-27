@@ -40,6 +40,16 @@ func choose_commander(id: String) -> bool:
 	var msg: Dictionary = _state.commander_message(id)
 	return not msg.is_empty() and _commands.send.is_valid() and _commands.send.call(msg)
 
+# Spiel anhalten (true) oder weiterlaufen lassen; false: nichts gesendet (Zuschauer, keine laufende Partie,
+# keine Verbindung). Angehalten ist es erst, wenn state.paused gilt.
+func set_paused(on: bool) -> bool:
+	return _commands.pause(on)
+
+# Startposition vor Spielbeginn an der Kartenstelle (x, z); false: nichts gesendet (Zuschauer, keine Wahl
+# offen, ausserhalb der Karte, keine Verbindung). Bestaetigt ist sie erst in state.startbox().chosen.
+func choose_start(at: Vector2) -> bool:
+	return _commands.start_at(at)
+
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 
 # Kamera ueber den Kartenpunkt schieben; Abstand und Drehung bleiben.

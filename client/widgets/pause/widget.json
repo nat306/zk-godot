@@ -1,0 +1,14 @@
+{
+	"id": "pause",
+	"api": 1,
+	"platz": "pause",
+	"ebene": 70,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_pausescreen.lua", "LuaUI/Configs/zk_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}

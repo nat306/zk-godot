@@ -1,4 +1,4 @@
-# Recoil-Bridge (Protokoll v3)
+# Recoil-Bridge (Protokoll v4)
 
 `zkg_bridge.lua` ist ein LuaUI-Widget von Zero-K. Es verbindet sich mit dem Godot-Client auf
 `127.0.0.1:47800`, liefert den Zustand und nimmt Befehle fuer eigene Einheiten an. Vertrag:
@@ -35,6 +35,13 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
   `customcomm:<id>` an die Spielregeln weiter, nur fuer das eigene Team und nur angebotene Kennungen.
   Zuschauer, Replays, fester Commander (`staticcomm`) und Missionen bekommen keine Wahl. Wie lange die
   Phase dauert, bestimmt `GameStartDelay` im Startskript (Engine-Vorgabe etwa 4 s).
+- Startposition: Nur wenn die Partie sie verlangt (`startPosType` = 2) und das Spiel nicht begonnen
+  hat, meldet die Bridge dem Spieler `startbox` (Flaechen und Zero-K-Startpunkte des eigenen
+  Allianzteams, eigene Wahl) und gibt `startpos` mit `Spring.RequestStartPosition` weiter. Eine
+  Position ausserhalb verwirft die Engine bzw. Zero-K ohne Antwort; gewaehlt ist, was `chosen` meldet.
+- Pause: `pause` setzt `/pause 1` oder `/pause 0` im laufenden Spiel (Zuschauer: `spectator`); ob die
+  Partie es annimmt, zeigt die naechste `game`-Nachricht. Waehrend der Pause laufen Meldungen weiter
+  und Befehle werden angenommen, ausgefuehrt werden sie nach dem Weiterlaufen.
 - Jeder Befehl geht zuerst an `widgetHandler:CommandNotify` (ADR 0011 W12). `accepted` mit
   `via: engine` heisst: Die Engine hat ihn angenommen; `via: widget`: ein Widget hat ihn
   uebernommen, wie viele Einheiten ihn bekamen, ist unbekannt. Spielregeln (Zero-K-Gadgets) koennen

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vertragstests v3: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
+"""Vertragstests v4: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
 import copy, json, os, re, socket, subprocess, sys
 
@@ -28,6 +28,9 @@ REQUIRED = {  # aus PROTOCOL.md (zusaetzlich protocol_version und msg)
     "command_descs": {"frame": NUM, "units": LIST, "commands": LIST},
     "commanders": {"open": BOOL, "options": LIST},
     "commander": {"commander": STR},
+    "startbox": {"open": BOOL, "boxes": LIST, "points": LIST},
+    "startpos": {"target": LIST},
+    "pause": {"paused": BOOL},
 }
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
 TYPE = {"human", "metal", "energy", "buildtime", "health", "footprint", "mobile", "builder", "factory",
@@ -104,7 +107,7 @@ def apply_sight(cells, sight, size):
 
 def check(msg, name):
     version = msg.get("protocol_version")
-    errs = [] if version == 3 and not isinstance(version, bool) else ["%s: protocol_version" % name]
+    errs = [] if version == 4 and not isinstance(version, bool) else ["%s: protocol_version" % name]
     kind = msg.get("msg")
     if kind not in REQUIRED: return errs + ["%s: unbekannte msg %r" % (name, kind)]
     for k, t in REQUIRED[kind].items():
@@ -170,6 +173,17 @@ def check(msg, name):
             if ids != sorted(set(ids)) or bool(ids) != msg["open"]: errs.append("%s: options" % name)
             if any(k in msg and msg[k] not in ids for k in ("default", "chosen")):
                 errs.append("%s: default/chosen" % name)
+    elif kind == "startbox":
+        pairs = lambda v: isinstance(v, list) and all(
+            isinstance(c, list) and len(c) == 2 and all(isinstance(n, NUM) and not isinstance(n, bool) for n in c)
+            for c in v)
+        if not all(pairs(box) and len(box) >= 3 for box in msg["boxes"]) or not pairs(msg["points"]):
+            errs.append("%s: Flaeche" % name)
+        if "chosen" in msg and len(msg["chosen"]) != 3: errs.append("%s: chosen" % name)
+        if not msg["open"] and (msg["boxes"] or msg["points"] or "chosen" in msg):
+            errs.append("%s: geschlossen mit Inhalt" % name)
+    elif kind == "startpos":
+        if len(msg["target"]) != 3: errs.append("%s: target" % name)
     elif kind == "error":
         if msg["code"] not in ORDERED + EXTRA: errs.append("%s: code" % name)
     elif kind == "command":
@@ -243,7 +257,7 @@ def test_spec_codes_and_types():
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]
     radar = {"id": 1, "defid": "", "team": -1, "pos": [0, 0, 0], "dir": 0.0, "visibility": "radar"}
-    bad = [{"protocol_version": 3, "msg": "hello", "engine": "x"},
+    bad = [{"protocol_version": 4, "msg": "hello", "engine": "x"},
            {"msg": "status", "text": "a"},
            {"protocol_version": 1, "msg": "status", "text": "a"},
            {**snap, "units": [{"id": 1}]},
@@ -393,7 +407,7 @@ def test_mock_sight_grid_sizes():
 # ---- Befehle und Fehlercodes im Prozess
 
 def command(cid, seq, kind="move", units=(312,), /, **fields):
-    m = {"protocol_version": 3, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
+    m = {"protocol_version": 4, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
     if kind in ("move", "fight", "patrol"): m["target"] = [1400.0, 50.0, 2900.0]
     m.update(fields)
     return json.dumps({k: v for k, v in m.items() if v is not None}).encode()
@@ -519,8 +533,8 @@ def test_error_codes():
         seen.add(code)
     good = command("x", 1000)
     envelope = [("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b'{"seq":NaN}'), ("bad_json", b"[" * 4000),
-                ("bad_version", good.replace(b'"protocol_version": 3', b'"protocol_version": 2')),
-                ("bad_version", good.replace(b'"protocol_version": 3', b'"protocol_version": true')),
+                ("bad_version", good.replace(b'"protocol_version": 4', b'"protocol_version": 3')),
+                ("bad_version", good.replace(b'"protocol_version": 4', b'"protocol_version": true')),
                 ("bad_message", good.replace(b'"msg": "command"', b'"msg": "status"')),
                 ("bad_id", command("a b", 1000)), ("bad_id", command("x" * 65, 1000)),
                 ("duplicate_id", command("c1", 1000)), ("bad_seq", command("y", 1)),
@@ -582,7 +596,7 @@ def test_error_order():
     assert code(**blocked, units=[101]) == "build_blocked"
 
 def choose(commander, **change):
-    m = {"protocol_version": 3, "msg": "commander", "commander": commander, **change}
+    m = {"protocol_version": 4, "msg": "commander", "commander": commander, **change}
     return mb.line({k: v for k, v in m.items() if v is not None})
 
 def test_commander_choice():
@@ -606,7 +620,7 @@ def test_commander_choice():
             assert s.of("commanders")[-1]["chosen"] == wanted and len(s.of("commanders")) == 2
         assert b.start()["phase"] == "running"
         s.tick(1)
-        assert s.of("commanders")[-1] == {"protocol_version": 3, "msg": "commanders", "open": False, "options": []}
+        assert s.of("commanders")[-1] == {"protocol_version": 4, "msg": "commanders", "open": False, "options": []}
         assert s.unit(101)["defid"] == base, s.unit(101)
         count = len(s.of("commanders"))
         assert b.handle(choose("dyntrainer_support"))["code"] == "no_choice"
@@ -615,6 +629,81 @@ def test_commander_choice():
     for b in (mb.create("skirmish"), mb.create("skirmish", spectator=True).pregame()):
         assert b.commanders_change() == []  # nie eine offene Wahl: keine Meldung
 
+def startpos(target, **change):
+    m = {"protocol_version": 4, "msg": "startpos", "target": target, **change}
+    return mb.line(m)
+
+def pause(paused, **change):
+    m = {"protocol_version": 4, "msg": "pause", "paused": paused, **change}
+    return mb.line(m)
+
+def refused(b, raw, code):
+    before = (b.start_at, b.paused)
+    r = b.handle(raw)
+    assert r and r["msg"] == "error" and r["code"] == code and "command_id" not in r, (raw, code, r)
+    assert not check(r, "mock") and (b.start_at, b.paused) == before, (raw, r)
+
+def test_start_position():
+    """Startposition: gemeldet bei Aenderung, ausserhalb der Flaeche still verworfen, danach geschlossen."""
+    all_ = examples()
+    b = mb.create("skirmish").pregame(startpos=True)
+    s = Session.__new__(Session)
+    s.b, s.n, s.seen = b, 0, []
+    s.tick()
+    first = s.of("startbox")
+    assert len(first) == 1 and first[0]["open"] and "chosen" not in first[0], first
+    assert first[0]["boxes"] == all_["startbox"]["boxes"] and first[0]["points"] == all_["startbox"]["points"]
+    for target in ([-1, 0, 5], [5, 0, 4097], [6145, 0, 5], [5, 5], "x", None, [True, 0, 5]):
+        refused(b, startpos(target), "bad_target")
+    assert b.handle(startpos([3000, 0, 3000])) is None  # auf der Karte, ausserhalb der Flaeche
+    s.tick()
+    assert len(s.of("startbox")) == 1 and b.start_at is None
+    assert b.handle(mb.line(all_["startpos"])) is None
+    s.tick()
+    assert s.of("startbox")[-1] == all_["startbox"], s.of("startbox")[-1]
+    assert b.handle(mb.line(all_["startpos"])) is None  # Wiederholung: keine zweite Meldung
+    s.tick(2)
+    assert len(s.of("startbox")) == 2
+    assert b.handle(startpos([800, 0, 2000])) is None  # neu waehlen
+    s.tick()
+    assert s.of("startbox")[-1]["chosen"] == [800, 50.0, 2000] and len(s.of("startbox")) == 3
+    assert b.handle(choose("dyntrainer_recon")) is None  # beide Wahlen nebeneinander
+    b.start()
+    s.tick(2)
+    assert s.of("startbox")[-1] == {"protocol_version": 4, "msg": "startbox", "open": False, "boxes": [], "points": []}
+    assert len(s.of("startbox")) == 4 and s.unit(101)["pos"] == [800, 50.0, 2000], s.unit(101)
+    refused(b, startpos([800, 0, 2000]), "no_choice")
+    for other in (mb.create("skirmish"), mb.create("skirmish").pregame(),
+                  mb.create("skirmish", spectator=True).pregame(startpos=True)):
+        assert other.startbox_change() == []  # Partie verlangt keine bzw. nicht waehlbar: keine Meldung
+        refused(other, startpos([800, 0, 2000]), "no_choice")
+    refused(mb.create("skirmish"), startpos("x"), "no_choice")  # Reihenfolge: Wahl vor target
+
+def test_pause():
+    """Pause ist absolut, game bestaetigt sie, das Spiel steht, Befehle gelten weiter."""
+    s = Session("skirmish")
+    s.tick(1)
+    frame, games = s.b.frame, len(s.of("game"))
+    assert s.b.handle(mb.line(examples()["pause"])) is None
+    s.tick(5)
+    assert [g["paused"] for g in s.of("game")[games:]] == [True] and s.b.frame == frame
+    assert s.b.handle(pause(True)) is None  # Wiederholung
+    s.tick(2)
+    assert len(s.of("game")) == games + 1
+    assert s.ok("stop")["msg"] == "status"  # Befehle in der Pause
+    for value in (1, 0, "true", None, []):
+        refused(s.b, pause(value), "bad_param")
+    assert s.b.handle(pause(False)) is None
+    s.tick(3)
+    assert [g["paused"] for g in s.of("game")[games:]] == [True, False] and s.b.frame > frame
+    for b in (mb.create("skirmish").pregame(), mb.create("skirmish", spectator=True)):
+        refused(b, pause(True), "not_running")
+        refused(b, pause("x"), "not_running")  # Reihenfolge: Spielstand vor Wert
+    over = mb.create("skirmish")
+    over.end("won")
+    refused(over, pause(True), "not_running")
+    refused(mb.create("skirmish"), pause(True, protocol_version=3), "bad_version")
+
 def test_id_and_seq_consumed():
     s = Session()
     assert s.b.handle(command("a", 5, "nix"))["code"] == "bad_type"
@@ -622,7 +711,7 @@ def test_id_and_seq_consumed():
     assert s.b.handle(command("b", 5))["code"] == "bad_seq"
 
 def select(s, units, **change):
-    m = {"protocol_version": 3, "msg": "select", "units": units, **change}
+    m = {"protocol_version": 4, "msg": "select", "units": units, **change}
     r = s.b.handle(mb.line(m))
     assert not check(r, "mock"), (check(r, "mock"), r)
     return r
@@ -775,7 +864,7 @@ def test_attack_destroys():
     s.ok("attack", [312, 313, 318], target_unit=205)
     s.tick(10)
     assert s.unit(205) is None
-    assert s.of("unit_removed") == [{"protocol_version": 3, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
+    assert s.of("unit_removed") == [{"protocol_version": 4, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
                                      "id": 205, "reason": "destroyed"}]
     shots = [e for m in s.of("events") for e in m["events"] if e.get("unit") == 312]
     assert {e["k"] for e in shots} == {"muzzle", "impact"}, shots
