@@ -76,7 +76,7 @@ Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer), `default` (`t
 
 The runs need `spring-headless` with a data folder containing Zero-K and the map Red Comet; the engine uses about 5 GB RAM. Only one run at a time (port 47800).
 
-`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands]`
+`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands] [--scene basic|orders]`
 
 The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It builds in `<out>/wd` its own write folder (bridge, `zkg_testende.lua`, enabling of local widgets, start script with an opponent AI), starts test program and engine, writes `test.log`, `engine.log`, `infolog.txt` and `ram.txt` (memory history), and ends only its own processes. Its exit code is that of the test program.
 
@@ -90,7 +90,7 @@ The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It b
 
 - `afk`: `afk_check.py` checks the life sign against `game_lagmonitor.lua` (start script with mod option `enablelagmonitor=on`): without `afk` absent after 38 s, one `afk` lifts this, regular messages keep the player present beyond 56 s, dense lines (every 0.1 s) yield at most one message per game second, without lines absent again. The test widget `zkg_afkprobe.lua` (cheats, debug output of the gadget; never in a game installation) logs `lagmonitor_lagging`. Counter-check: `--bridge` with a bridge without `SendLuaRulesMsg`.
 
-- `behaviour`: `behaviour_check.py` asks whether commands the client can send change what Zero-K does. The starter forces the passive opponent `NullAI` and loads `zkg_behaviourprobe.lua` (cheats, spawns the scene from `behaviour_check.py`, logs engine unit states as `ZKGB` lines; never in a game installation). One run takes about 70 s. See [Behaviour checks](#behaviour-checks).
+- `behaviour`: `behaviour_check.py` asks whether commands the client can send change what Zero-K does. The starter forces the passive opponent `NullAI` and loads `zkg_behaviourprobe.lua` (cheats, spawns the scene from `behaviour_check.py`, logs engine unit states as `ZKGB` lines; never in a game installation). Two scenes, one per run: `--scene basic` (default) and `--scene orders`. One run takes about 70 s. See [Behaviour checks](#behaviour-checks).
 
 The end of the match is triggered from outside: the test program or starter creates `zkg_ende.flag`, upon which the test widget destroys all own units. Only the defeat is checked this way; the widget does not belong into a game installation.
 
@@ -111,13 +111,27 @@ The end of the match is triggered from outside: the test program or starter crea
 | `fly_land` | `cmd` 145 | an idle gunship lands and takes off again; the control stays in the air |
 | `on_off` | `cmd` 35667 | a radar contact that only this tower provides disappears and comes back |
 
-`--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works`.
+`--scene orders` is a second run with seven results for four functions (stop, patrol, strafe switch, jump):
 
-After the ten functions, every state button of the units `fire_free`, `cloak_control`, `air_control` and `radar` is set to every value, stepping forwards and then backwards, and read back from the engine's command descriptions (`STATES … ok | WRONG`; a `WRONG` line fails the run, not part of the negative control).
+| Function | Command | Evidence for "works" |
+| --- | --- | --- |
+| `stop_move` | `stop` | a unit moving 1300 elmos stands still from 1 s after the order; the unit without stop arrives |
+| `stop_attack` | `stop` | on hold fire, ordered to attack: no further muzzle event and no movement from 1 s after the order; the unit without stop keeps shooting |
+| `patrol` | `patrol` | one order: points reached A, B, A, B; the unit with one move order reaches A, B and stays |
+| `air_strafe` | `cmd` 39381 | two attacking gunships: switched off they stay below 25 elmos/s, on they exceed 60; the setting is then swapped between the two |
+| `jump` | `cmd` 38521 | the jumpbot takes off, rises above 100 elmos and lands within 60 of the target; the unit with a move order stays on the ground |
+| `jump_out_of_range` | `cmd` 38521 | target 1000 elmos away: walks more than 500 on the ground, takes off within jump range and lands on the target |
+| `jump_reload` | `cmd` 38521 | ordered while reloading: stands still and takes off about 10 s after the first landing; a jumpbot with full charge ordered at the same moment takes off at once |
+
+The jump height comes from the probe (`jumping`, `reload` are the unit rules `is_jumping`, `jumpReload`), the strafe values and muzzle events from the bridge.
+
+`--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works`. In `orders` the surrounding orders (moves and attacks that stop breaks off, attacks of the gunships, moves of the comparison units) are still sent.
+
+In `basic`, after the ten functions, every state button of the units `fire_free`, `cloak_control`, `air_control` and `radar` is set to every value, stepping forwards and then backwards, and read back from the engine's command descriptions (`STATES … ok | WRONG`; a `WRONG` line fails the run, not part of the negative control).
 
 Zero-K hides roam and return fire by default: its widget `cmd_state_reverse_toggle.lua` then turns roam into hold position and return fire into fire at will (`WG.RemoveRoamState`, `WG.RemoveReturnFireState`, set by `gui_chili_integral_menu.lua`). The bridge lifts the flag of the command's state for the duration of its `CommandNotify` call, so the sent value arrives. Counter-check: `--bridge` with a bridge without this must yield `no effect` for `move_state_roam` and `fire_state_return` and `WRONG` for both buttons.
 
-Reach: headless engine on Linux, one unit type per function, the bridge command path with one unit per command. Not covered: the Godot interface (clicks), several selected units, factories and inherited states.
+Reach: headless engine on Linux, one unit type per function, the bridge command path with one unit per command. Not covered: the Godot interface (clicks), several selected units, factories and inherited states; for jumps also blocked targets, disarm or stun, repeated targets, group spread and units with a take-off delay.
 
 ## Mock bridge
 
