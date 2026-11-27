@@ -8,6 +8,9 @@ var panel: View
 func start() -> void:
 	panel = View.new()
 	api.screen.add_child(panel)
+	panel.quit_pressed.connect(func():  # ZK: ohne Rueckfrage
+		if api.intents != null:
+			api.intents.quit())
 	api.state.game_changed.connect(_refresh)
 	_refresh()
 

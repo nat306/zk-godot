@@ -57,6 +57,15 @@ func set_paused(on: bool) -> bool:
 func choose_start(at: Vector2) -> bool:
 	return _commands.start_at(at)
 
+# Client sauber beenden: Hauptschleife stoppen, Knoten werden dabei regulaer abgebaut (_exit_tree).
+func quit() -> void:
+	_controls.get_tree().quit()
+
+# Mauszeiger im Fenster festhalten (ZK "grabinput"); Godot loest ihn selbst, solange das Fenster den Fokus
+# nicht hat.
+func confine_mouse(on: bool) -> void:
+	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if on else Input.MOUSE_MODE_VISIBLE
+
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 
 # Kamera ueber den Kartenpunkt schieben; Abstand und Drehung bleiben.

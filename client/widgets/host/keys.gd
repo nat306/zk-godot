@@ -69,7 +69,7 @@ func define(action: String, specs: Array, where: String, shift := false) -> Stri
 		defaults.append(binding)
 	for other in actions:
 		if actions[other]["context"] == where:
-			var hit := _clash(defaults, actions[other]["defaults"])
+			var hit := _taken_by(action, defaults, other, actions[other]["defaults"])
 			if hit != "":
 				return "Taste %s im Kontext %s doppelt: %s und %s" % [hit, where, other, action]
 	actions[action] = {"context": where, "defaults": defaults, "bindings": defaults, "shift": shift}
@@ -228,10 +228,15 @@ static func clashes(a: Dictionary, b: Dictionary) -> bool:
 		return a["any"] or a["mods"] == b["mods"]
 	return (b if a["any"] else a)["mods"] == 0
 
-static func _clash(first: Array, second: Array) -> String:
-	for a in first:
-		for b in second:
-			if clashes(a, b):
+# Doppelt belegte Taste zweier Aktionen eines Kontexts, sonst "". Ausnahme: ein genaues Escape darf ueber
+# "cancel" mit "Any+Escape" liegen; es geht dann vor, und sein Widget schaltet es ab, solange es etwas
+# abzubrechen gibt (enable_key).
+static func _taken_by(first: String, first_keys: Array, second: String, second_keys: Array) -> String:
+	for a in first_keys:
+		for b in second_keys:
+			var over: bool = a["code"] == KEY_ESCAPE and (first == "cancel" and a["any"] and not b["any"] \
+				or second == "cancel" and b["any"] and not a["any"])
+			if not over and clashes(a, b):
 				return describe(b if a["any"] else a)
 	return ""
 
@@ -254,7 +259,7 @@ func _taken(action: String, wanted: Array) -> String:
 	var where: String = actions[action]["context"]
 	for other in actions:
 		if other != action and actions[other]["context"] == where:
-			var hit := _clash(wanted, actions[other]["bindings"])
+			var hit := _taken_by(action, wanted, other, actions[other]["bindings"])
 			if hit != "":
 				return "Taste %s im Kontext %s ist schon mit %s belegt" % [hit, where, other]
 	return ""

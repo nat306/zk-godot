@@ -1,0 +1,20 @@
+{
+	"id": "menu",
+	"api": 1,
+	"platz": "menu",
+	"ebene": 95,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [
+		{"aktion": "menu.toggle", "taste": ["F10", "Shift+Escape"], "kontext": "global"},
+		{"aktion": "menu.escape", "taste": "Escape", "kontext": "global"},
+		{"aktion": "menu.quitforce", "taste": "Ctrl+Shift+Escape", "kontext": "global"}
+	],
+	"einstellungen": [
+		{"schluessel": "maus_festhalten", "typ": "bool", "standard": true, "pfad": "Oberflaeche/Maus", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_epicmenu.lua", "LuaUI/Widgets/api_grabinput.lua", "LuaUI/Configs/zk_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}
