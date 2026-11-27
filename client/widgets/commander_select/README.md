@@ -20,4 +20,5 @@ Choose your own commander before the match starts. Without a choice, Zero-K sets
 - Zero-K chassis pictures only from the converted foreign assets (the widget in the repository holds no picture, W9), otherwise model pictures of the client.
 - No module tooltips (`showModules`, off in the original) and no hiding of the trainers from five options (`hideTrainers`, off in the original).
 - No camera move to the start position on closing, no action key.
+- A window with two or more rows of tiles is not centred: it starts below the start countdown (`start_countdown`) as far as the screen allows.
 - The time window before the match starts is set by the start script (`GameStartDelay`), not by the widget.

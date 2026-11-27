@@ -76,6 +76,8 @@ local lastGame = nil                  -- zuletzt gemeldeter Spielzustand
 local winners = nil                   -- nur wenn GameOver in dieser Verbindung kam
 local lastCommanders = nil            -- zuletzt gemeldete Commanderwahl, nil: nie eine offene
 local lastStartbox = nil              -- zuletzt gemeldete Startpositionswahl, nil: nie eine offene
+local startField = nil                  -- game.start, encoded from the latest widget:GameSetup
+local startFailed = false               -- error of widget:GameSetup written to infolog once
 local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
 local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local events, eventMuzzles, eventsDropped = {}, {}, 0
@@ -763,7 +765,8 @@ end
 local function updateGame()
   local now = phase()
   local speed, _, paused = Spring.GetGameSpeed()
-  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil) }, "|")
+  local start = now == "pregame" and startField or nil
+  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "" }, "|")
   if key == lastGame then return end
   lastGame = key
   local fields = {
@@ -772,6 +775,7 @@ local function updateGame()
     field("paused", jsonBool(paused)),
     field("speed", jsonNum(speed or 1)),
   }
+  if start then fields[#fields + 1] = field("start", start) end
   if winners then
     local list, set = {}, {}
     for _, allyTeam in ipairs(winners) do
@@ -1929,8 +1933,67 @@ function widget:Update(dt)
 end
 
 ---------------------------------------------------------------------------
+-- Start phase before the match
+---------------------------------------------------------------------------
+
+-- game.start (PROTOCOL.md) with the cases of the start text in LuaRules/Gadgets/init_auto_ready.lua.
+-- label: engine text ("Choose start pos", "Waiting for players...", "Starting in <seconds>").
+-- Returns nil where Zero-K draws no text (mod option fixedstartpos).
+local function encodeStart(label, playerStates)
+  if tostring((Spring.GetModOptions() or {}).fixedstartpos) == "1" then return nil end
+  local nums = {}
+  for num in pairs(playerStates) do nums[#nums + 1] = num end
+  table.sort(nums) -- stable order: game is sent on change only
+  local waiting = {}
+  for _, num in ipairs(nums) do
+    local name, active, spec, teamID = Spring.GetPlayerInfo(num, false)
+    if name and not spec and not select(4, Spring.GetTeamInfo(teamID, false)) then
+      local x = Spring.GetTeamStartPosition(teamID)
+      local state
+      if not active then
+        state = "missing"
+      elseif playerStates[num] ~= "ready" and not (x and x > 0) then
+        state = "notready"
+      end
+      if state then
+        waiting[#waiting + 1] = jsonObj({ field("name", jsonStr(cleanText(name))), field("state", jsonStr(state)) })
+      end
+    end
+  end
+  local alone = #(Spring.GetPlayerList() or {}) <= 1
+  local choosing = label:find("Choose", 1, true) ~= nil
+  local seconds = tonumber(label:match("^Starting in (%d+)"))
+  local stage
+  if #waiting > 0 and (alone or choosing) then
+    stage = "choose"
+  elseif choosing then
+    stage = "starting"
+  elseif seconds then
+    stage = "countdown"
+  else
+    stage = "waiting"
+  end
+  local fields = { field("stage", jsonStr(stage)) }
+  if stage == "countdown" then fields[#fields + 1] = field("countdown", jsonNum(seconds)) end
+  if #waiting > 0 and not alone then fields[#fields + 1] = field("waiting", jsonList(waiting)) end
+  return jsonObj(fields)
+end
+
+---------------------------------------------------------------------------
 -- Call-ins der Engine
 ---------------------------------------------------------------------------
+
+-- Called every drawn frame until the countdown has run out. Must return nothing: a true result would keep
+-- the call from LuaRules, where Zero-K marks players ready and forces the start.
+function widget:GameSetup(label, ready, playerStates)
+  local ok, result = pcall(encodeStart, tostring(label), playerStates or {})
+  if ok then
+    startField = result
+  elseif not startFailed then
+    startFailed = true
+    Spring.Echo("ZKG Bridge: start phase not readable: " .. tostring(result))
+  end
+end
 
 function widget:Initialize()
   Spring.Echo("ZKG Bridge: Befehlsweg ueber widgetHandler:CommandNotify "

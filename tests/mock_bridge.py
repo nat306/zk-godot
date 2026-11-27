@@ -154,6 +154,7 @@ class Bridge:
         self.chosen, self.sent_commanders, self.later = None, None, None
         self.choose_start, self.start_at, self.sent_startbox = False, None, None
         self.paused, self.sent_paused = False, False
+        self.start_info = None  # game.start before the match, None: not reported
 
     def scene(self):
         return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
@@ -243,10 +244,24 @@ class Bridge:
 
     def game(self):
         m = msg("game", frame=self.frame, phase=self.phase, paused=self.paused, speed=1.0)
+        if self.phase == "pregame" and self.start_info:
+            m["start"] = dict(self.start_info)
         if self.phase == "over":
             m["winners"] = self.winners
             m["result"] = "won" if 0 in self.winners else "draw" if 2 in self.winners else "lost"
         return m
+
+    def announce(self, stage, countdown=None, waiting=()):
+        """Like the bridge: game with the start phase, only on change."""
+        info = {"stage": stage}
+        if countdown is not None:
+            info["countdown"] = countdown
+        if waiting:
+            info["waiting"] = [dict(w) for w in waiting]
+        if info == self.start_info:
+            return []
+        self.start_info = info
+        return [self.game()]
 
     def end(self, result):
         """Spielende; Ally-Team 2 ist Gaia (Unentschieden)."""
@@ -831,11 +846,12 @@ def connect(port, wait):
             time.sleep(0.1)
 
 def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, end_after=None,
-        result="won", spectator=False, pregame=None, startpos=False):
-    """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt. pregame: so viele
-    Snapshots vor Spielbeginn mit offener Commanderwahl; mit startpos beginnt das Spiel danach erst, wenn
-    eine Startposition angenommen ist."""
-    bridge, buf = create(scene, assets, spectator), b""
+        result="won", spectator=False, pregame=None, startpos=False, countdown=None):
+    """Sends `frames` snapshots, one per interval; ends earlier when the client disconnects. pregame: this many
+    snapshots before the match starts, with the commander choice open; with startpos the match then starts only
+    once a start position is accepted. countdown: the start phase is reported, and this many seconds are counted
+    down before the match starts."""
+    bridge, buf, due = create(scene, assets, spectator), b"", None
     if pregame is not None: bridge.pregame(startpos)
     with connect(port, wait) as s:
         try:
@@ -843,9 +859,18 @@ def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, e
                       bridge.mex_spots(), bridge.game()):
                 s.sendall(line(m))
             for f in range(frames):
-                if (bridge.phase == "pregame" and pregame is not None and f >= pregame
-                        and (not startpos or bridge.start_at)):
-                    s.sendall(line(bridge.start()))
+                if bridge.phase == "pregame" and pregame is not None:
+                    chosen = not startpos or bridge.start_at
+                    if due is None and f >= pregame and chosen:
+                        due = f
+                    if countdown is None:
+                        if due is not None: s.sendall(line(bridge.start()))
+                    elif due is None:
+                        for m in bridge.announce("starting" if chosen else "choose"): s.sendall(line(m))
+                    elif (left := countdown - (f - due) // SNAPSHOT_HZ) >= 0:
+                        for m in bridge.announce("countdown", left): s.sendall(line(m))
+                    else:
+                        s.sendall(line(bridge.start()))
                 if f % SNAPSHOT_HZ == 0:
                     s.sendall(line(msg("status", text="frame %d" % bridge.frame, frame=bridge.frame)))
                 if f == frames // 2 and scene is None:  # Grundszene: Gegner geht aus der Sicht
@@ -888,7 +913,10 @@ if __name__ == "__main__":
     ap.add_argument("--pregame", type=int, help="so viele Snapshots vor Spielbeginn mit Commanderwahl")
     ap.add_argument("--startpos", action="store_true",
                     help="mit --pregame: die Partie verlangt eine Startposition, Spielbeginn erst nach der Wahl")
+    ap.add_argument("--countdown", type=int,
+                    help="with --pregame: report the start phase and count down this many seconds before the start")
     a = ap.parse_args()
+    if a.countdown is not None and a.pregame is None: ap.error("--countdown needs --pregame")
     if a.startpos and a.pregame is None: ap.error("--startpos braucht --pregame")
     run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator,
-        a.pregame, a.startpos)
+        a.pregame, a.startpos, a.countdown)

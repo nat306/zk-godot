@@ -37,6 +37,8 @@ var paused: bool:
 	get: return _world.paused
 var spectator: bool:
 	get: return _world.spectator
+var start_phase: Dictionary:  # copy: "stage", "countdown", "waiting" (state/start_phase.gd); empty: nothing
+	get: return _world.start_phase.duplicate(true)
 var snapshot_at: int:  # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
 	get: return _world.snapshot_at
 var economy: Dictionary:

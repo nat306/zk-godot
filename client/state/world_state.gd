@@ -24,6 +24,7 @@ const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
+const StartPhase := preload("res://state/start_phase.gd")
 const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
@@ -43,6 +44,7 @@ var map_size := Vector2(8192, 8192)
 var frame := 0
 var phase := ""      # "", pregame, running, over
 var result := ""     # won, lost, draw (nur bei over, opt.)
+var start_phase := {}  # game.start before the match (start_phase.gd), empty: nothing reported
 var paused := false
 var spectator := false
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
@@ -84,6 +86,7 @@ func handle(msg: Dictionary) -> void:
 			sight.game_phase(phase)
 			paused = msg.get("paused") == true
 			result = _text(msg.get("result"))
+			start_phase = StartPhase.read(msg.get("start")) if phase == "pregame" else {}
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
 			game_changed.emit()
@@ -293,6 +296,7 @@ func clear() -> void:
 	economy = {}
 	phase = ""
 	result = ""
+	start_phase = {}
 	paused = false
 	spectator = false
 	snapshot_at = 0

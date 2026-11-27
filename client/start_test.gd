@@ -12,6 +12,16 @@ func _box() -> Node:
 func _pause() -> Control:
 	return main.host.widget("pause").panel
 
+func _countdown() -> Control:
+	return main.host.widget("start_countdown").panel
+
+# Text on the countdown panel: [visible, title, number, line of players].
+func _shown() -> Array:
+	var card: Control = _countdown().card
+	if not card.is_visible_in_tree():
+		return [false]
+	return [true, card.title, card.number, "".join(card.names.map(func(p): return p["text"]))]
+
 func _paused_message(on: bool) -> Dictionary:
 	return {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "pause", "paused": on}
 
@@ -42,6 +52,13 @@ func _run() -> void:
 	_check(not _pause().chip.visible and not _pause().banner.visible, "vor Spielbeginn keine Pause")
 	await _key(KEY_PAUSE)
 	_check(sent.is_empty(), "Pause-Taste sendet vor Spielbeginn nichts: %s" % [sent])
+	_check(state.start_phase.get("stage") == "choose" and _shown() == [false],
+		"own choice open: only the start position hint asks: %s" % [state.start_phase])
+	var counted := []
+	state.game_changed.connect(func():
+		var seconds: int = state.start_phase.get("countdown", -1)
+		if seconds >= 0 and (counted.is_empty() or counted[-1][0] != seconds):
+			counted.append([seconds, _shown()]))
 	await _choose(FIRST)
 	_check(sent.size() == 1 and _asked(FIRST) and selects.is_empty(), "Klick sendet genau startpos: %s" % [sent])
 	await _until(func(): return state.start_box.chosen != null, "Bridge bestaetigt die Stelle", 10.0)
@@ -55,7 +72,20 @@ func _run() -> void:
 	var chosen: Vector2 = state.start_box.chosen
 	_spectator()
 	_orders_in_pause()
+	await _until(func(): return state.start_phase.get("stage") == "countdown", "countdown reported", 90.0)
+	await _frames()
+	var seconds: int = state.start_phase.get("countdown", -1)
+	_check(_shown() == [true, "Game starts in", str(seconds), ""], "countdown on screen: %s" % [_shown()])
+	var area: Rect2 = _countdown().card.get_global_rect()
+	_check(absf(area.get_center().x - get_viewport().get_visible_rect().size.x / 2.0) <= 1.0
+		and not area.intersects(chip.get_global_rect()), "centred, below the start position hint: %s" % [area])
+	await _motion(area.get_center())
+	_check(get_viewport().gui_get_hovered_control() == null, "the panel takes no mouse input")
+	await _shot("countdown")
 	await _until(func(): return state.phase == "running" and not state.start_box.open, "Spielbeginn", 90.0)
+	_check(counted == [5, 4, 3, 2, 1, 0].map(func(n): return [n, [true, "Game starts in", str(n), ""]]),
+		"every reported second shown: %s" % [counted])
+	_check(state.start_phase.is_empty() and _shown() == [false], "countdown gone with the match start")
 	await _until(func(): return state.units.has(101), "eigener Commander da", 10.0)
 	await _frames(10)
 	var com: Vector3 = state.units[101]["pos"]
@@ -105,9 +135,87 @@ func _run() -> void:
 		"Taste schaltet um: %s" % [sent.slice(7)])
 	await _until(func(): return not state.paused, "per Taste weiter", 10.0)
 	_check(rejected.is_empty(), "keine Ablehnung: %s" % [rejected])
+	await _start_phases()
 	if not failed:
 		print("TEST OK: %d Pruefungen, %d Befehle" % [checks, sent.size()])
 		get_tree().quit(0)
+
+# Every stage and the list of players, fed to the client state (the match of the mock is over this point).
+func _start_phases() -> void:
+	var feed := func(phase: String, start = null):
+		var message := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "game", "frame": 0,
+			"phase": phase, "paused": false, "speed": 1.0}
+		if start != null:
+			message["start"] = start
+		state.handle(message)
+	var two := [{"name": "anna", "state": "notready"}, {"name": "bert", "state": "missing"}]
+	feed.call("pregame", {"stage": "choose", "waiting": two})
+	await _frames()
+	_check(_shown() == [true, "Pick a start position", "", "Waiting for anna, bert (not connected)"],
+		"choose with players: %s" % [_shown()])
+	await _shot("waiting_list")
+	_check(_countdown().card.names[2]["color"] != _countdown().card.names[1]["color"], "missing player marked")
+	feed.call("pregame", {"stage": "waiting"})
+	_check(_shown() == [true, "Waiting for players", "", ""], "waiting: %s" % [_shown()])
+	feed.call("pregame", {"stage": "starting"})
+	_check(_shown() == [true, "Starting", "", ""], "starting: %s" % [_shown()])
+	feed.call("pregame", {"stage": "countdown", "countdown": 12.0, "waiting": two.slice(1)})
+	await _frames()
+	_check(_shown() == [true, "Game starts in", "12", "Waiting for bert (not connected)"],
+		"countdown with a missing player: %s" % [_shown()])
+	await _shot("countdown_missing")
+	# Two rows of commanders are open while the countdown runs: the window stays below the panel.
+	var screen := get_window()
+	var usual := screen.size
+	screen.size = Vector2i(1280, 720)
+	var options := range(12).map(func(i): return {"id": "com%d" % i, "def": "def%d" % i, "chassis": "strike"})
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "commanders", "open": true,
+		"options": options})
+	var choice: Control = main.host.widget("commander_select").panel
+	choice.collapse(false)
+	await _frames()
+	var window: Rect2 = choice.card.get_global_rect()
+	_check(choice.card.is_visible_in_tree() and choice.card.tiles.size() == 12
+		and not window.intersects(_countdown().card.get_global_rect())
+		and get_viewport().get_visible_rect().encloses(window), "commander window below the countdown: %s" % [window])
+	await _shot("countdown_commanders")
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "commanders", "open": false})
+	screen.size = usual
+	var many := []
+	for i in 12:
+		many.append({"name": "a_rather_long_player_name_%d" % i, "state": "notready"})
+	feed.call("pregame", {"stage": "waiting", "waiting": many})
+	await _frames()
+	var line: Array = _countdown().card.names
+	var width := 0.0
+	for part in line:
+		width += ThemeDB.fallback_font.get_string_size(part["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+	_check(line.size() < 12 and line[-1]["text"] == ", +%d" % (12 - (line.size() - 2))
+		and width <= _countdown().card.size.x, "long list counted: %s" % [_shown()])
+	state.start_box.read({"open": true, "boxes": [], "points": []})
+	state.startbox_changed.emit()
+	feed.call("pregame", {"stage": "choose"})
+	_check(_shown() == [false], "own choice open and nobody else: no second hint")
+	state.start_box.read({"open": false, "boxes": [], "points": []})
+	state.startbox_changed.emit()
+	_check(_shown() == [true, "Pick a start position", "", ""], "without the hint the panel asks: %s" % [_shown()])
+	for bad in [null, "countdown", {}, {"stage": "soon"}, {"stage": "countdown"},
+			{"stage": "countdown", "countdown": -1}, {"stage": "countdown", "countdown": 1.5},
+			{"stage": "countdown", "countdown": "3"}]:
+		feed.call("pregame", {"stage": "starting"})
+		feed.call("pregame", bad)
+		_check(state.start_phase.is_empty() and _shown() == [false], "ignored: %s" % [bad])
+	feed.call("pregame", {"stage": "waiting", "waiting": [{"name": 4, "state": "missing"}, "x",
+		{"name": "c", "state": "ready"}]})
+	_check(_shown() == [true, "Waiting for players", "", ""], "invalid players left out: %s" % [_shown()])
+	feed.call("running", {"stage": "countdown", "countdown": 3})
+	_check(state.start_phase.is_empty() and _shown() == [false], "no start phase in a running match")
+	feed.call("pregame", {"stage": "starting"})
+	var other: RefCounted = WorldState.new()
+	other.start_phase = {"stage": "starting"}
+	other.clear()
+	_check(other.start_phase.is_empty(), "cleared with the connection")
+	feed.call("running")
 
 # Offenes Ziel im Zustand und seine Marke in der Welt.
 func _marked(id: int) -> bool:
