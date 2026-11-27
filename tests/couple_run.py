@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
-  python3 -B tests/couple_run.py client|driver|widgets|sight --engine <Ordner mit spring-headless> --data <Datenordner mit
+  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
@@ -14,7 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;"}
 SCRIPT = """[GAME]
 {
- MapName=Red Comet; GameType=zk:stable; StartPosType=3; MyPlayerName=Dev; IsHost=1;
+ MapName=Red Comet; GameType=zk:stable; StartPosType=3; GameStartDelay=15; MyPlayerName=Dev; IsHost=1;
  NumPlayers=1; NumTeams=2; NumAllyTeams=2;
  [PLAYER0] { Name=Dev; Spectator=0; Team=0; }
  [TEAM0] { TeamLeader=0; AllyTeam=0; RgbColor=0 0 1; Side=Cybernetic; }
@@ -38,7 +38,7 @@ def rss(pid):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    p.add_argument("mode", choices=("client", "driver", "widgets", "sight"))
+    p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -93,6 +93,9 @@ def main():
     elif a.mode == "sight":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "sight_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode in ("commander", "nocommander"):
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "commander_check.py"),
+                    "--port", str(a.port)] + (["--choose", "dyntrainer_recon"] if a.mode == "commander" else [])
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),

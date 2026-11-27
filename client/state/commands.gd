@@ -1,5 +1,5 @@
 extends RefCounted
-# Erzeugt command- und select-Nachrichten (Vertrag v2) aus der Auswahl und merkt offene Ziele im Zustand.
+# Erzeugt command- und select-Nachrichten (Vertrag v3) aus der Auswahl und merkt offene Ziele im Zustand.
 # Jede Befehlsfunktion liefert die Befehls-id, leer wenn nichts gesendet wurde. Jede Auswahlaenderung
 # geht als select an die Bridge (ADR 0011 W12), immer vor spaeteren Befehlen.
 

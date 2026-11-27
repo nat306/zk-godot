@@ -386,7 +386,7 @@ func _loss() -> void:
 	var before := sent.size()
 	var at: Vector2 = await _pull([Vector3(1400, 0, 2350), Vector3(2600, 0, 2350)], RIGHT)
 	main.set_process(false)
-	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
+	state.handle({"protocol_version": 3, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
 	_button(at, RIGHT, false)
 	main.set_process(true)
 	await _frames()
