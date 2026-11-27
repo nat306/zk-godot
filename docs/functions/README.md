@@ -64,8 +64,9 @@ The check script holds fixed lists, so that changes show up in review:
 How the rows were checked:
 
 - `G3` to `G8` (127 rows, one per widget): each row was compared with the inventory and with the client and bridge code at `0c75869` by keyword search and by reading the files that matched. This is a check per widget, not per single function of the widget. "No Godot code for this function found" is the result of that search, not a proof of absence. For `unclear` rows the inventory only read the file header, so the comparison rests on the short function text.
-- `G0`, `G1`, `G2`, `G9` and the user widgets: status taken over from the first version of this list; only the rows named in reviews and the button rows below were checked again. Any other `open` row there was not searched for in the code row by row.
+- `G0`, `G1`, `G2`, `G9` and the user widgets: status taken over from the first version of this list; the rows named in reviews, the button rows and the rows changed by the pass below were checked again. Any other `open` row there was not searched for in the code row by row.
 - Buttons and state switches: the orders widget (`client/widgets/orders/widget.gd`) shows the commands of the selection generically (states except `HIDDEN_STATES`, at most 12; buttons of type `icon` except `HIDDEN`, one per action name, at most 18 slots; commands the game marks hidden are skipped). `G0-A`, `G0-Z` and the `G0`/`G1` rows whose function is such a button or switch were compared with it and with the command descriptions of the game data (`ea34cf76`). Rows that describe behaviour behind a button were not all compared.
+- Second pass over the `open` rows: their function texts were read for operations Godot already offers (a button or state tile also cited by a `partial` row, right click, Shift/Ctrl/Alt passed with an order, a state change, own client code for the same function). A row is `partial` if the client or the bridge holds something specific for that operation, even if the effect is left to a Zero-K widget; the note then says so. A row stays `open` if it is a reaction of the game to ordinary orders, or needs a button, targeted command or key that Godot does not offer. Rows in `ASKED` stay `open`. This is a reading of texts and code, not a run in the real game.
 - Test citations of the `G3` to `G8` rows were matched by reading the test code; citations taken over from the first version were not all matched again. No cited test was run for this list, and the tests use headless Godot and a mock bridge or no bridge, not the real engine. Behaviour in a real game is unchecked for all partial rows unless the note says otherwise.
 - `Code:` evidence was found by reading the code; the check script only verifies that the symbol is defined in the file.
 - The path of the `G2` to `G9` rows is given per widget, following the inventory.
@@ -74,15 +75,15 @@ How the rows were checked:
 
 | Section | Rows | done | partial | open | dropped |
 | --- | --- | --- | --- | --- | --- |
-| G0 commands (part A) | 91 | 0 | 35 | 56 | 0 |
+| G0 commands (part A) | 91 | 0 | 38 | 53 | 0 |
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
-| G0 gadgets | 185 | 0 | 27 | 158 | 0 |
-| G1 unit behaviour | 102 | 0 | 19 | 83 | 0 |
-| G2 mouse, selection, camera | 15 | 0 | 5 | 10 | 0 |
+| G0 gadgets | 185 | 0 | 34 | 151 | 0 |
+| G1 unit behaviour | 102 | 0 | 37 | 65 | 0 |
+| G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 27 | 100 | 0 |
-| G9 developer, graphics, API | 37 | 0 | 0 | 18 | 19 |
+| G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 0 | 0 | 8 | 0 |
-| **Total** | **575** | **0** | **122** | **434** | **19** |
+| **Total** | **575** | **0** | **153** | **403** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

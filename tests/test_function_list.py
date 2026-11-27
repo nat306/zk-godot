@@ -86,15 +86,17 @@ EXPECTED = {
 EVIDENCE = {}
 for _evidence, _rows in {
     "Test: tests/test_client.py::test_formation":
-        "G0-A-021 G0-A-025 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-031 G1-075 G3-008",
+        "G0-A-021 G0-A-025 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-031 G1-075 G3-008 "
+        "G1-005",
     "Test: tests/test_client.py::test_play":
-        "G0-001 G0-009 G0-A-044 G0-A-046 G1-018 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001",
+        "G0-001 G0-009 G0-A-044 G0-A-046 G1-018 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001 "
+        "G0-113-2 G1-069",
     "Test: tests/test_client.py::test_host": "G4-001 G4-017",
     "Test: tests/test_client.py::test_start": "G5-005 G7-015",
     "Test: tests/test_client.py::test_commander": "G7-021",
     "Test: tests/test_rightclick.py::test_rules":
-        "G0-A-014 G0-Z-009 G0-108 G1-004 G1-079 G1-080 G1-081 G3-006",
-    "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002",
+        "G0-A-014 G0-Z-009 G0-108 G1-004 G1-079 G1-080 G1-081 G3-006 G0-028",
+    "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002 G0-A-020",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
@@ -122,9 +124,29 @@ for _evidence, _rows in {
     "Code: client/widgets/orders/widget.gd::_refresh":
         "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-009 G0-A-011 G0-A-019 "
         "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-053 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 G1-054 "
-        "G1-089",
+        "G1-089 G0-019 G0-072 G0-075 G0-130-2 G0-A-017 G1-083-1",
     "Code: bridge/recoil/zkg_bridge.lua::handleCommand":
-        "G0-002",
+        "G0-002 G1-060 G1-061 G1-062 G1-070",
+    "Code: client/widgets/orders/widget.gd::_on_state":
+        "G0-011",
+    "Code: client/widgets/build_menu/widget.gd::_show_tab":
+        "G0-A-007",
+    "Code: client/input/formation.gd::_match":
+        "G1-008",
+    "Code: client/widgets/orders/widget.gd::_cycle":
+        "G1-021 G1-071",
+    "Code: client/state/commands.gd::area":
+        "G1-025 G1-027 G1-029 G1-033 G1-091-1 G1-092-1",
+    "Code: client/state/commands.gd::context_type":
+        "G1-038",
+    "Code: client/input/controls.gd::_right":
+        "G1-074",
+    "Code: client/input/group_marks.gd::_collect":
+        "G2-007",
+    "Code: client/input/controls.gd::_process":
+        "G2-015",
+    "Code: bridge/recoil/zkg_bridge.lua::buildMexSpots":
+        "G9-012",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
