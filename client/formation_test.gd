@@ -5,7 +5,8 @@ extends "res://play_test.gd"
 
 const Formation := preload("res://input/formation.gd")
 const Commands := preload("res://state/commands.gd")
-const ARMY := 300  # Einheiten 2000..2299: 220 Bandits, 80 Outlaws; dazu der Bauer CON
+const ARMY := 300  # Einheiten 2000..2299: 220 Bandits, 80 Outlaws; dazu der Bauer CON und die Fabrik PLANT
+const PLANT := 2300
 const RIGHT := MOUSE_BUTTON_RIGHT
 const LEFT := MOUSE_BUTTON_LEFT
 const SOLAR := "energysolar"  # 80 x 80: Schritt 80 + Abstand * 16
@@ -19,14 +20,18 @@ func _run() -> void:
 		if m["msg"] == "command":
 			times.append(Time.get_ticks_msec())
 		return inner.call(m)
-	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 1 \
+	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 2 \
 		and not state.catalog.units.is_empty(), "Szene army da", 90.0)
 	if failed:
 		return
 	await _frames(10)
 	DirAccess.remove_absolute(SPACING_FILE)
 	controls.placement.spacing_path = SPACING_FILE
+	var stored := ConfigFile.new()  # die Bauzeilen unten rechnen mit Abstand 4 (Katalog: Solar 0)
+	stored.set_value("spacing", SOLAR, 4)
+	stored.save(SPACING_FILE)
 	_math()
+	_default_spacing()
 	_pacing()
 	await _large_group()
 	await _orders()
@@ -40,6 +45,12 @@ func _run() -> void:
 	await _ranks()
 	await _front()
 	await _over_limit()
+	await _beyond_limit()
+	await _front_self()
+	await _alt_line_groups()
+	await _click_mods()
+	await _minimap()
+	_line_cost()
 	await _loss()
 	DirAccess.remove_absolute(SPACING_FILE)
 	if not failed:
@@ -97,6 +108,26 @@ func _one_each(pairs: Array, ids: Array, spots: Array) -> bool:
 	return pairs.size() == ids.size() and units.size() == ids.size() and used.size() == spots.size() \
 		and spots.size() == ids.size() and ids.all(func(id): return units.has(id)) \
 		and spots.all(func(s): return used.has(s))
+
+# Ohne gemerkten Wert gilt default_spacing des Gebaeudes (auch 0), sonst 4; Unbrauchbares zaehlt nicht.
+func _default_spacing() -> void:
+	var fresh: RefCounted = controls.placement.get_script().new(state)
+	fresh.spacing_path = SPACING_FILE + ".leer"
+	_check(fresh.spacing(SOLAR) == 0 and fresh.spacing("factoryshield") == 4 and fresh.spacing("unbekannt") == 4,
+		"Voreinstellung aus dem Katalog der Bridge: Solar 0, Fabrik ohne Wert 4")
+	var world := WorldState.new()
+	world.catalog.load_catalog({"units": {"a": {"default_spacing": 8.0}, "b": {"default_spacing": -1},
+		"c": {"default_spacing": "2"}, "d": {"default_spacing": 2.5}, "e": {}}})
+	var other: RefCounted = controls.placement.get_script().new(world)
+	other.spacing_path = fresh.spacing_path
+	var got := ["a", "b", "c", "d", "e"].map(func(d): return other.spacing(d))
+	_check(got == [8, 4, 4, 4, 4], "default_spacing je Typ: %s" % [got])
+	other.start("a")
+	var row: Array = other.line(Vector3(0, 0, 160), Vector3(400, 0, 160))
+	_check(row.size() > 1 and row[1]["position"].x - row[0]["position"].x == 32.0 + 8 * 16, "Schritt nach Vorgabe 8")
+	other.change_spacing(-1)
+	_check(other.spacing("a") == 7, "Z/X rechnen von der Vorgabe aus")
+	DirAccess.remove_absolute(fresh.spacing_path)
 
 # Sendetakt mit erfundener Uhr: je Fenster hoechstens 32 Zeilen und 8000 Byte, Reihenfolge bleibt.
 func _pacing() -> void:
@@ -496,7 +527,7 @@ func _spacing() -> void:
 	_check(keys.specs("buildspacing_inc") == ["Any+Z"] and keys.specs("buildspacing_dec") == ["Any+X"],
 		"Tasten Z und X wie ZK")
 	await _builder()
-	_check(placement.spacing() == 4, "Voreinstellung 4")
+	_check(placement.spacing() == 4, "gemerkter Wert gilt vor dem Katalog")
 	var before := sent.size()
 	await _key(KEY_Z)
 	_check(placement.spacing() == 5, "Z vergroessert")
@@ -625,7 +656,7 @@ func _descs(list: Array) -> void:
 		if d.size() > 4:
 			entry.merge({"states": d[4], "value": 2})
 		return entry)
-	state.handle({"protocol_version": 2, "msg": "command_descs", "commands": commands_list})
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "command_descs", "commands": commands_list})
 
 # Antworten abwarten; der Mock lehnt nachgereichte Befehle ab.
 func _drain(from: int) -> void:
@@ -854,6 +885,229 @@ func _over_limit() -> void:
 		{"msg": "command", "type": "stop", "units": all.slice(256)}]
 		and not all.any(func(id): return state.orders.has(id)), "Stopp fuer alle 300")
 
+# Vorn eingereiht auf eine Einheit: Sie selbst bekommt den Befehl nicht.
+func _front_self() -> void:
+	var pair := [CON, 2000]
+	state.select(pair)
+	await _descs([[40, "repair", "icon_unit_or_area", pair]])
+	var before := sent.size()
+	commands.front("repair", CON)
+	var got := _since(before)
+	_check(got.size() == 1 and got[0]["units"] == [2000] and got[0]["params"] == [CON] and got[0]["meta"] == true,
+		"vorn auf eine eigene Einheit: nicht an sie selbst %s" % [got])
+	await _drain(before)
+
+# Die Angriffslinie verteilt alle Gewaehlten gemeinsam (ZK gruppiert nur Bewegungsbefehle nach Typ).
+func _alt_line_groups() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 6) + _army().slice(220, 226)  # sechs Bandits, sechs Outlaws
+	state.select(group)
+	await _frames(20)
+	main.set_process(false)  # Standorte selbst setzen: die Typen stehen abwechselnd nebeneinander
+	for i in 6:
+		for k in 2:
+			var u: Dictionary = state.units[group[i + 6 * k]].duplicate()
+			u["pos"] = Vector3(1500 + 200 * i + 100 * k, u["pos"].y, 2450)
+			state.apply_unit(u)
+	await _key(KEY_F)
+	var before := sent.size()
+	await _sweep([Vector3(1500, 0, 2300), Vector3(2600, 0, 2300)], LEFT, {"alt": true})
+	main.set_process(true)
+	await _answered_all(before)
+	var list := sent.slice(before)
+	list.sort_custom(func(a, b): return a["target"][0] < b["target"][0])
+	var types := list.map(func(m): return state.units[m["units"][0]]["defid"])
+	_check(list.size() == 12 and range(1, 12).all(func(i): return types[i] != types[i - 1]),
+		"Angriffslinie ohne Typgruppen: %s" % [types])
+
+# Katalogbefehl per Klick: Alt, Ctrl und die Leertaste gehen mit.
+func _click_mods() -> void:
+	state.select([CON])
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [30100, "areamex", "icon_area", [CON]]])
+	var first := sent.size()
+	await _key(KEY_E)
+	var before := sent.size()
+	await _click(_screen(2000), LEFT, {"alt": true, "ctrl": true})
+	_check(sent.size() == before + 1 and _last().get("cmd") == 90 and _last().get("alt") == true \
+		and _last().get("ctrl") == true, "Klick auf Einheit mit Alt und Ctrl: %s" % [_since(before)])
+	controls.start_order("areamex")
+	before = sent.size()
+	await _click(_screen_of(Vector3(2000, 0, 2300)), LEFT, {"ctrl": true})
+	_check(sent.size() == before + 1 and _circle_is(_last(), 30100, Vector3(2000, 0, 2300), 0.0) \
+		and _last().get("ctrl") == true and not _last().has("alt"), "Klick ohne Kreis mit Ctrl: %s" % [_since(before)])
+	await _drain(first)
+
+# ---- Minimap (widgets/minimap ueber widgets/host/api_intents.gd)
+
+func _minimap_at(point: Vector3) -> Vector2:
+	var widget: Node = main.host.widget("minimap")
+	return widget.panel.get_global_rect().position + widget.map.position + widget.to_map(Vector2(point.x, point.z))
+
+func _minimap() -> void:
+	var group := _army().slice(0, 20)
+	state.select(group)
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var spot := Vector3(5000, 0, 1000)  # keine Einheit in der Naehe
+	var at := _minimap_at(spot)
+	var before := sent.size()
+	await _click(at, RIGHT)
+	_check(sent.size() == before + 1 and _last()["type"] == "move", "Minimap-Rechtsklick: Fahren")
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at, RIGHT)
+	await _click(at, RIGHT, {"shift": true})
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	var list := sent.slice(before)
+	_check(list.size() == 2 and list.all(func(m): return m["type"] == "cmd" and m["cmd"] == 31109 \
+		and m["meta"] == true and m["units"] == group) and not list[0].has("queue") and list[1].get("queue") == true,
+		"Minimap-Rechtsklick mit Leertaste: vorn einreihen %s" % [_since(before)])
+	before = sent.size()
+	var e := InputEventMouseButton.new()
+	e.position = at
+	e.global_position = at
+	e.button_index = RIGHT
+	e.meta_pressed = true
+	e.pressed = true
+	get_viewport().push_input(e, true)
+	e = e.duplicate()
+	e.pressed = false
+	get_viewport().push_input(e, true)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last().get("meta") == true, "Meta-Taste an der Maus ebenso")
+	await _key(KEY_F)
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 20 and _last().get("meta") == true \
+		and controls.order == "", "Minimap: Angriffsziel vorn %s" % [_since(before)])
+	controls.start_build(SOLAR)
+	if not controls.placement.active():
+		state.select([CON])
+		await _frames(20)
+		controls.start_build(SOLAR)
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at)
+	_hold(KEY_SPACE, false)
+	_check(sent.size() == before and controls.placement.active(), "Minimap: Bauen vorn sendet nichts, Auftrag bleibt")
+	controls.cancel_mode()
+	await _minimap_catalog(at, spot)
+
+# Zurueckgewinnen und Metallbereich auf der Minimap: Ziel senden oder den Klick sichtbar frei lassen.
+func _minimap_catalog(at: Vector2, spot: Vector3) -> void:
+	state.select([CON])
+	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [30100, "areamex", "icon_area", [CON]]])
+	var first := sent.size()
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _key(KEY_E)
+	var before := sent.size()
+	var goal: Vector3 = view.camera.focus_goal
+	await _click(at)
+	_check(sent.size() == before and controls.order == "reclaim" and _flat([goal.x, 0, goal.z], view.camera.focus_goal) > 500.0 \
+		and _flat([spot.x, 0, spot.z], view.camera.focus_goal) < 150.0,
+		"Minimap: Zurueckgewinnen ohne Ziel bewegt die Kamera, Zielwahl bleibt (%s)" % view.camera.focus_goal)
+	var unit := 2299
+	before = sent.size()
+	await _click(_minimap_at(state.units[unit]["pos"]), LEFT, {"ctrl": OS.get_name() != "macOS"})
+	var found: int = _last().get("params", [-1])[0]
+	_check(sent.size() == before + 1 and _last()["cmd"] == 90 and state.units.has(found) \
+		and _flat([state.units[found]["pos"].x, 0, state.units[found]["pos"].z], state.units[unit]["pos"]) < 150.0 \
+		and _last().get("ctrl", false) == (OS.get_name() != "macOS") and controls.order == "",
+		"Minimap: Klick auf Einheit gewinnt sie zurueck %s" % [_since(before)])
+	controls.start_order("areamex")
+	before = sent.size()
+	await _click(at)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 30100 and _flat([_last()["params"][0], 0, _last()["params"][2]], spot) < 40.0 \
+		and _last()["params"][3] == 0.0 and controls.order == "", "Minimap: Metallbereich am Punkt %s" % [_since(before)])
+	await _drain(first)
+
+# Bauzeile mit 256 Plaetzen bei 5394 offenen Zielen: je Bild bezahlbar (ohne Raster ueber 1 s).
+func _line_cost() -> void:
+	var world: RefCounted = state.get_script().new()
+	world.map_size = Vector2(8192, 8192)
+	world.catalog.load_catalog({"units": {"solar": {"footprint": [80, 80]}, "big": {"footprint": [640, 640]}}})
+	for i in 5394:
+		world.orders[i] = [{"type": "build", "def": "solar", "facing": 0,
+			"target": Vector3(3000 + i % 64 * 80, 0, 160 + i / 64 * 80)}]
+	world.units[1] = {"defid": "big", "visibility": "own", "pos": Vector3(848, 0, 848)}  # 528..1168, ueber Zellgrenzen
+	var placement: RefCounted = controls.placement.get_script().new(world)
+	placement.spacing_path = SPACING_FILE + ".kosten"
+	placement.start("solar")
+	var times := []
+	var spots := []
+	for k in 3:
+		var from := Time.get_ticks_msec()
+		spots = placement.line(Vector3(160, 0, 160), Vector3(2320, 0, 2320), true)
+		times.append(Time.get_ticks_msec() - from)
+	_check(spots.size() == 256 and times.min() < 250, "Bauzeile: %d Plaetze in %s ms" % [spots.size(), times])
+	var wrong := spots.filter(func(s):
+		var d: Vector3 = (s["position"] - Vector3(848, 0, 848)).abs()
+		return s["valid"] == (d.x < 360 and d.z < 360))
+	_check(wrong.is_empty() and spots.any(func(s): return not s["valid"]),
+		"Bauzeile: grosses Gebaeude belegt genau seine Flaeche, Beruehren frei %s" % [wrong.slice(0, 3)])
+	placement.aim(Vector3(3000, 0, 160))
+	_check(not placement.valid, "Zeiger auf einem geplanten Platz: belegt")
+	placement.aim(Vector3(2900, 0, 160))  # naechster Rasterpunkt, frei neben 2960..3040
+	_check(placement.valid, "Zeiger daneben (Kante an Kante): frei")
+
+# Alle Wege ueber cmd erreichen auch die Einheiten hinter den 256 gespiegelten; die Fabrik steht zuletzt.
+func _beyond_limit() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var movers := [CON] + _army()
+	var all := movers + [PLANT]
+	state.select(all)
+	await _frames(30)
+	_check(state.selected == all and state.catalog.covered.size() == 256 and state.catalog.covered.has(PLANT) \
+		and state.catalog.command("factoryGuard").get("units") == [PLANT],
+		"command_descs: 256 gespiegelt, je Typ mindestens eine Einheit")
+	var spot := Vector3(2400, 0, 2300)
+	var before := sent.size()
+	_hold(KEY_SPACE, true)
+	await _click(_screen_of(spot), RIGHT)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(_reached(before, movers) and sent.slice(before).all(func(m): return m["cmd"] == 31109 and m["meta"]),
+		"Leertaste+Rechtsklick: rawmove mit meta fuer alle %d Beweglichen, nicht die Fabrik" % movers.size())
+	controls.start_order("attack")
+	before = await _drag_world(Vector3(2000, 0, 2300), Vector3(2300, 0, 2300))
+	await _answered_all(before)
+	_check(_reached(before, _army()) and sent.slice(before).all(func(m): return m["cmd"] == 20),
+		"Angriffskreis fuer alle %d mit Waffe" % ARMY)
+	before = sent.size()
+	commands.cmd(31109, [spot.x, spot.y, spot.z], true)
+	await _answered_all(before)
+	_check(_reached(before, movers), "cmd fuer alle Beweglichen")
+	before = sent.size()
+	commands.set_state("retreat", 1)
+	await _answered_all(before)
+	_check(_reached(before, movers), "set_state fuer alle Beweglichen")
+	before = sent.size()
+	commands.set_state("factoryGuard", 1)
+	await _answered_all(before)
+	_check(_reached(before, [PLANT]), "set_state nur fuer den Typ, der es anbietet: %s" % [_since(before)])
+	before = sent.size()
+	_hold(KEY_SPACE, true)
+	await _sweep([Vector3(1100, 0, 2150), Vector3(3300, 0, 2150)], RIGHT)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(_reached(before, movers) and sent.slice(before).all(func(m): return m["type"] == "cmd" and m["meta"]),
+		"Formationslinie mit Leertaste: jede der %d Einheiten vorn" % movers.size())
+
+# Die Befehle seit from nennen jede Einheit aus ids genau einmal und keine andere.
+func _reached(from: int, ids: Array) -> bool:
+	var got := []
+	for m in sent.slice(from):
+		got.append_array(m["units"])
+	got.sort()
+	var want := ids.duplicate()
+	want.sort()
+	return got == want
+
 # Faellt waehrend des Ziehens eine Einheit weg, bekommen die uebrigen ihre Ziele; neue Verbindung verwirft.
 func _loss() -> void:
 	await _look(Vector3(2200, 0, 2450), 2600.0)
@@ -863,7 +1117,7 @@ func _loss() -> void:
 	var before := sent.size()
 	var at: Vector2 = await _pull([Vector3(1400, 0, 2350), Vector3(2600, 0, 2350)], RIGHT)
 	main.set_process(false)
-	state.handle({"protocol_version": 3, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
 	_button(at, RIGHT, false)
 	main.set_process(true)
 	await _frames()

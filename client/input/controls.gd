@@ -51,6 +51,7 @@ var box: Control = null  # Anzeige des Auswahlrahmens (ui/selection_box.gd)
 # "moved" (Mausweg in Pixeln), "last", "line" (Bodenpunkte)}
 var drag := {}
 var space := false       # Leertaste gehalten (Engine "fakemeta")
+var mouse_mods := {}  # "alt", "ctrl", "meta" des letzten Mausereignisses (auch ueber der Oberflaeche)
 
 func setup(world: WorldState, world_view: WorldView, command_source: Commands) -> void:
 	state = world
@@ -160,6 +161,7 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		mouse = event.position
 		hovering = true
+		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed}
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
 	if not drag.is_empty():
@@ -250,7 +252,8 @@ func _left(event: InputEventMouseButton) -> void:
 		_start_drag(event, "area", false)
 		drag["order"] = order
 	elif order != "":
-		_target(event.position, event.shift_pressed, _meta(event))
+		_target(event.position, event.shift_pressed, _meta(event),
+			{"alt": event.alt_pressed, "ctrl": event.ctrl_pressed})
 	elif event.double_click:
 		_same_type(event.position)
 	else:
@@ -273,6 +276,10 @@ func _area_entry(type: String) -> Dictionary:
 
 func _meta(event: InputEvent) -> bool:
 	return context() != "fokus" and (space or event is InputEventWithModifiers and event.meta_pressed)
+
+# Wie _meta zum letzten Mausereignis; fuer Klicks, die ein Widget meldet (Minimap).
+func meta_held() -> bool:
+	return context() != "fokus" and (space or mouse_mods.get("meta", false))
 
 # Mausrad: Zoom; beim Bauen mit Shift der Bauabstand (ZK "Persistent Build Spacing").
 func _wheel(direction: int, strength: float, event: InputEventMouseButton) -> void:
@@ -402,7 +409,7 @@ func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
 			_place(at if done["dragged"] and not shift else done["at"], shift, meta)
 	elif done["type"] == "area":
 		if circle.is_empty():
-			_target(done["at"], shift, meta)
+			_target(done["at"], shift, meta, done)
 		elif commands.area(done["order"], circle["center"], circle["radius"], shift,
 				{"alt": done["alt"], "ctrl": done["ctrl"], "meta": meta}) != "":
 			follow_start = false
@@ -419,17 +426,19 @@ func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
 	elif done["right"]:
 		cancel_mode()
 	else:
-		_target(done["at"], shift, meta)
+		_target(done["at"], shift, meta, done)
 
-# Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort. Raenge gelten nur
-# fuer Bewegungsbefehle.
+# Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort.
 func _movers(type: String, queue: bool) -> Array:
 	return commands.able(type).map(func(id):
 		var from := state.position_of(id)
 		if queue and state.orders.has(id):
 			from = state.orders[id][-1]["target"]
-		var unit := {"id": id, "def": state.units[id]["defid"], "from": from}
+		var unit := {"id": id, "def": "", "from": from}
 		if type in LINE_ORDERS:
+			# Nach Typ gruppiert und nach Rang gestaffelt nur bei Bewegungsbefehlen (ZK "spreadtypes=move");
+			# die Angriffslinie verteilt alle gemeinsam.
+			unit["def"] = state.units[id]["defid"]
 			unit["rank"] = commands.rank(id)
 		return unit)
 
@@ -485,34 +494,43 @@ func _show_line() -> void:
 			points.append_array(list)
 	view.formation.show_line(drag["line"], points, drag["type"], view.mark_scale())
 
-func _target(at: Vector2, keep: bool, meta := false) -> void:
-	var picked := view.pick(at)
-	var point = _ground(at)
+func _target(at: Vector2, keep: bool, meta := false, mods := {}) -> void:
+	order_at(view.pick(at), _ground(at), keep, meta, mods)
+
+# Klick bei laufender Zielwahl auf die Einheit picked (-1: keine) am Bodenpunkt point (null: keiner), aus
+# Welt und Minimap; mods: "alt", "ctrl". true: Befehl gesendet (ohne keep endet die Zielwahl).
+func order_at(picked: int, point, keep: bool, meta: bool, mods := {}) -> bool:
 	var sent := ""
 	if not order in ORDER_ACTIONS.values():
-		sent = _catalog_target(picked, point, keep, meta)
-	elif order in ["attack", "repair"] and picked >= 0 \
+		sent = _catalog_target(picked, point, keep,
+			{"meta": meta, "alt": mods.get("alt", false), "ctrl": mods.get("ctrl", false)})
+	elif order in ["attack", "repair"] and state.units.has(picked) \
 			and state.units[picked]["visibility"] in (["enemy", "radar"] if order == "attack" else ["own", "ally"]):
 		sent = commands.front(order, picked, keep) if meta else commands.on_unit(order, picked, keep)
 	elif order != "repair" and point != null:
 		sent = commands.front(order, point, keep) if meta else commands.ground(order, point, keep)
 	if sent != "" and not keep:
 		cancel_mode()
+	return sent != ""
 
 # Klick bei einem Flaechenbefehl aus dem Katalog: Einheit, sonst (nur reine Flaechenbefehle) Radius 0.
 # Ziele, die keine Einheit sind (Wracks), kennt der Client nicht.
-func _catalog_target(picked: int, point, keep: bool, meta: bool) -> String:
+func _catalog_target(picked: int, point, keep: bool, options: Dictionary) -> String:
 	var entry := _area_entry(order)
 	if entry.is_empty():
 		return ""
 	if picked >= 0 and "unit" in entry["type"]:
-		return commands.cmd(entry["id"], [picked], keep, {"meta": meta})
+		return commands.cmd(entry["id"], [picked], keep, options)
 	if point == null or entry["type"] != "icon_area" or order in NO_ZERO_RADIUS:
 		return ""
-	return commands.area(order, point, 0.0, keep, {"meta": meta})
+	return commands.area(order, point, 0.0, keep, options)
 
 func _place(at: Vector2, keep: bool, meta := false) -> void:
-	_aim(at)
+	place_at(_ground(at), keep, meta)
+
+# Gebaeude des laufenden Bauauftrags am Bodenpunkt, aus Welt und Minimap.
+func place_at(point, keep: bool, meta := false) -> void:
+	placement.aim(point)
 	if not placement.has_position or not placement.valid:
 		return
 	if meta:

@@ -93,6 +93,7 @@ UNIT_TYPES = {
     "staticmex": unit_type("Metal Extractor", 85, 600, (48, 48), "extractor", los=273),
     "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building", los=273),
 }
+UNIT_TYPES["energysolar"]["default_spacing"] = 0  # wie in den Spieldaten; Typen ohne den Wert: Vorgabe 4
 WEAPONS = {
     "commweapon_beamlaser": {"type": "BeamLaser", "aoe": 12, "color": [0.2, 0.9, 1.0]},
     "shieldraid_laser": {"type": "LaserCannon", "aoe": 8, "color": [1.0, 0.8, 0.2]},
@@ -656,11 +657,13 @@ class Showcase(Bridge):
         return round(a + (b - a) * tz, 2)
 
 class Army(Skirmish):
-    """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws und ein Bauer auf freiem Gelaende."""
+    """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws, ein Bauer und abseits eine Fabrik (hoechste
+    id, also hinter den ersten 256 einer Auswahl) auf freiem Gelaende."""
     def scene(self):
         units = [unit(2000 + i, "shieldraid" if i < 220 else "shieldriot", "own",
                       1500 + 36 * (i % 20), 2700 + 36 * (i // 20), 50.0) for i in range(300)]
-        return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0)]
+        return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0),
+                        unit(2300, "factoryshield", "own", 3900, 3600, 50.0)]
 
 def create(scene=None, assets=None, spectator=False):
     if scene == "showcase": return Showcase(assets, spectator)

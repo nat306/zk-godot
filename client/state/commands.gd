@@ -31,13 +31,33 @@ func _init(world: WorldState) -> void:
 func _mirror_selection() -> void:
 	if not send.is_valid() or state.spectator:
 		return
-	var msg := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "select",
-		"units": state.selected.slice(0, MAX_UNITS)}
+	var msg := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "select", "units": _mirrored()}
 	if not outbox.is_empty() and outbox.back()["msg"] == "select":
 		outbox[outbox.size() - 1] = msg
 	else:
 		outbox.append(msg)
 	pump()
+
+# Hoechstens MAX_UNITS Einheiten der Auswahl, in ihrer Reihenfolge: zuerst eine je Typ, damit command_descs
+# die Befehle aller gewaehlten Typen nennt, dann der Reihe nach.
+func _mirrored() -> Array:
+	if state.selected.size() <= MAX_UNITS:
+		return state.selected.duplicate()
+	var chosen := {}
+	var types := {}
+	for id in state.selected:
+		var def := _def(id)
+		if chosen.size() < MAX_UNITS and not types.has(def):
+			types[def] = true
+			chosen[id] = true
+	for id in state.selected:
+		if chosen.size() >= MAX_UNITS:
+			break
+		chosen[id] = true
+	return state.selected.filter(func(id): return chosen.has(id))
+
+func _def(id: int) -> String:
+	return str(state.units.get(id, {}).get("defid", ""))
 
 # Neue oder verlorene Verbindung.
 func reset() -> void:
@@ -204,7 +224,7 @@ func _cmd(command: int, selection: Array, params: Array, queue: bool, options: D
 	var entry := state.catalog.command(command)
 	if entry.is_empty() or entry["disabled"]:
 		return ""
-	var units := selection.filter(func(id): return id in entry["units"])
+	var units := _takers(selection, entry["units"])
 	var extra := {"cmd": command, "params": params}
 	for name in ["alt", "ctrl", "meta", "right"]:
 		if options.get(name) == true:
@@ -215,6 +235,22 @@ func _cmd(command: int, selection: Array, params: Array, queue: bool, options: D
 		for unit in state.selected:
 			ranks[unit] = posmod(int(params[0]) + (2 if options.get("right") == true else 0), 4)
 	return id
+
+# Einheiten aus selection, die den Befehl bekommen. offering (command_descs) gilt nur fuer die gespiegelten
+# Einheiten: Bei groesserer Auswahl zaehlt fuer die uebrigen ihr Typ; ist von ihm keine gespiegelt,
+# entscheidet die Bridge (skipped bzw. not_capable).
+func _takers(selection: Array, offering: Array) -> Array:
+	var offers := {}
+	for id in offering:
+		offers[id] = true
+	if state.selected.size() <= MAX_UNITS:
+		return selection.filter(func(id): return offers.has(id))
+	var types := {}  # Typ -> bietet eine gespiegelte Einheit den Befehl an?
+	for id in state.catalog.covered:
+		var def := _def(id)
+		types[def] = types.get(def, false) or offers.has(id)
+	return selection.filter(func(id):
+		return offers.has(id) if state.catalog.covered.has(id) else types.get(_def(id), true))
 
 # Zustandsknopf auf einen absoluten Wert setzen (key: Befehls-ID oder Aktionsname).
 func set_state(key, value: int) -> String:

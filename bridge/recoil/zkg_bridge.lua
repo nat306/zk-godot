@@ -624,6 +624,9 @@ local function buildCatalog()
     local sensors, ranges = sensorsJson(ud)
     catalogSensors[ud.name] = ranges
     if sensors then entry[#entry + 1] = field("sensors", sensors) end
+    -- Voreingestellter Bauabstand (ZK "Persistent Build Spacing"); auch 0 zaehlt.
+    local spacing = tonumber(ud.customParams.default_spacing)
+    if spacing and spacing >= 0 then entry[#entry + 1] = field("default_spacing", jsonNum(math.floor(spacing))) end
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
