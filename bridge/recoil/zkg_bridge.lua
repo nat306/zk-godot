@@ -1327,6 +1327,13 @@ local function commandOptions(coded)
   }
 end
 
+-- While the Zero-K menu hides roam and return fire (its default), cmd_state_reverse_toggle.lua
+-- replaces these values with others. The client sends absolute target values.
+local REMOVED_STATE_FLAGS = {
+  [CMD.FIRE_STATE] = "RemoveReturnFireState",
+  [CMD.MOVE_STATE] = "RemoveRoamState",
+}
+
 -- Wie ZK (GiveNotifyingOrder): erst alle Widgets fragen; selbst ausgeben nur, wenn keines
 -- den Befehl uebernimmt. Die Widgets lesen die Einheiten aus der Engine-Auswahl.
 -- Rueckgabe: uebernommen, Optionen fuer die eigene Ausgabe. nil bei einem Fehler: ein Widget kann
@@ -1334,7 +1341,11 @@ end
 local function notifyWidgets(cmdID, params, coded)
   if not widgetHandler.CommandNotify then return false, coded end
   local options = commandOptions(coded)
+  -- Allowed for this call only; the setting of the Zero-K menu stays.
+  local flag, hidden = WG and REMOVED_STATE_FLAGS[cmdID], nil
+  if flag then hidden, WG[flag] = WG[flag], false end
   local ok, taken = pcall(widgetHandler.CommandNotify, widgetHandler, cmdID, params, options)
+  if flag then WG[flag] = hidden end
   if not ok then
     Spring.Echo("ZKG Bridge: CommandNotify-Fehler: " .. tostring(taken))
     return nil

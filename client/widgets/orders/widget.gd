@@ -115,7 +115,8 @@ func _on_command(name: String, button: int, event: InputEventMouseButton) -> voi
 		api.intents.cmd(listed[name]["id"], event.shift_pressed, {"alt": event.alt_pressed,
 			"ctrl": event.ctrl_pressed, "meta": event.meta_pressed, "right": button == MOUSE_BUTTON_RIGHT})
 
-# Linksklick und Taste: naechster Wert, Rechtsklick: voriger.
+# Left click and key: next value, right click: previous one. Exception as in Zero-K (Configs/stateTypes.lua):
+# for retreat the right click switches off, the left click only steps through the thresholds.
 func _on_state(name: String, button: int) -> void:
 	_cycle(name, -1 if button == MOUSE_BUTTON_RIGHT else 1)
 
@@ -129,6 +130,8 @@ func _cycle(name: String, step: int) -> void:
 		if not sent.is_empty() and now >= sent["until"]:
 			sent = {}
 		var value := posmod(sent.get("value", entry["value"]) + step, entry["states"].size())
+		if name == "retreat":
+			value = 0 if step < 0 else maxi(value, 1)
 		pending[name] = {"value": value, "base": sent.get("base", entry["value"]),
 			"moved": sent.get("moved", false), "until": now + PENDING_MS}
 		api.intents.set_state(entry["id"], value)
