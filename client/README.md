@@ -10,7 +10,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v6: stellt den Zustand dar und sendet 
 | Linksklick, Rahmen, Doppelklick | eigene Einheiten wählen wie Zero-K, mit Zusatztasten und Rangfilter: [Auswahl](#auswahl-und-kontrollgruppen) |
 | 0 bis 9, mit Ctrl oder Shift; Shift+Q | Kontrollgruppen: [Auswahl](#auswahl-und-kontrollgruppen) |
 | Rechtsklick (rechte Taste oder zwei Finger) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
-| Rechts ziehen (mit Zielwahl M, A, P auch links) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Right drag (with a targeting mode: left drag) | Formation line like Zero-K "Custom Formations": [Line formation](#line-formation) |
 | Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
 | Flächenbefehle: Zielwahl (F, R, E = Zurückgewinnen), links ziehen | Kreis um den Druckpunkt ab 25 Pixeln Mausweg (breite Bilder: 50); Shift hängt an und behält die Zielwahl, Alt/Ctrl/Meta werden mitgesendet. Angriff mit Alt gezogen ist eine Angriffslinie |
@@ -24,7 +24,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v6: stellt den Zustand dar und sendet 
 | Ctrl+L | Nebel ein/aus (wie `togglelos` in Zero-K); beim Start an |
 | Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
-Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, die Fabriktasten mit Alt gleichen Zero-K noch nicht; Abweichungen der Auswahl stehen unter [Auswahl](#auswahl-und-kontrollgruppen).
+Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["Y"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, die Fabriktasten mit Alt gleichen Zero-K noch nicht; Abweichungen der Auswahl stehen unter [Auswahl](#auswahl-und-kontrollgruppen).
 
 Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Reiter, Raster 6 x 3 nach `catalog.menu`, Zustände aus `command_descs`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
@@ -86,7 +86,25 @@ Abweichungen von Zero-K: keine automatischen Gruppen (Alt+Ziffer), kein `selectm
 | Boden höchstens 60 Elmos neben einem freien Metallpunkt, alle Gewählten bauen Extraktoren | Extraktor auf dem Punkt; steht dort ein unfertiger eigener oder verbündeter, weiterbauen; mit Meta nichts (das Protokoll kann Bauen nicht vorn einreihen) | `cmd_mex_placement.lua:357-374, 1322-1347, 1392-1397`, `api_shared_functions.lua:290-316` |
 | sonst | Fahren | wie bisher |
 
-Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie bewacht (`cmd_customformations2.lua:95-109, 182-184`). Auf dem Metallpunkt baut schon der Druck, Ziehen zeichnet dort keine Linie.
+Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie bewacht (`cmd_customformations2.lua:95-109, 182-184`). Auf dem Metallpunkt baut schon der Druck, Ziehen zeichnet dort keine Linie. A short drag over a guardable unit stays a guard order, see [Line formation](#line-formation) for the guard override.
+
+## Line formation
+
+After `cmd_customformations2.lua`. A line gives every unit its own point at equal spacing with short ways; it is visible from the start of the drag and fades after release. Under 20 elmos it counts as a click; another button or Esc discards it.
+
+| Input | Effect |
+| --- | --- |
+| Right drag, or left drag with M, A, P, J (jump), placing a beacon | line order; Shift on release appends and keeps the targeting mode until Shift is released |
+| Alt + drag with attack, manual fire (D), unload (U), set target, set target circle (T) | the targets are spread along the line |
+| One unit, or Alt with a movement order | path mode: waypoints while dragging, at least 50 elmos apart; Esc only stops further ones |
+| Ctrl at release | group speed: the units drive at the pace of the slowest one (Zero-K wanted speed) until the next mouse order without Ctrl |
+| Space (Meta) | insert at the front of the queue |
+| Drag starting on a guardable unit | a long drag becomes a movement line (setting `override_guard`), a click or short drag guards |
+| Drag on the minimap | the same line, shown on the minimap |
+
+Units with another formation rank (state button, 0 to 3) get their own line per rank, offset by `rank_gap` per step below the highest rank (movement orders only). With an active targeting mode the right button cancels, as in Zero-K, unless `right_line` is set.
+
+Settings in `user://widgets.cfg` under `[formation]` (no menu yet): `spread` (`never`, `move` default, `all`: spread unit types evenly), `ignore_size` (1: types with at most this many units join the largest type), `rank_gap` (100), `draw_mode` (`both`, `lines`, `dots`), `line_width` (1 or 2), `dot_size` (0.5 to 2), `override_guard` (`true`), `right_line` (`false`).
 
 ## Aufbau
 
@@ -108,7 +126,7 @@ Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) Startposition und Pause gegen `mock_bridge.py --scene skirmish --pregame 240 --startpos`.
 - Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
-- Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile).
+- Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile). It also covers the unit assignment, path mode, group speed, target commands as lines, guard override, line settings and minimap lines.
 - `GODOT=<Pfad> python3 -B tests/test_ranges.py`: Reichweitenringe (`host_test/ranges_run.gd`), siehe [tests](../tests/README.md).
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.

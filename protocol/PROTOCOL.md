@@ -281,13 +281,18 @@ Gemeinsame Pflichtfelder: `id`, `seq`, `type`, `units` (Liste eigener Einheiten-
 | `repair` | `target_unit` | `CMD.REPAIR {unitID}` | `repair` in `orders` |
 | `build` | `def`, `target`; opt. `facing` (0..3, Vorgabe 0) | `-unitDefID {x,y,z,facing}` | keine Fabrik, `def` in `build_options` |
 | `factory` | `def`; opt. `count` (1..100, Vorgabe 1), `remove`, `front`, `behind` (bool) | `-unitDefID {}` mit Optionen; `behind`: `CMD.INSERT {1, -unitDefID, 0}` | Fabrik, `def` in `build_options` |
-| `cmd` | `cmd` (Befehls-ID ab 0); opt. `params` (höchstens 8 endliche Zahlen), `alt`, `ctrl`, `meta`, `right` (bool) | `cmd params` mit Optionen | Befehl an der Einheit vorhanden und nicht `disabled`; widgeteigen: jede eigene Einheit |
+| `cmd` | `cmd` (Befehls-ID ab 0); opt. `params` (höchstens 8 endliche Zahlen), `alt`, `ctrl`, `meta`, `right`, `more` (bool) | `cmd params` mit Optionen | Befehl an der Einheit vorhanden und nicht `disabled`; widgeteigen: jede eigene Einheit |
 
 `move`, `fight`, `patrol`, `attack` und `repair` haben zusätzlich opt. `right` (bool, Vorgabe false): Der Befehl kommt aus einem Rechtsklick auf die Karte (Klick oder gezogene Linie), nicht aus einem Befehlsknopf mit Linksklick. Die Bridge setzt dann das right-Optionsbit; ZK-Widgets werten es aus. Beispiel `cmd_no_duplicate_orders.lua`: Ein zweiter Rechtsklick auf dieselbe Baustelle oder denselben Gegner ersetzt den laufenden Befehl nicht, die Antwort nennt dann `via: widget`.
 
 Felder, die der `type` nicht nennt, werden ignoriert.
 
 `cmd` führt jeden Befehl aus `command_descs` aus. Bei Zustandsbefehlen (`states`) ist `params` genau `[Zielwert]` (0 bis Anzahl-1), ein absoluter Wert; `alt`, `ctrl`, `meta`, `right` sind dann verboten (`bad_value`). Wiederholtes Senden desselben Werts ändert nichts. Bei anderen Befehlen gibt die Bridge `params` unverändert weiter; sie prüft Bedeutung und Anzahl nicht, außer bei Befehlen mit Einheitenziel (`icon_unit...`) mit genau einem Parameter: Ist er eine mögliche Einheiten-ID (ganze Zahl ab 0 und unter `Game.maxUnits` der Engine; der Mock rechnet mit 32000), muss er eine eigene, verbündete, gesehene oder per Radar erfasste Einheit bezeichnen (`bad_target_unit`). Andere Werte gehen unverändert weiter.
+
+Two commands have no button and are accepted by `cmd` although no unit lists them (new optional field `more`, no version change):
+
+* `81` (engine `CMD.UNLOAD_UNIT`, one unload at a point): for units that offer `80` (unload units). The command is handled like any other `cmd`.
+* `38825` (Zero-K wanted speed, speed cap of a group): for all own units in `units`; `params` is empty or `[value]` (more values: `bad_param`). Empty `params` with `ctrl` true: the bridge caps the units to the slowest of them (UnitDef speed times the rules parameter `totalMoveSpeedChange`, ignoring immobile units; 99999 if none moves); empty `params` without `ctrl`: the cap is cleared (`-1`). `more` true: the units are collected and nothing is given yet; the next message without `more` gives one value to all collected units, so groups above 256 units get a common speed. The order takes the usual command path (selection mirrored, `CommandNotify` first); the engine's return value is ignored because the game rules consume the command. Answer: `status` with `via` `engine` and `units` = own units of this message.
 
 ```json
 {"protocol_version":6,"msg":"command","id":"g1764180000-7","seq":7,"type":"attack","units":[312,313,318],"target_unit":205}

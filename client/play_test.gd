@@ -268,12 +268,12 @@ func _zk_keys() -> void:
 	var keys: Object = main.host.keys
 	var path: String = keys.path
 	keys.path = "user://keys_playtest.cfg"
-	_check(keys.rebind("fight", ["T"]) == "", "umbelegen")
+	_check(keys.rebind("fight", ["Y"]) == "", "umbelegen")
 	await _frames()
-	_check(panel.tiles["fight"].key == "T", "Beschriftung folgt der Belegung")
+	_check(panel.tiles["fight"].key == "Y", "Beschriftung folgt der Belegung")
 	await _key(KEY_A)
 	_check(controls.order == "", "alte Taste frei")
-	await _key(KEY_T)
+	await _key(KEY_Y)
 	_check(controls.order == "fight", "neue Taste wirkt")
 	await _key(KEY_ESCAPE)
 	_check(keys.reset("fight") == "", "zuruecksetzen")
@@ -875,12 +875,16 @@ func _build_tabs() -> void:
 	_motion(from.lerp(to, 0.5), MOUSE_BUTTON_MASK_RIGHT)
 	_motion(to, MOUSE_BUTTON_MASK_RIGHT)
 	await _frames()
-	_check(tabs.tab == "economy" and not controls.drag.is_empty() and sent.size() == before, "Befehlslinie im Baureiter")
+	# A single unit: ZK path mode sends the waypoints while dragging, Esc only stops further ones.
+	var kept := sent.size()
+	_check(tabs.tab == "economy" and not controls.drag.is_empty() and kept > before \
+		and sent.slice(before).all(func(m): return m["units"] == [CON]), "Befehlslinie im Baureiter")
 	await _key(KEY_ESCAPE)
 	_check(tabs.tab == "" and controls.drag.is_empty() and state.selected == [CON], "Esc verwirft Linie und Reiter")
 	_button(to, MOUSE_BUTTON_RIGHT, false)
 	await _frames()
-	_check(sent.size() == before, "verworfene Linie sendet nichts: %s" % [sent.slice(before)])
+	_check(sent.size() == kept, "discarded line sends nothing further: %s" % [sent.slice(kept)])
+	before = sent.size()
 	await _key(KEY_X)
 	await _key(KEY_Q, {"printed": KEY_A})  # AZERTY: an der Lage Q steht A
 	_check(controls.placement.def == "staticmex" and controls.order == "", "Rastertaste gilt nach der Lage")

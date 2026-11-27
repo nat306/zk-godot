@@ -29,6 +29,7 @@ local MEX_INTERVAL = 1.0
 local DESC_INTERVAL = 0.5             -- command_descs: Aenderungen der Auswahl
 local RECONNECT_INTERVAL = 2.0
 
+local MAX_PACED = 32000  -- units collected over "more" messages
 local MAX_LINE = 4096                 -- laengste Client-Zeile
 local MAX_IN = 8192                   -- Empfangspuffer
 local MAX_LINES_PER_UPDATE = 32
@@ -78,6 +79,7 @@ local lastCommanders = nil            -- zuletzt gemeldete Commanderwahl, nil: n
 local lastStartbox = nil              -- zuletzt gemeldete Startpositionswahl, nil: nie eine offene
 local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
 local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
+local pacedUnits = {}                 -- WANTED_SPEED: units of earlier messages marked "more"
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
 -- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
@@ -124,6 +126,7 @@ local function resetSession()
   catalogSent, mexSent = false, false
   lastGame, winners, lastCommanders, lastStartbox = nil, nil, nil, nil
   mirrored, lastDescs, sinceDescs = nil, nil, 0
+  pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sight = newSight()
   sensing = newSensing()
@@ -1339,6 +1342,59 @@ local function notifyWidgets(cmdID, params, coded)
   return taken and true or false, options.coded
 end
 
+-- ZK "Wanted Speed" (unit_wanted_speed.lua) and the single unload of the engine have no command button:
+-- the bridge accepts them although no unit offers them.
+local CMD_WANTED_SPEED = 38825
+
+local function slowest(units)
+  local speed = 99999
+  for _, unitID in ipairs(units) do
+    local ud = UnitDefs[Spring.GetUnitDefID(unitID) or -1]
+    local own = ud and (ud.speed or 0) * (Spring.GetUnitRulesParam(unitID, "totalMoveSpeedChange") or 1) or 0
+    if own > 0 and own < speed then speed = own end
+  end
+  return speed
+end
+
+-- params [] with ctrl: the slowest of the units (including earlier "more" messages), without ctrl: clear
+-- (-1); params [v]: that value. Same command path as any other order (W12): selection mirrored, widgets asked.
+local function handleSpeed(id, msg, ids, params, myTeam)
+  local own, skipped = {}, {}
+  for _, unitID in ipairs(ids) do
+    if isOwnAlive(unitID, myTeam) then own[#own + 1] = unitID else skipped[#skipped + 1] = unitID end
+  end
+  local pending = pacedUnits
+  for _, unitID in ipairs(own) do
+    if #pending < MAX_PACED then pending[#pending + 1] = unitID end
+  end
+  local takenByWidget = false
+  if not msg.more then
+    pacedUnits = {}
+    local units = ownUnits(pending)
+    if #units > 0 then
+      local value = params[1] or (msg.ctrl and slowest(units) or -1)
+      applySelection(units)
+      local taken = notifyWidgets(CMD_WANTED_SPEED, { value }, 0)
+      if taken == false then
+        -- The game rules consume the command: the engine's return value says nothing.
+        for _, unitID in ipairs(units) do Spring.GiveOrderToUnit(unitID, CMD_WANTED_SPEED, { value }, 0) end
+      end
+      restoreSelection()
+      if taken == nil then return sendError("widget_error", "widget error: not given by the bridge, effect unknown", id) end
+      takenByWidget = taken
+    end
+  end
+  if #own == 0 then return sendError("not_own_unit", "no own unit in units", id) end
+  local fields = {
+    field("text", jsonStr("accepted")), field("command_id", jsonStr(id)),
+    field("frame", jsonNum(Spring.GetGameFrame())),
+    field("via", jsonStr(takenByWidget and "widget" or "engine")),
+    field(takenByWidget and "offered" or "units", jsonNum(#own)),
+  }
+  if #skipped > 0 then fields[#fields + 1] = field("skipped", numberList(skipped)) end
+  queueLine(message("status", fields))
+end
+
 local function handleCommand(msg)
   local id = msg.id
   if type(id) ~= "string" or #id < 1 or #id > MAX_ID_LEN or not id:match("^[A-Za-z0-9_%.:%-]+$") then
@@ -1388,7 +1444,7 @@ local function handleCommand(msg)
     return sendError("bad_cmd", "cmd: Befehls-ID als ganze Zahl ab 0", id)
   end
   local flags = (kind == "factory" and { "queue", "remove", "front", "behind" })
-    or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right" })
+    or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right", "more" })
     or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
   for _, name in ipairs(flags) do
     if msg[name] ~= nil and type(msg[name]) ~= "boolean" then
@@ -1416,6 +1472,13 @@ local function handleCommand(msg)
     end
   end
 
+  if kind == "cmd" and msg.cmd == CMD_WANTED_SPEED then
+    if #cmdParams > 1 then return sendError("bad_param", "WANTED_SPEED: hoechstens ein Wert", id) end
+    return handleSpeed(id, msg, ids, cmdParams, myTeam)
+  end
+  local buttonID = msg.cmd
+  if kind == "cmd" and msg.cmd == CMD.UNLOAD_UNIT then buttonID = CMD.UNLOAD_UNITS end
+
   -- Gleiche Antwort fuer fremde, unsichtbare und nicht vorhandene Einheiten.
   local own, able, skipped = {}, {}, {}
   for _, unitID in ipairs(ids) do
@@ -1423,7 +1486,7 @@ local function handleCommand(msg)
     if isOwnAlive(unitID, myTeam) then
       own[#own + 1] = unitID
       if kind == "cmd" then
-        local desc = unitDesc(unitID, msg.cmd)
+        local desc = unitDesc(unitID, buttonID)
         usable = desc ~= nil and not desc.disabled
       else
         usable = capable(unitID, kind, buildDef and buildDef.id)
@@ -1462,7 +1525,7 @@ local function handleCommand(msg)
   local options = { queue = msg.queue, alt = msg.alt, ctrl = msg.ctrl, meta = msg.meta, right = msg.right }
   local isState = false
   if kind == "cmd" then
-    local desc = widgetDesc or unitDesc(able[1], msg.cmd)
+    local desc = widgetDesc or unitDesc(able[1], buttonID)
     params = cmdParams
     local _, labels = stateOf(desc)
     if labels then

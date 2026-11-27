@@ -322,7 +322,9 @@ func _drag_checks() -> void:
 	_motion(to, MOUSE_BUTTON_MASK_RIGHT)
 	_mouse(to, MOUSE_BUTTON_RIGHT, false)
 	await _frames(8)
-	_check(sent.size() > 1 and sent.all(func(m): return m["type"] == "move"), "Zug von der Fabrik weg: fahren %s" % [sent])
+	# One unit over a guardable one: no path mode (ZK), one move to the middle of the line.
+	_check(sent.size() == 1 and sent[0]["type"] == "move" \
+		and absf(sent[0]["target"][2] - (UNITS[FACTORY][1].y + 150.0)) < 20.0, "Zug von der Fabrik weg: fahren %s" % [sent])
 
 func _minimap_checks() -> void:
 	_select([CON])

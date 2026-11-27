@@ -11,6 +11,8 @@ const MAX_PATH := 64        # Wegpunkte je Linie; laengere Linien bekommen groes
 const MAX_PASSES := 12      # Tauschrunden der Zuordnung
 const RANK_GAP := 100.0     # Abstand zweier Formationsraenge (ZK "rank_gap")
 const DEFAULT_RANK := 2
+const SMALL_GROUP := 20     # up to this size the assignment is optimal (ZK "defaultHungarianUnits")
+const IGNORE_SIZE := 1      # type groups up to this size join the largest one (ZK "ignorespreadsize")
 
 static func extend(line: Array, point: Vector3) -> void:
 	if line.is_empty() or (line.size() < MAX_SAMPLES and _flat(line[-1]).distance_to(_flat(point)) >= SAMPLE):
@@ -70,38 +72,38 @@ static func shifted(line: Array, points: Array, offset: float, limit := Vector2.
 
 # Zielpunkte je Rang wie ZK GetFormationNodes: der hoechste vorhandene Rang steht auf der Linie, jeder
 # niedrigere RANK_GAP weiter seitlich. ranks: Rang je Einheit. Liefert {Rang: Punkte}.
-static func rank_nodes(line: Array, ranks: Array, limit := Vector2.ZERO) -> Dictionary:
+static func rank_nodes(line: Array, ranks: Array, limit := Vector2.ZERO, gap := RANK_GAP) -> Dictionary:
 	var count := {}
 	for r in ranks:
 		count[r] = count.get(r, 0) + 1
 	var top: int = ranks.max() if not ranks.is_empty() else 0
 	var out := {}
 	for r in count:
-		out[r] = shifted(line, nodes(line, count[r]), RANK_GAP * (top - r), limit)
+		out[r] = shifted(line, nodes(line, count[r]), gap * (top - r), limit)
 	return out
 
-# units: [{"id", "def", "from": Vector3, "rank" (fehlt: 2)}]. Liefert [[id, Ziel], ...]: bei mehreren Einheiten je genau ein
-# eigenes Ziel, bei einer die Wegpunkte in Reihenfolge.
-static func plan(units: Array, line: Array, limit := Vector2.ZERO) -> Array:
+# units: [{"id", "def", "from": Vector3, "rank" (missing: 2)}]. Returns [[id, target], ...], one target of
+# its own per unit (a single unit: the middle of the line). options: "gap" (rank distance), "ignore" (type
+# group size that joins the largest group).
+static func plan(units: Array, line: Array, limit := Vector2.ZERO, options := {}) -> Array:
 	if units.is_empty() or line.is_empty():
 		return []
-	if units.size() == 1:
-		return path(line).map(func(p): return [units[0]["id"], p])
 	var along := _flat(line[-1]) - _flat(line[0])
 	if along.length() < 1.0:
 		along = Vector2.RIGHT
-	var spots := rank_nodes(line, units.map(func(u): return u.get("rank", DEFAULT_RANK)), limit)
+	var spots := rank_nodes(line, units.map(func(u): return u.get("rank", DEFAULT_RANK)), limit,
+		options.get("gap", RANK_GAP))
 	var order := spots.keys()
 	order.sort()
 	var out := []
 	for r in order:
 		var ranked := units.filter(func(u): return u.get("rank", DEFAULT_RANK) == r)
-		out.append_array(_assign(ranked, spots[r], along))
+		out.append_array(_assign(ranked, spots[r], along, options.get("ignore", IGNORE_SIZE)))
 	return out
 
 # Einheiten eines Rangs auf dessen Punkte: Typen verteilen, dann kurze Wege.
-static func _assign(units: Array, spots: Array, along: Vector2) -> Array:
-	var groups := _groups(units)
+static func _assign(units: Array, spots: Array, along: Vector2, ignore: int) -> Array:
+	var groups := _groups(units, ignore)
 	var shares := _share(groups.map(func(g): return g.size()), spots.size())
 	var out := []
 	for g in groups.size():
@@ -111,8 +113,8 @@ static func _assign(units: Array, spots: Array, along: Vector2) -> Array:
 			out.append([groups[g][k]["id"], targets[order[k]]])
 	return out
 
-# Gruppen je Typ; Einzelstuecke gehen in der groessten Gruppe auf (Zero-K "ignorespreadsize" 1).
-static func _groups(units: Array) -> Array:
+# One group per type; groups of at most ignore units join the largest one (ZK "ignorespreadsize").
+static func _groups(units: Array, ignore: int) -> Array:
 	var by_def := {}
 	for u in units:
 		if not by_def.has(u["def"]):
@@ -122,14 +124,14 @@ static func _groups(units: Array) -> Array:
 	for g in by_def.values():
 		if g.size() > largest.size():
 			largest = g
-	if largest.size() <= 1:
+	if largest.size() <= ignore:
 		return [units.duplicate()]
 	var out := [largest]
 	var rest := []
 	for g in by_def.values():
 		if is_same(g, largest):
 			continue
-		if g.size() <= 1:
+		if g.size() <= ignore:
 			rest.append_array(g)
 		else:
 			out.append(g)
@@ -153,12 +155,14 @@ static func _share(sizes: Array, count: int) -> Array:
 		out[best].append(node)
 	return out
 
-# Zielnummer je Einheit: erst in Linienrichtung sortiert (kreuzt nicht), dann paarweise tauschen,
-# solange die Summe der Wege sinkt.
+# Target index per unit. Small groups: minimal total distance. Larger ones: sorted along the line (no
+# crossing), then pairwise swaps while the total distance drops, at most MAX_PASSES rounds.
 static func _match(units: Array, targets: Array, along: Vector2) -> Array:
 	var n := units.size()
 	var from := PackedVector2Array(units.map(func(u): return _flat(u["from"])))
 	var to := PackedVector2Array(targets.map(func(p): return _flat(p)))
+	if n <= SMALL_GROUP:
+		return _optimal(from, to)
 	var ranked := range(n)
 	ranked.sort_custom(func(a, b): return from[a].dot(along) < from[b].dot(along))
 	var slots := range(n)
@@ -185,6 +189,60 @@ static func _match(units: Array, targets: Array, along: Vector2) -> Array:
 					better = true
 		if not better:
 			break
+	return order
+
+# Assignment with the smallest total distance (Hungarian method, potentials u/v, 1-based, 0 = free).
+static func _optimal(from: PackedVector2Array, to: PackedVector2Array) -> Array:
+	var n := from.size()
+	var u := PackedFloat64Array()
+	var v := PackedFloat64Array()
+	var taken := PackedInt32Array()  # unit assigned to target j
+	var way := PackedInt32Array()
+	for list in [u, v, taken, way]:
+		list.resize(n + 1)
+	u.fill(0.0)
+	v.fill(0.0)
+	taken.fill(0)
+	for i in range(1, n + 1):
+		taken[0] = i
+		var j0 := 0
+		var least := PackedFloat64Array()
+		least.resize(n + 1)
+		least.fill(INF)
+		var used := PackedByteArray()
+		used.resize(n + 1)
+		used.fill(0)
+		while true:
+			used[j0] = 1
+			var row := taken[j0]
+			var delta := INF
+			var next := 0
+			for j in range(1, n + 1):
+				if used[j]:
+					continue
+				var reduced := from[row - 1].distance_to(to[j - 1]) - u[row] - v[j]
+				if reduced < least[j]:
+					least[j] = reduced
+					way[j] = j0
+				if least[j] < delta:
+					delta = least[j]
+					next = j
+			for j in n + 1:
+				if used[j]:
+					u[taken[j]] += delta
+					v[j] -= delta
+				else:
+					least[j] -= delta
+			j0 = next
+			if taken[j0] == 0:
+				break
+		while j0 != 0:
+			taken[j0] = taken[way[j0]]
+			j0 = way[j0]
+	var order := []
+	order.resize(n)
+	for j in range(1, n + 1):
+		order[taken[j] - 1] = j - 1
 	return order
 
 static func _flat(p: Vector3) -> Vector2:

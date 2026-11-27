@@ -62,7 +62,8 @@ func _ready() -> void:
 	hud.move_child(host.layer, controls.box.get_index())
 	var fog := FogControl.new()
 	add_child(fog)
-	fog.setup(state.sight, host.settings, host.keys)  # vor den Widgets: Ctrl+L ist vergeben
+	fog.setup(state.sight, host.settings, host.keys)
+	controls.use_settings(host.settings)  # before the widgets: Ctrl+L is taken
 	host.load_all()
 	# Nach Steuerung, Widgets und Sicht: _input laeuft rueckwaerts, hier kommt jede Eingabe an, bevor sie verbraucht ist.
 	activity.send = link.send

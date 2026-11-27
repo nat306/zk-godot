@@ -741,6 +741,37 @@ def mirror(b, log, com, army):
     verdict("Spiegelung: leere Auswahl", r["msg"] == "command_descs" and engine([]),
             "%s %s" % (r["msg"], probe(log)["selected"]))
 
+def wanted_speed(b, com, army):
+    """Zero-K wanted speed (38825) over the bridge: a raider capped to the commander's speed drives slower;
+    the cap also collects units of an earlier message marked "more"; without ctrl it is cleared again."""
+    unit = next(u for u in army if u in b.units)
+    size = b.hello["map_size"]
+    def pace(name):
+        here = list(b.units[unit]["pos"])
+        step = -1100 if here[0] > size[0] / 2 else 1100
+        accepted(name + ": move", b.command("move", [unit], target=[here[0] + step, 0, here[2]]), 1)
+        b.sleep(2)
+        start, frame = list(b.units[unit]["pos"]), b.frame
+        b.sleep(3)
+        speed = dist(start, b.units[unit]["pos"]) * 30 / max(b.frame - frame, 1)
+        b.command("stop", [unit])
+        b.sleep(2)
+        return speed
+    free = pace("Speed free")
+    accepted("Speed: cap of raider and commander", b.command("cmd", [unit, com], cmd=38825, params=[], ctrl=True), 2)
+    capped = pace("Speed capped")
+    verdict("Speed: the raider drives at the commander's pace", 0 < capped < free * 0.75,
+            "free %.1f, capped %.1f elmos/s" % (free, capped))
+    accepted("Speed: clear", b.command("cmd", [unit], cmd=38825, params=[]), 1)
+    cleared = pace("Speed cleared")
+    verdict("Speed: cleared cap", cleared > free * 0.85, "free %.1f, cleared %.1f elmos/s" % (free, cleared))
+    accepted("Speed: first part", b.command("cmd", [com], cmd=38825, params=[], ctrl=True, more=True), 1)
+    accepted("Speed: second part", b.command("cmd", [unit], cmd=38825, params=[], ctrl=True), 1)
+    parts = pace("Speed over two messages")
+    verdict("Speed: units of a message marked more count", 0 < parts < free * 0.75,
+            "free %.1f, capped %.1f elmos/s" % (free, parts))
+    accepted("Speed: explicit value", b.command("cmd", [unit], cmd=38825, params=[-1]), 1)
+
 def widget_error(b, log, com):
     """Befund B3 aus ZKG-78: scheitert widgetHandler:CommandNotify, gibt die Bridge nicht selbst aus."""
     flag = os.path.join(os.path.dirname(os.path.abspath(log)), "zkg_fehler.flag")
@@ -881,6 +912,7 @@ def widgets(args, srv):
             "%d Aufrufe vor den Befehlen, %s danach" % (selections, count["selection"]))
     selected_load(b, args.widgets, army)
     mirror(b, args.widgets, com, army)
+    wanted_speed(b, com, army)
     widget_error(b, args.widgets, com)
     factory_error(b, args.widgets)
     stalled_select(b, sorted(army[:3]))

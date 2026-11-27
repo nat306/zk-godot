@@ -21,7 +21,7 @@ FIRE_EVERY = 5         # Takte zwischen zwei Schuessen
 DAMAGE = 0.1           # Lebensanteil je Schuss
 COMMANDS = ("move", "fight", "patrol", "attack", "stop", "repair", "build", "factory", "cmd")
 MAX_PARAMS = 8
-CMD_FLAGS = ("queue", "alt", "ctrl", "meta", "right")
+CMD_FLAGS = ("queue", "alt", "ctrl", "meta", "right", "more")
 RIGHT_TYPES = ("move", "fight", "patrol", "attack", "repair")
 UNIT_TARGET_TYPES = ("icon_unit", "icon_unit_or_map", "icon_unit_or_area", "icon_unit_feature_or_area",
                      "icon_unit_or_rectangle")
@@ -53,6 +53,8 @@ UNIT_COMMANDS = (
 )
 # Widgeteigene Knoepfe: gelten fuer die ganze Auswahl, nur ein Widget fuehrt sie aus.
 WIDGET_COMMANDS = (command_desc(10001, "Retreat Zone", "sethaven", "icon_map", lambda t: True),)
+# ZK "Wanted Speed" and the single unload of the engine: accepted through cmd without a button.
+CMD_WANTED_SPEED, CMD_UNLOAD_UNIT, CMD_UNLOAD_UNITS = 38825, 81, 80
 GROUND = ("move", "fight", "patrol", "build")  # Befehle mit Pflichtfeld target
 
 def line(obj):
@@ -452,10 +454,14 @@ class Bridge:
             return error("bad_param", cid)
         own = self.own(ids)
         desc, widget = None, False
+        if kind == "cmd" and wanted == CMD_WANTED_SPEED:
+            if len(params) > 1: return error("bad_param", cid)
+            return self.wanted_speed(cid, ids, own, params, m)
         if kind == "cmd":
-            able = [i for i in own if any(d["id"] == wanted for d in self.offered(i))]
+            button = CMD_UNLOAD_UNITS if wanted == CMD_UNLOAD_UNIT else wanted
+            able = [i for i in own if any(d["id"] == button for d in self.offered(i))]
             if able:
-                desc = next(d for d in self.offered(able[0]) if d["id"] == wanted)
+                desc = next(d for d in self.offered(able[0]) if d["id"] == button)
             elif own:
                 desc = next((d for d in WIDGET_COMMANDS if d["id"] == wanted), None)
                 if desc: able, widget = own, True
@@ -494,6 +500,20 @@ class Bridge:
         skipped = [i for i in ids if i not in able]
         if skipped: reply["skipped"] = skipped
         if pos: reply["pos"] = pos
+        return reply
+
+    def wanted_speed(self, cid, ids, own, params, m):
+        """Collects units over "more" messages; self.paced records [units, value or None for the group
+        speed (ctrl), -1 clears]."""
+        self.pending_speed = getattr(self, "pending_speed", []) + own
+        if not m.get("more"):
+            value = params[0] if params else None if m.get("ctrl") else -1
+            self.paced = getattr(self, "paced", []) + [[self.pending_speed, value]]
+            self.pending_speed = []
+        if not own: return msg("error", code="not_own_unit", text="not_own_unit", command_id=cid)
+        reply = msg("status", text="accepted", command_id=cid, frame=self.frame, via="engine", units=len(own))
+        skipped = [i for i in ids if i not in own]
+        if skipped: reply["skipped"] = skipped
         return reply
 
     @staticmethod
@@ -754,7 +774,21 @@ class Showcase(Bridge):
 
 class Army(Skirmish):
     """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws, ein Bauer und abseits eine Fabrik (hoechste
-    id, also hinter den ersten 256 einer Auswahl) auf freiem Gelaende."""
+    id, also hinter den ersten 256 einer Auswahl) auf freiem Gelaende. Bandits and Outlaws also offer
+    target commands (jump, manual fire, unload, set target, beacon) for the formation test."""
+    TARGETS = (
+        command_desc(38521, "Jump", "jump", "icon_map", None),
+        command_desc(105, "Manual Fire", "manualfire", "icon_unit_or_map", None),
+        command_desc(80, "Unload Units", "unloadunits", "icon_unit_or_area", None),
+        command_desc(34923, "Set Target", "settarget", "icon_unit_or_map", None),
+        command_desc(34925, "Set Target Circle", "settargetcircle", "icon_unit_or_area", None),
+        command_desc(35170, "Place Beacon", "placebeacon", "icon_map", None),
+    )
+
+    def offered(self, uid):
+        name = self.units[uid]["defid"]
+        return super().offered(uid) + list(self.TARGETS if name in ("shieldraid", "shieldriot") else ())
+
     def scene(self):
         units = [unit(2000 + i, "shieldraid" if i < 220 else "shieldriot", "own",
                       1500 + 36 * (i % 20), 2700 + 36 * (i // 20), 50.0) for i in range(300)]

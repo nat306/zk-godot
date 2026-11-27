@@ -14,7 +14,10 @@ var head := true  # Ziel mit Ring und Pfeil; false: nur der Weg (Gruppenbefehl, 
 var origin = null  # Wegbeginn (voriges Ziel der Warteschlange) statt Einheit
 
 const COLORS := {"move": Color(1.0, 0.76, 0.2), "fight": Color(1.0, 0.5, 0.15), "patrol": Color(0.4, 0.65, 1.0),
-	"attack": Color(1.0, 0.22, 0.18), "repair": Color(0.3, 1.0, 0.5), "build": Color(0.4, 0.8, 1.0)}
+	"attack": Color(1.0, 0.22, 0.18), "repair": Color(0.3, 1.0, 0.5), "build": Color(0.4, 0.8, 1.0),
+	"manualfire": Color(1.0, 1.0, 1.0), "airmanualfire": Color(1.0, 1.0, 1.0), "unloadunits": Color(1.0, 0.95, 0.25),
+	"settarget": Color(1.0, 0.75, 0.0), "settargetcircle": Color(1.0, 0.75, 0.0), "jump": Color(0.2, 1.0, 0.2),
+	"placebeacon": Color(0.5, 0.5, 1.0)}
 
 func setup(point: Vector3, unit_radius: float, type := "move") -> void:
 	position = point

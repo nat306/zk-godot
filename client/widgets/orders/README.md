@@ -25,6 +25,7 @@ Rechte: `zustand` (Auswahl, Befehlskatalog), `absichten` (`start_order`, `cmd`, 
 - Eigene gezeichnete Symbole statt der Bilder je Zustandswert.
 - Zustände in der Reihenfolge der Bridge (Zero-K hat feste Plätze).
 - Ab Werk ausgeblendet wie in Zero-K: die Befehle Area Attack, Area Terra Mex, Cancel Target, Disembark, Exclude Pad, Guard, Set Target, Wait und die Zustände Auswahlrang, Transporter rufen, Formationsrang, Unit AI, Overkill-Vermeidung, Feuern auf Schilde (`integral_menu_culling.lua`). Allow Attack Commands, Global Build und Kill Captured blendet Zero-K ebenfalls aus, sie werden noch gezeigt.
+- The formation rank button (Lowest to High; left click next value, right click previous) appears with the setting `formation_rank=true` under `[orders]` in `user://widgets.cfg` (default off, as in Zero-K).
 - Aktionsnamen, die in `zk_keys.lua` nicht vorkommen (Plätze und Symbole in `layout.gd`), sind ungeprüft: Unbekanntes steht hinten und bekommt ein allgemeines Symbol.
 
 Es fehlen gegenüber der Vorlage:
