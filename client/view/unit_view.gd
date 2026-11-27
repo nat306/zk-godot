@@ -31,6 +31,8 @@ var team := Color.WHITE
 var tall := 0.0     # Modellhoehe, erst fuer Baustellen bestimmt
 var frame := []     # Nanoframe: voriger Stand je Teil (nanoframe.gd)
 var frame_y := 0.0  # Bodenhoehe, fuer die die Bauhoehe gilt
+var settled := false  # standing with the final pose applied: only clock driven parts still move
+var ring_far := -1.0  # distance fade the team ring currently shows
 
 # Baufortschritt anzeigen (< 0: fertig). Im Bau: Nanoframe, kein Schild, keine Bewegung der Teile.
 func set_build(progress: float) -> void:
@@ -143,12 +145,15 @@ func _add_dust(color: Color) -> void:
 	add_child(dust)
 
 func move_to(target: Vector3, dir: float, interval := 0.1) -> void:
+	span = interval * SPAN_MARGIN
+	if settled and target == to and dir == heading:
+		return  # same place and heading: nothing to blend
+	settled = false
 	if position.distance_to(target) > TELEPORT_DISTANCE:
 		position = target
 	from = position
 	to = target
 	t = 0.0
-	span = interval * SPAN_MARGIN
 	turn_from = model.rotation.y
 	heading = dir
 
@@ -156,6 +161,11 @@ func move_to(target: Vector3, dir: float, interval := 0.1) -> void:
 # far: 0 nah, 1 Uebersicht (Teamring blendet aus).
 func animate(delta: float, far: float) -> void:
 	clock += delta
+	if settled:
+		if build < 0.0:
+			rig.idle(clock)
+		_fade_ring(far)
+		return
 	t = minf(1.0, t + delta / span)
 	var before := position
 	position = from.lerp(to, t)
@@ -171,5 +181,14 @@ func animate(delta: float, far: float) -> void:
 		_show_build()
 	if dust != null:
 		dust.emitting = stride > 0.5 and build < 0.0
-	base.visible = far < 0.95
-	base.transparency = far
+	_fade_ring(far)
+	# Nothing left to blend: arrived, or snapshots repeat the place and heading the unit already shows (then t
+	# starts over at every snapshot and never reaches 1).
+	var blended := t >= 1.0 or from == to and (building or absf(angle_difference(turn_from, heading)) < 1e-5)
+	settled = blended and position == before and stride == 0.0 and still >= 0.2
+
+func _fade_ring(far: float) -> void:
+	if far != ring_far:
+		ring_far = far
+		base.visible = far < 0.95
+		base.transparency = far
