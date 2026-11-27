@@ -426,7 +426,7 @@ func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
 	elif done["right"]:
 		cancel_mode()
 	else:
-		_target(done["at"], shift, meta, done)
+		_target(done["at"], shift, meta)
 
 # Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort.
 func _movers(type: String, queue: bool) -> Array:

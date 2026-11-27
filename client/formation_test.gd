@@ -907,7 +907,7 @@ func _alt_line_groups() -> void:
 	for i in 6:
 		for k in 2:
 			var u: Dictionary = state.units[group[i + 6 * k]].duplicate()
-			u["pos"] = Vector3(1500 + 200 * i + 100 * k, u["pos"].y, 2450)
+			u["pos"] = Vector3(1500 + 100 * i + 600 * k, u["pos"].y, 2450)  # Bandits links, Outlaws rechts
 			state.apply_unit(u)
 	await _key(KEY_F)
 	var before := sent.size()
@@ -917,8 +917,8 @@ func _alt_line_groups() -> void:
 	var list := sent.slice(before)
 	list.sort_custom(func(a, b): return a["target"][0] < b["target"][0])
 	var types := list.map(func(m): return state.units[m["units"][0]]["defid"])
-	_check(list.size() == 12 and range(1, 12).all(func(i): return types[i] != types[i - 1]),
-		"Angriffslinie ohne Typgruppen: %s" % [types])
+	_check(list.size() == 12 and types.slice(0, 6).all(func(t): return t == types[0]) and types[-1] != types[0] \
+		and types.slice(6).all(func(t): return t == types[-1]), "Angriffslinie ohne Typgruppen, kurze Wege: %s" % [types])
 
 # Katalogbefehl per Klick: Alt, Ctrl und die Leertaste gehen mit.
 func _click_mods() -> void:
