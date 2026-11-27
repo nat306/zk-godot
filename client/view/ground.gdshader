@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode cull_back, specular_disabled;
 uniform vec2 map_size = vec2(8192.0);
 varying vec3 world;
+#include "res://view/fog.gdshaderinc"
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -34,6 +35,14 @@ void fragment() {
 	float inside = step(0.0, min(edge.x, edge.y));
 	float border = 1.0 - smoothstep(0.0, max(fwidth(p.x) * 2.0, 6.0), abs(min(edge.x, edge.y)));
 	color = mix(vec3(0.018, 0.024, 0.032), color, inside);
-	ALBEDO = mix(color, vec3(0.35, 0.75, 0.9), border * 0.6);
+	vec3 albedo = mix(color, vec3(0.35, 0.75, 0.9), border * 0.6);
+	vec3 shine = vec3(0.0);
+	float spec = 0.5;
+	// Immer rechnen und danach mischen: die Ableitungen der Nebellinien gelten in keinem bildpunktabhaengigen Zweig.
+	vec3 fogged = albedo;
+	fog_apply(p, true, fogged, shine, spec);
+	ALBEDO = mix(albedo, fogged, inside);
+	shine *= inside;
+	EMISSION = shine;
 	ROUGHNESS = 1.0;
 }

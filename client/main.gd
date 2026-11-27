@@ -24,6 +24,7 @@ const Commands := preload("res://state/commands.gd")
 const SelectionBox := preload("res://ui/selection_box.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
+const FogControl := preload("res://view/fog_control.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
 const Shapes := preload("res://view/shapes.gd")
@@ -56,6 +57,9 @@ func _ready() -> void:
 		"pictures": portraits})
 	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets.
 	hud.move_child(host.layer, controls.box.get_index())
+	var fog := FogControl.new()
+	add_child(fog)
+	fog.setup(state.sight, host.settings, host.keys)  # vor den Widgets: Ctrl+L ist vergeben
 	host.load_all()
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)

@@ -2,7 +2,8 @@ extends "res://widgets/host/api_widget.gd"
 # Minimap oben links: Karte (Norden oben), Einheiten in Teamfarbe, Radarkontakte, Kamerarahmen. Links oder
 # Mitte ziehen bewegt die Kamera; Rechtsklick befiehlt; bei Zielwahl oder Platzierung gilt der Linksklick
 # dem Befehl. Gezeichnet wird nur, was sich geaendert hat. Nebel (fog.gdshader): Material der Kartenschicht,
-# solange ein Sichtraster vorliegt und die Einstellung "nebel" an ist; der Knopf neben der Karte schaltet sie.
+# solange ein Sichtraster vorliegt und die Einstellung "nebel" an ist. Das Auge neben der Karte zeigt, ob die
+# Minimap Nebel zeichnet (Einstellung an und Nebel nicht mit Ctrl+L aus), und schaltet das.
 
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
@@ -127,7 +128,10 @@ func _on_selection() -> void:
 func fog_wanted() -> bool:
 	return api.setting("nebel") != false
 
-# Ohne Sichtraster wird nichts verdunkelt. Ob der Nebel global aus ist, prueft der Shader.
+func fog_shown() -> bool:
+	return fog_wanted() and api.map.fog_on()
+
+# Ohne Sichtraster wird nichts verdunkelt. Ob der Nebel global aus ist, prueft auch der Shader.
 func _on_sight() -> void:
 	var texture: Texture2D = api.map.sight_texture()
 	fog_switch.visible = texture != null
@@ -143,9 +147,12 @@ func _on_sight() -> void:
 func _on_switch(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		fog_switch.accept_event()
-		var problem: String = api.set_setting("nebel", not fog_wanted())
+		var show := not fog_shown()
+		var problem: String = api.set_setting("nebel", show)
 		if problem != "":
 			push_warning(problem)
+		if show and api.intents != null:
+			api.intents.show_fog()
 
 func _on_hover(on: bool) -> void:
 	hover = on
@@ -215,7 +222,7 @@ func _draw_switch() -> void:
 	Style.panel(fog_switch, all)
 	if hover:
 		Style.box(fog_switch, all.grow(-2.0), Style.TILE_HOVER)
-	var on := fog_wanted()
+	var on := fog_shown()
 	var color := Style.ACCENT if on else Style.DIM
 	var middle := all.size / 2.0
 	var upper := PackedVector2Array()
