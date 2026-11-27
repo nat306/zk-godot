@@ -931,6 +931,17 @@ func _click_mods() -> void:
 	await _click(_screen(2000), LEFT, {"alt": true, "ctrl": true})
 	_check(sent.size() == before + 1 and _last().get("cmd") == 90 and _last().get("alt") == true \
 		and _last().get("ctrl") == true, "Klick auf Einheit mit Alt und Ctrl: %s" % [_since(before)])
+	controls.start_order("reclaim")  # kurz gezogen (unter der Kreisschwelle): Klick auf die Einheit
+	before = sent.size()
+	var at := _screen(2000)
+	_motion(at, 0, {})
+	_button(at, LEFT, true, {"alt": true, "ctrl": true})
+	_motion(at + Vector2(8, 0), 1, {"alt": true, "ctrl": true})
+	_motion(at, 1, {"alt": true, "ctrl": true})
+	_button(at, LEFT, false, {"alt": true, "ctrl": true})
+	await _frames()
+	_check(sent.size() == before + 1 and _last().get("cmd") == 90 and _last().get("alt") == true \
+		and _last().get("ctrl") == true, "kurz gezogen mit Alt und Ctrl: %s" % [_since(before)])
 	controls.start_order("areamex")
 	before = sent.size()
 	await _click(_screen_of(Vector3(2000, 0, 2300)), LEFT, {"ctrl": true})
