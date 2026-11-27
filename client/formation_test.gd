@@ -184,6 +184,28 @@ func _pacing() -> void:
 		"nach Spielende wird Wartendes verworfen")
 	own.reset()
 	_check(own.seq == 0, "neue Verbindung beginnt neu")
+	# Jeder Sendeweg zaehlt das Fenster ab dem Ende seines Sendens: sofort, pump mit Befehl, pump mit select.
+	world.phase = "running"
+	for way in ["sofort", "pump Befehl", "pump select"]:
+		own.reset()
+		var done := []
+		own.send = func(_m):
+			OS.delay_msec(20)
+			done.append(Time.get_ticks_msec())
+			return true
+		if way != "sofort":
+			own.burst_at = Time.get_ticks_msec() + 1000000  # volles Fenster: erst einreihen
+			own.burst_lines = Commands.BURST_LINES
+		if way == "pump select":
+			world.select([])
+		else:
+			own.ground("move", Vector3(100, 0, 100))
+		if way != "sofort":
+			own.burst_at = -Commands.BURST_MS
+			own.pump()
+		_check(done.size() == 1 and own.burst_at >= done[0], "Sendefenster ab letzter Zeile (%s): %d, gesendet %s" \
+			% [way, own.burst_at, done])
+		world.select([CON])
 
 # ---- Bedienung
 
@@ -1004,7 +1026,43 @@ func _button_front() -> void:
 	before = sent.size()
 	await _key(KEY_S)
 	_check(sent.size() == before + 1 and _last()["type"] == "stop", "Meta losgelassen: S leert wieder")
+	# Meta wie vom Betriebssystem: die Taste selbst, dann jedes weitere Tastenereignis mit gesetztem Flag.
+	for run in [[true, false], [true, true], [false, false]]:  # [Meta-Taste gemeldet, Shift]
+		if run[0]:
+			_hold(KEY_META, true)
+		before = sent.size()
+		await _key(KEY_S, {"meta": true, "shift": run[1]})
+		_check(sent.size() == before + 1 and _last()["type"] == "cmd" and _last()["cmd"] == 0 and _last().get("meta") == true \
+			and _last()["units"] == [CON], "Meta+S (Meta-Ereignis %s, Shift %s): Stop vorn %s" % [run[0], run[1], _since(before)])
+		_hold(KEY_META, false)
+	before = sent.size()
+	await _key(KEY_S)
+	_check(sent.size() == before + 1 and _last()["type"] == "stop", "danach S ohne Meta: leert wieder")
+	_hold(KEY_META, true)
+	await _key(KEY_M, {"meta": true})
+	_check(controls.order == "move", "Meta+M: Zielwahl Bewegen")
+	before = sent.size()
+	await _click(_screen_of(spot), LEFT, {"meta": true})
+	_hold(KEY_META, false)
+	_check(sent.size() == before + 1 and _cmd_message([CON], 31109, spot, {}, _since(before)[0]),
+		"Meta+M, Ziel mit Meta: vorn %s" % [_since(before)])
+	for run in [[2000, KEY_A, "fight"], [2000, KEY_P, "patrol"], [2000, KEY_F, "attack"], [CON, KEY_R, "repair"],
+			[CON, KEY_E, "reclaim"]]:
+		controls.cancel_mode()
+		state.select([run[0]])
+		await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]]])
+		_hold(KEY_META, true)
+		await _key(run[1], {"meta": true})
+		_hold(KEY_META, false)
+		_check(controls.order == run[2], "Meta+%s: Zielwahl %s (%s)" % [OS.get_keycode_string(run[1]), run[2], controls.order])
+	controls.cancel_mode()
+	state.select([CON])
 	await _descs([[31000, "selfd", "icon", [CON]]])
+	_hold(KEY_META, true)
+	before = sent.size()
+	await _key(KEY_S, {"meta": true})
+	_hold(KEY_META, false)
+	_check(sent.size() == before, "Meta+S ohne Stop im Katalog: nichts gesendet")
 	_hold(KEY_SPACE, true)
 	before = sent.size()
 	await _key(KEY_S)

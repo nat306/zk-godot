@@ -168,8 +168,9 @@ func _input(event: InputEvent) -> void:
 		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed}
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
-	elif event is InputEventKey and event.keycode == KEY_META:
-		mouse_mods["meta"] = event.pressed  # losgelassen ohne Mausbewegung: nicht weiter gehalten
+	if event is InputEventKey:
+		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.
+		mouse_mods["meta"] = event.pressed if event.keycode == KEY_META else event.meta_pressed
 	if not drag.is_empty():
 		_drag_input(event)
 	if not pressed:

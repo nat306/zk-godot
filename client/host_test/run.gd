@@ -50,6 +50,7 @@ func _event(spec: String) -> InputEventKey:
 	e.ctrl_pressed = binding["mods"] & Keys.CTRL != 0
 	e.alt_pressed = binding["mods"] & Keys.ALT != 0
 	e.shift_pressed = binding["mods"] & Keys.SHIFT != 0
+	e.meta_pressed = binding["mods"] & Keys.META != 0
 	e.pressed = true
 	return e
 
@@ -82,6 +83,22 @@ func _keys() -> void:
 		"A und Shift+A: Kampfmarsch")
 	_check(keys.resolve(_event("Ctrl+A"), "global") == "" and keys.resolve(_event("Alt+A"), "global") == "", "Ctrl/Alt+A frei")
 	_check(keys.resolve(_event("Shift+Tab"), "global") == "", "Shift zaehlt nur bei Befehlen nicht")
+	for action in ["rawmove", "fight", "patrol", "attack", "repair", "stop"]:
+		var key: String = ZK[action][0]
+		_check(["Meta+", "Shift+Meta+"].all(func(m): return keys.resolve(_event(m + key), "global") == action \
+			and keys.resolve(_event(m + key), "zielwahl") == action), "Meta+%s mit und ohne Shift: %s" % [key, action])
+	_check(["Ctrl+Meta+S", "Alt+Meta+S", "Meta+Tab", "Meta+W"].all(func(s): return keys.resolve(_event(s), "global") == ""),
+		"Meta ersetzt weder Ctrl noch Alt und macht keine andere Taste zum Befehl")
+	var own := _fresh_keys()
+	own.define("x.shift", ["Meta+S"], "global")
+	own.define("x.menu", ["A", "Shift+A"], "menue")
+	own.menus["x"] = true
+	_check(own.resolve(_event("Meta+S")) == "x.shift", "eigene Belegung mit Meta geht vor")
+	_check(own.resolve(_event("A")) == "x.menu" and own.resolve(_event("Meta+A")) == "" \
+		and own.resolve(_event("Shift+Meta+A")) == "" and own.resolve(_event("Meta+F")) == "attack",
+		"offenes Menue: seine Tasten loesen mit Meta keinen Befehl aus, andere schon")
+	own.off["x.menu"] = true
+	_check(own.resolve(_event("Meta+A")) == "fight", "ruhende Menuetaste: Meta+A bleibt Befehl")
 	_check(keys.resolve(_event("Ctrl+Up"), "global") == "moveforward", "Any: mit jeder Zusatztaste")
 	_check(keys.resolve(_event("Alt+Left"), "global") == "camera_turn_left", "genaue Zusatztaste vor Any")
 	_check(keys.resolve(_event("["), "platzierung") == "buildfacing_inc" and keys.resolve(_event("["), "global") == "",

@@ -145,6 +145,7 @@ func _key(code: Key, mods := {}) -> void:
 	e.shift_pressed = mods.get("shift", false)
 	e.ctrl_pressed = mods.get("ctrl", false)
 	e.alt_pressed = mods.get("alt", false)
+	e.meta_pressed = mods.get("meta", false)
 	if mods.has("printed"):  # anderes Tastaturlayout: aufgedruckte Taste an der Lage "code"
 		e.keycode = mods["printed"]
 	get_viewport().push_input(e, true)
