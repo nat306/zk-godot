@@ -47,6 +47,7 @@ var paused := false
 var spectator := false
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
 var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
+var _sites := {}  # defid -> {grid cell: [[position in "units", id]]}, built on demand (unit_at_site)
 var orders := {}     # id -> [{"command", "type", "target", opt. "target_unit", "def", "facing", "age", "still", "last"}]
 var selected: Array = []  # eigene Einheiten-IDs
 var snapshot_at := 0          # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
@@ -255,6 +256,8 @@ func apply_snapshot(list: Array) -> void:
 func apply_unit(u: Dictionary) -> int:
 	var id: int = u["id"]
 	var added := not units.has(id)
+	if not _sites.is_empty():
+		_forget_sites(units.get(id), u)
 	units[id] = u
 	if added:
 		unit_added.emit(id)
@@ -272,6 +275,7 @@ func remove_unit(id: int) -> void:
 	clear_orders([id])
 	var was := id in selected
 	selected.erase(id)
+	_sites.erase(units[id].get("defid", ""))
 	units.erase(id)
 	if was:
 		selection_changed.emit()
@@ -411,13 +415,47 @@ func accept_command(command: String, msg: Dictionary) -> void:
 					o["target"] = pos
 					orders_changed.emit(unit)
 
-# Einheit des Typs auf dem Bauplatz oder -1.
+# The unit of that type on the building site, or -1; of several the first in "units".
 func unit_at_site(def: String, point: Vector3) -> int:
+	var cells = _sites.get(def)
+	if cells == null:
+		cells = _index_sites(def)
+	var middle := _cell(point)
+	var found := -1
+	var first := 0
+	for x in range(middle.x - 1, middle.x + 2):
+		for z in range(middle.y - 1, middle.y + 2):
+			for entry in cells.get(Vector2i(x, z), []):
+				var at: Vector3 = units[entry[1]]["pos"]
+				if (found < 0 or entry[0] < first) and Vector2(at.x - point.x, at.z - point.z).length() <= SITE:
+					first = entry[0]
+					found = entry[1]
+	return found
+
+static func _cell(at: Vector3) -> Vector2i:
+	return Vector2i(floori(at.x / SITE), floori(at.z / SITE))
+
+func _index_sites(def: String) -> Dictionary:
+	var cells := {}
+	var order := 0
 	for id in units:
 		var u: Dictionary = units[id]
-		if u["defid"] == def and Vector2(u["pos"].x - point.x, u["pos"].z - point.z).length() <= SITE:
-			return id
-	return -1
+		if u["defid"] == def:
+			var key := _cell(u["pos"])
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append([order, id])
+			order += 1
+	_sites[def] = cells
+	return cells
+
+# A unit appeared, moved or changed its type: its types are indexed again on the next question.
+func _forget_sites(old, new: Dictionary) -> void:
+	if old != null and old.get("defid") == new.get("defid") and old.get("pos") == new.get("pos"):
+		return
+	if old != null:
+		_sites.erase(old.get("defid", ""))
+	_sites.erase(new.get("defid", ""))
 
 # Erstes Ziel je Einheit pruefen und erledigte entfernen. In der Pause steht das Spiel: Ziele altern nicht.
 func tick(delta: float) -> void:
