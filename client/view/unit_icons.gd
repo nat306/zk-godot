@@ -6,6 +6,9 @@ extends Control
 
 const UnitModel := preload("res://view/unit_model.gd")
 const EDGE := Color(0.02, 0.02, 0.04, 0.9)
+# So weit (in unit_px) ausserhalb des Bilds zaehlt ein Symbol noch: Auswahlbogen (10,7) und Sternspitzen samt Rand
+# bleiben darunter.
+const REACH := 16.0
 
 var world: Node3D = null  # world_view.gd
 var strength := 0.0       # 0 unsichtbar, 1 voll
@@ -17,20 +20,11 @@ func _ready() -> void:
 func _draw() -> void:
 	if world == null or strength <= 0.01:
 		return
-	var camera: Camera3D = world.camera
-	var unit_px := get_viewport_rect().size.y / 720.0
-	# Kommandanten zuletzt, damit sie obenauf liegen.
-	var ids: Array = world.views.keys()
-	ids.sort_custom(func(a, b): return _rank(a) < _rank(b))
-	for id in ids:
-		var view: Node3D = world.views[id]
-		var middle: Vector3 = view.position + Vector3(0, view.radius * 0.5, 0)
-		if camera.is_position_behind(middle):
-			continue
-		var at := camera.unproject_position(middle)
+	var unit_px := _unit_px()
+	for entry in placements():
+		var id: int = entry[0]
+		var at: Vector2 = entry[1]
 		var unit: Dictionary = world.state.units[id]
-		if unit["visibility"] == "radar":
-			continue  # Radarmarke zeichnet health_bars.gd
 		var color: Color = UnitModel.team_color(unit)
 		color = color.lightened(0.2)
 		color.a = strength
@@ -48,6 +42,28 @@ func _draw() -> void:
 			draw_circle(at, unit_px * 1.7, Color(1, 1, 1, strength))
 		if id in world.state.selected:
 			draw_arc(at, r + unit_px * 3.5, 0.0, TAU, 32, Color(0.85, 1.0, 1.0, strength), unit_px * 1.4, true)
+
+# Zu zeichnende Symbole als [id, Bildschirmpunkt], Kommandanten zuletzt, damit sie obenauf liegen.
+# Was nicht ins Bild reicht, faellt weg: knapp vor der Kameraebene liegt die Projektion Zehntausende Pixel daneben,
+# dort reicht die Genauigkeit nicht mehr zum Zerlegen der Flaeche ("triangulation failed").
+func placements() -> Array:
+	var camera: Camera3D = world.camera
+	var shown := get_viewport_rect().grow(REACH * _unit_px())
+	var by_rank := [[], [], []]  # je Rang in fester Reihenfolge, damit Ueberlappungen beim Schwenken nicht springen
+	for id in world.views:
+		if world.state.units[id]["visibility"] == "radar":
+			continue  # Radarmarke zeichnet health_bars.gd
+		var view: Node3D = world.views[id]
+		var middle: Vector3 = view.position + Vector3(0, view.radius * 0.5, 0)
+		if camera.is_position_behind(middle):
+			continue
+		var at := camera.unproject_position(middle)
+		if shown.has_point(at):
+			by_rank[_rank(id)].append([id, at])
+	return by_rank[0] + by_rank[1] + by_rank[2]
+
+func _unit_px() -> float:
+	return get_viewport_rect().size.y / 720.0
 
 # 0 Gebaeude, 1 beweglich, 2 Kommandant.
 func _rank(id: int) -> int:

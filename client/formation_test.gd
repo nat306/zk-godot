@@ -1149,11 +1149,11 @@ func _minimap_catalog(at: Vector2, spot: Vector3) -> void:
 		"Minimap: Zurueckgewinnen ohne Ziel bewegt die Kamera, Zielwahl bleibt (%s)" % view.camera.focus_goal)
 	var unit := 2299
 	before = sent.size()
-	await _click(_minimap_at(state.units[unit]["pos"]), LEFT, {"ctrl": OS.get_name() != "macOS"})
+	await _click(_minimap_at(state.units[unit]["pos"]), LEFT, {"ctrl": true})
 	var found: int = _last().get("params", [-1])[0]
 	_check(sent.size() == before + 1 and _last()["cmd"] == 90 and state.units.has(found) \
 		and _flat([state.units[found]["pos"].x, 0, state.units[found]["pos"].z], state.units[unit]["pos"]) < 150.0 \
-		and _last().get("ctrl", false) == (OS.get_name() != "macOS") and controls.order == "",
+		and _last().get("ctrl", false) and controls.order == "",
 		"Minimap: Klick auf Einheit gewinnt sie zurueck %s" % [_since(before)])
 	controls.start_order("areamex")
 	before = sent.size()

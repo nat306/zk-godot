@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v6: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -8,11 +8,10 @@ Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet 
 | Startposition vor Spielbeginn (wenn die Partie sie verlangt) | Linksklick auf den Boden wählt, erneut wählt neu; die Welt zeigt Fläche, empfohlene Punkte und die bestätigte Stelle ([README](widgets/start_position/README.md)) |
 | Menü: Knopf rechts oben, F10, Shift+Esc | Weiterspielen, Maus im Fenster festhalten (ab Werk an), Beenden mit Rückfrage; Ctrl+Shift+Esc beendet sofort. Im Endbildschirm gibt es einen Knopf zum Beenden ([README](widgets/menu/README.md)) |
 | Pause | Taste Pause, Kachel links neben der Spieluhr oder Klick auf das Banner (weiter); Befehle bleiben möglich ([README](widgets/pause/README.md)) |
-| Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
-| Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
-| Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
-| Rechtsklick (Mac auch Ctrl-Klick) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
-| Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Linksklick, Rahmen, Doppelklick | eigene Einheiten wählen wie Zero-K, mit Zusatztasten und Rangfilter: [Auswahl](#auswahl-und-kontrollgruppen) |
+| 0 bis 9, mit Ctrl oder Shift; Shift+Q | Kontrollgruppen: [Auswahl](#auswahl-und-kontrollgruppen) |
+| Rechtsklick (rechte Taste oder zwei Finger) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
+| Rechts ziehen (mit Zielwahl M, A, P auch links) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
 | Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
 | Flächenbefehle: Zielwahl (F, R, E = Zurückgewinnen), links ziehen | Kreis um den Druckpunkt ab 25 Pixeln Mausweg (breite Bilder: 50); Shift hängt an und behält die Zielwahl, Alt/Ctrl/Meta werden mitgesendet. Angriff mit Alt gezogen ist eine Angriffslinie |
@@ -26,7 +25,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet 
 | Ctrl+L | Nebel ein/aus (wie `togglelos` in Zero-K); beim Start an |
 | Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
-Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.
+Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, die Fabriktasten mit Alt gleichen Zero-K noch nicht; Abweichungen der Auswahl stehen unter [Auswahl](#auswahl-und-kontrollgruppen).
 
 Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Reiter, Raster 6 x 3 nach `catalog.menu`, Zustände aus `command_descs`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
@@ -38,11 +37,42 @@ Darstellung:
 
 - Boden (`view/terrain.gdshader`): Staub- und Basaltfelder, rissige Platten, Kies, Felshänge; die Detailtexturen erzeugt `view/ground_detail.gd` beim Start (keine Bilddateien im Repo). Die in die Kartentextur gemalten Metallflecken (`spots` im Manifest) werden übermalt und als Erzvorkommen neu gezeichnet.
 - Nebel (`view/fog.gdshaderinc` in Gelände, Gestein und flachem Boden): in Sicht unverändert, erkundet dunkler und entsättigt, unbekannt am dunkelsten und blaugrau, Radar ohne Sicht grünlich, eigener Störsender rötlich; helle Linie an der Sichtgrenze, blaue an der Radargrenze. Einheiten, Brocken im All und das Bild ohne Sichtdaten bleiben unberührt. Einstellungen in `user://widgets.cfg` unter `[fog]`: `helligkeit` (0.7 bis 1.5, Vorgabe 1) und `erkundet` (Vorgabe `true`; `false` zeigt Erkundetes wie Unbekanntes); `view/fog_control.gd`; sie gelten auch auf der Minimap, ein Menü dafür gibt es noch nicht.
+- Reichweitenringe (`view/range_rings.gd` mit `view/range_pick.gd` wählt, `view/range_rings.gdshaderinc` zeichnet in Gelände und flachem Boden, ohne eigene Geometrie): für ausgewählte eigene Einheiten Sicht (weiß), Radar (grün) und Störsender (rot, gestrichelt) aus `catalog.units[*].sensors`, Laufzeitwerte aus `units[*].sensors` gehen je Sensor vor, 0 heißt kein Ring. Überlappende Kreise einer Art zeigen nur die gemeinsame Außenkontur. Beim Platzieren eines Gebäudes mit Radar oder Störsender liegt dessen Ring kräftiger am Bauplatz (Bauzeile: je Platz einer); die Vorschau ist nicht abschaltbar. Höchstens 32 Ringe: Bauplätze zuerst, dann nacheinander der Kreis, der am weitesten über die gezeigten seiner Art hinausragt (bis 5 % des Radius entfällt er). Die Wahl arbeitet höchstens 0,8 ms je Bild und verteilt sich bei großen Auswahlen auf mehrere Bilder (gemessen headless, 2000 Einheiten: unter 2 ms je Bild, vollständig nach rund 20 bis 40 Bildern); bei neuer Auswahl erscheinen die wichtigsten Ringe zuerst, Abgewähltes verschwindet sofort. Neu gewählt wird nach Änderung von Auswahl, Einstellungen oder Katalog, sonst 0,2 s nach der letzten Wahl und nur bei neuem Spielbild; füllt die Bauvorschau alle 32 Plätze, ruht die Wahl. Die Mittelpunkte folgen jedes Bild der angezeigten Einheit. Einstellungen in `user://widgets.cfg` unter `[ranges]`: `sicht`, `radar`, `stoersender` (Vorgabe je `true`), ein Menü dafür gibt es noch nicht.
 - Einheiten: Teamfarbe, Abrieb und Staub (`view/team_unit.gdshader`), eigenes Zusatzlicht nur für Einheiten (Renderebene 2).
 - Übersicht: ab Kameraabstand 1900 blenden Bildschirmsymbole in Teamfarbe ein und die Teamringe aus (`view/unit_icons.gd`; Raute beweglich, Quadrat Gebäude, Stern Commander).
 - `--shots` rendert unabhängig von Fenster und Bildschirm in 1920 x 1080.
 
 Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
+
+## Auswahl und Kontrollgruppen
+
+Regeln in `input/selection.gd` und `input/groups.gd`. Quellen: Zero-K v1.14.10.3 (Pfade unter `LuaUI/`) und die Engine Recoil (`rts/Game/`).
+
+| Eingabe | Wirkung | Quelle |
+| --- | --- | --- |
+| Klick | nur diese eigene Einheit; ins Leere: Auswahl aufheben (mit Shift oder Ctrl bleibt sie) | Engine `UI/MouseHandler.cpp` |
+| Shift-Klick | Einheit dazu, gewählte abwählen | `Widgets/gui_selection_modkeys.lua:127-158` |
+| Ctrl-Klick | alle des Typs im Bild; mit Shift dazu, auf eine gewählte: Typ im Bild abwählen | ebenda |
+| kurzer Zug ab einer Einheit (unter 0,15 s und 150 Pixel) | zählt als Klick | ebenda (`leeway`) |
+| Rahmen | ersetzt; Shift hängt an; Ctrl wählt Gewählte im Rahmen ab und die übrigen dazu | Engine `UI/MouseHandler.cpp`, `SelectedUnitsHandler.cpp` |
+| Doppelklick | alle des Typs im Bild, mit Ctrl auf der Karte; Shift und Ctrl behalten die Auswahl | Engine `SelectedUnitsHandler.cpp` |
+| Rangfilter (Rahmen, Klick mit mehreren Treffern, Gruppen) | nur der höchste Rang bleibt: Gebäude 1, Bauer und Fabriken 2, sonst 3 (Wert des Katalogs, `rank`). Alt streicht Rang 3, Ctrl und Gruppentaste unterscheiden ab Rang 1 nicht mehr, Shift gar nicht; eine einzelne Einheit und reine Abwahl bleiben | `Widgets/gui_selection_hierarchy.lua:315-422`, `Configs/selection_rank.lua:6-18` |
+| Ctrl+A / Ctrl+Z / Ctrl+X | alle / alle Typen der Auswahl / diese Typen im Bild | `Configs/zk_keys.lua:173-183`, Engine `UI/SelectionKeyHandler.cpp` |
+| Ctrl+E / Ctrl+I | aus der Auswahl: höchstens 30 % Leben / die untätigen | ebenda |
+| Ctrl+F / Ctrl+G | bewegliche ohne Bauer / Name enthält «Raptor» | ebenda |
+| Ctrl+S / Ctrl+T | Flugzeuge mit Radar, ohne Bauer und Transporter / fliegende Transporter | ebenda |
+| Ctrl+C | nächster Commander samt Kamera | `Widgets/gui_chili_core_selector.lua:456-490`, `zk_keys.lua:92` |
+| Ctrl+B / Z | alle untätigen Bauer / reihum einer samt Kamera, Shift+Z: der dem Zeiger nächste dazu (ohne Fabriken, Airpad, Reef) | ebenda `:122-142, 536-590`, `zk_keys.lua:174, 181` |
+| Ctrl+0 bis 9 / Ctrl+Shift+Ziffer | Gruppe auf die Auswahl setzen (ohne Auswahl leeren) / Auswahl dazu; eine Einheit hat höchstens eine Gruppe | Engine `UI/Groups/GroupHandler.cpp` |
+| Ziffer / Shift+Ziffer | Gruppe wählen / zur Auswahl nehmen | ebenda |
+| Ziffer ein zweites Mal innerhalb von 0,4 s (oder mit Leertaste/Meta) | Kamera zur gewählten Gruppe | `Widgets/gui_group_recall_fix.lua:24-50, 139-176` |
+| Shift+Q | Auswahl aus ihren Gruppen nehmen | `zk_keys.lua:111` |
+
+Die Gruppen führt die Engine (Snapshot-Feld `group`, Nachricht `group`); gruppierte eigene Einheiten tragen ihre Nummer als kleine Marke (`input/group_marks.gd`, wie `Widgets/unit_auto_group.lua`). Ob neue Einheiten die Gruppe ihrer Fabrik erben (Zero-K-Option «Inherit Factory Control Group», Standard aus) und dass eine verwandelte Einheit ihre Gruppe behält, regelt `Widgets/unit_start_state.lua:1212-1230` in der Engine selbst; der Client tut dazu nichts. Die Tasten-Widgets von Zero-K sehen die Eingaben des Clients nicht, deshalb setzt der Client ihre Regeln selbst um.
+
+macOS: Ctrl-Klick dient wie in Zero-K der Auswahl, Rechtsklick ist die rechte Taste oder zwei Finger. Godot macht aus Ctrl-Klick die rechte Taste; `input/mac_ctrl.gd` dreht das als einzige Stelle zurück. Folge: Auch ein Rechtsklick mit gehaltenem Ctrl zählt auf dem Mac als linker (auf dem Mac ungetestet).
+
+Abweichungen von Zero-K: keine automatischen Gruppen (Alt+Ziffer), kein `selectmissiles`, keine Rang-Einstellung je Einheit und keine Rücksicht auf Rückzug im Rangfilter, die unbelegten Auswahltasten fehlen; bei offenem Baumenü gehören Shift+Q und Z den Rastertasten.
 
 ## Rechtsklick
 
@@ -66,8 +96,8 @@ Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
 | `net/` | `bridge_link.gd`: TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze); `activity.gd`: Lebenszeichen `afk` auf echte Nutzereingabe (höchstens alle 2 s, nie ohne Eingabe; Zero-K-Lag-Monitor) | nur das Transportformat; `activity.gd` die Vertragsversion aus `state/world_state.gd` |
-| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (Darstellung: `view/fog.gdshaderinc`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
-| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau, Statusanzeige und Hinweise (`hud.gd`); liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge), `widgets/shared/` (Farben) |
+| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`), Sensorreichweiten je Typ; `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (Darstellung: `view/fog.gdshaderinc`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
+| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau, Reichweitenringe, Statusanzeige und Hinweise (`hud.gd`); liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge), `widgets/shared/` (Farben) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`), Auswahlrahmen beim Ziehen (`selection_box.gd`, auf dem HUD unter den Widgets) | `state/`, `view/` (Kamera, Auswahl am Bildschirm), `widgets/host/` (Tasten, Nutzerdateien), `widgets/shared/` (Farben) |
 | `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
 | `widgets/<id>/` | Menüs und Anzeigen der Oberfläche: je ein Widget mit Manifest und README: `menu` (Menüknopf und Spielmenü), `minimap` (Karte oben links oder unten rechts), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange), `pause` (Kachel und Banner), `start_position` (Fläche und Wahl vor Spielbeginn) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
@@ -80,5 +110,6 @@ Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) Startposition und Pause gegen `mock_bridge.py --scene skirmish --pregame 240 --startpos`.
 - Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
 - Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile).
+- `GODOT=<Pfad> python3 -B tests/test_ranges.py`: Reichweitenringe (`host_test/ranges_run.gd`), siehe [tests](../tests/README.md).
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.
