@@ -234,6 +234,11 @@ func _activity() -> void:
 	await _key(KEY_ESCAPE)
 	await _key(KEY_ESCAPE)
 	_check(tries.size() == 2, "nach Fehlschlag kein Abstand")
+	# Escape without selection and target selection belongs to the menu (ZK crudemenu): close it again after an odd count.
+	var menu: Node = main.host.widget("menu")
+	_check(menu.page == "menu", "Escape without selection opens the menu: '%s'" % menu.page)
+	await _key(KEY_ESCAPE)
+	_check(menu.page == "", "Escape closes the menu")
 	activity.send = real
 	activity.clock = clock
 	await _frames(5)

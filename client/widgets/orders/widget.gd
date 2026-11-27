@@ -60,7 +60,8 @@ func _refresh() -> void:
 		for order in api.state.common_orders(defs.keys()):
 			var action: String = Layout.CORE[order]
 			var key: String = api.key_label(action)
-			commands.append({"name": order, "action": action, "icon": order, "short": "", "key": key,
+			commands.append({"name": order, "action": action, "icon": order, "glyph": _glyph(action),
+				"short": "", "key": key,
 				"tip": _tip(Layout.NAMES[order], key), "active": api.mode()["order"] == order, "disabled": false})
 		for entry in api.state.command_list():
 			# Der Katalog folgt der Auswahl verzoegert: nur Knoepfe, die eine gewaehlte Einheit anbietet.
@@ -78,7 +79,8 @@ func _refresh() -> void:
 			elif entry["type"] == "icon" and not action in Layout.COVERED and not action in Layout.HIDDEN \
 					and not listed.has(name):
 				var key: String = api.key_label(action)
-				commands.append({"name": name, "action": action, "icon": "", "short": entry["name"].left(4),
+				commands.append({"name": name, "action": action, "icon": "", "glyph": _glyph(action),
+					"short": entry["name"].left(4),
 					"key": key, "tip": _tip(entry["name"], key), "active": false, "disabled": entry["disabled"]})
 				listed[name] = entry
 	for action in Layout.KEYED_STATES:
@@ -92,9 +94,15 @@ func _state(name: String, entry: Dictionary) -> Dictionary:
 	var value := clampi(entry["value"], 0, values.size() - 1)
 	var key: String = api.key_label("orders.state_" + name)
 	var tip: String = "%s: %s%s" % [entry["name"], values[value], " (gemischt)" if entry["mixed"] else ""]
-	return {"name": name, "icon": Layout.STATE_ICONS.get(name, "state"), "key": key.replace("Ctrl+", "^"),
+	return {"name": name, "icon": Layout.STATE_ICONS.get(name, "state"),
+		"glyph": _glyph(name, value, values.size()), "key": key.replace("Ctrl+", "^"),
 		"tip": _tip(tip, key), "value": value, "states": values.size(), "mixed": entry["mixed"],
 		"disabled": entry["disabled"]}
+
+# Original icon from the foreign assets (right "bilder"), else null.
+func _glyph(action: String, value := -1, count := 0) -> Texture2D:
+	var art: Node = api.pictures
+	return art.command_icon(action, value, count) if art != null else null
 
 static func _tip(text: String, key: String) -> String:
 	return text if key == "" else "%s (%s)" % [text, key]

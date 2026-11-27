@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests fuer tools/zk_assets (eigene Minidaten, ohne Zero-K) und fuer assets-extern/ (Herkunft je Datei).
 Start: python3 -I tests/test_assets.py"""
-import csv, gzip, hashlib, json, os, struct, sys, tempfile
+import csv, gzip, hashlib, json, os, re, struct, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
-import dae, images, rapid, s3o, smf, spots  # noqa: E402
+import dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
 
 EXTERN = os.path.join(ROOT, "assets-extern")
 
@@ -198,6 +198,127 @@ def test_rapid_reads_and_checks():
         r = rapid.Rapid(d, sdp)
         assert r.read("A.TXT") == ("a.txt", body)
         assert raises(r.read, "b.txt")  # Groesse passt nicht
+
+
+def tiny_png(width=96, height=96):
+    return b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II5B", width, height, 8, 6, 0, 0, 0) \
+        + bytes(4)
+
+
+def mini_pool(d, files):
+    """rapid installation with the files {name: content}."""
+    sdp = os.path.join(d, "p.sdp")
+    with gzip.open(sdp, "wb") as index:
+        for name, body in files.items():
+            md5 = hashlib.md5(body).hexdigest()
+            os.makedirs(os.path.join(d, "pool", md5[:2]), exist_ok=True)
+            with gzip.open(os.path.join(d, "pool", md5[:2], md5[2:] + ".gz"), "wb") as f:
+                f.write(body)
+            index.write(bytes([len(name)]) + name.encode() + bytes.fromhex(md5) + b"\0" * 4
+                        + struct.pack(">I", len(body)))
+    return rapid.Rapid(d, sdp)
+
+
+def test_icons_reject_bad_pictures():
+    icons.check_png("good.png", tiny_png())
+    for data in (b"", b"no picture" * 8, tiny_png()[:20], tiny_png(0, 96), tiny_png(96, 513), tiny_png(60000, 60000),
+                 tiny_png() + bytes(icons.MAX_BYTES)):
+        assert raises(icons.check_png, "x.png", data), data[:24]
+    with tempfile.TemporaryDirectory(prefix="ZKG-117-test-") as d:
+        for name in ("unitpics/../../x.png", "unitpics/a\\b.png", "LuaUI/Images/commands/..png"):
+            pkg = mini_pool(d, {name: tiny_png()})
+            assert raises(icons.add, lambda *a, **k: None, pkg, "v1"), name
+
+
+def test_icons_assign_build_pictures():
+    comms = b"""local ret = {
+\tdynstrike0 = { chassis = "strike", modules = {} },
+\tdynknight = {
+\t\tchassis = "knight",
+\t\t-- "skin_old" does not count
+\t\tmodules = {{"skin_new"}},
+\t},
+}"""
+    files = {
+        "units/a.lua": b"return { alpha = {\n  buildPic = [[Other.png]],\n} }",
+        "units/beta.lua": b"return { beta = { name = 'b' } }",
+        "units/dyn.lua": b"local unitDef = {}\nunitDef.buildPic = \"other.png\"\nreturn { dynx = unitDef }",
+        "units/gamma.lua": b"return { gamma = { buildPic = 'fehlt.png' } }",
+        "units/dynstrike1.lua": b"return { dynstrike1 = {} }",
+        "gamedata/modularcomms/dyncomms_predefined.lua": comms,
+        "unitpics/Other.png": tiny_png(), "unitpics/beta.png": tiny_png(), "unitpics/dynstrike1.png": tiny_png(),
+        "unitpics/skin_new.png": tiny_png(), "unitpics/skin_old.png": tiny_png(), "unitpics/notes.psd": b"x",
+        "LuaUI/Images/commands/Bold/Move.png": tiny_png(32, 32), "LuaUI/Images/other.png": tiny_png(),
+        "legal.txt": b"GPL", "modinfo.lua": b"return { version = 'v9' }",
+    }
+    with tempfile.TemporaryDirectory(prefix="ZKG-117-test-") as d:
+        pkg = mini_pool(d, files)
+        put = {}
+        out = icons.add(lambda rel, data, **origin: put.update({rel: origin}), pkg, "v9")
+        base = "original/zero-k-v9/"
+        assert out["dir"] == base
+        assert out["builds"] == {"alpha": "unitpics/Other.png", "beta": "unitpics/beta.png",
+                                 "dynx": "unitpics/Other.png", "dynstrike1": "unitpics/dynstrike1.png",
+                                 "dynstrike0_base": "unitpics/dynstrike1.png",
+                                 "dynknight_base": "unitpics/skin_new.png"}, out["builds"]
+        assert out["commands"] == {"bold/move": "LuaUI/Images/commands/Bold/Move.png"}, out["commands"]
+        assert sorted(put) == sorted(base + n for n in files if n.endswith(".png") and "other.png" not in n
+                                     or n == "legal.txt"), sorted(put)
+        assert all(o["art"] == "original" and o["lizenz"] and o["originalpfad"] for o in put.values())
+
+
+def test_icons_update_existing_folder():
+    with tempfile.TemporaryDirectory(prefix="ZKG-117-test-") as d:
+        pkg = mini_pool(d, {"unitpics/a.png": tiny_png(), "units/a.lua": b"return { a = {} }",
+                            "modinfo.lua": b"return { version = 'v9' }"})
+        out = os.path.join(d, "assets")
+        os.makedirs(out)
+        manifest = json.dumps({"game": "Zero-K v9", "models": {}}).encode()
+        with open(os.path.join(out, "manifest.json"), "wb") as f:
+            f.write(manifest)
+        fields = ["pfad", "sha256", "quelle", "originalpfad", "autor", "lizenz", "art", "abgeleitet_von",
+                  "werkzeug", "datum"]
+        with open(os.path.join(out, "HERKUNFT.csv"), "w", newline="") as f:
+            w = csv.DictWriter(f, fields)
+            w.writeheader()
+            w.writerow({"pfad": "manifest.json", "sha256": hashlib.sha256(manifest).hexdigest()})
+        assert raises(icons.update, out, pkg, "v8", False)
+        icons.update(out, pkg, "v9", True)
+        assert not os.path.exists(os.path.join(out, "original"))
+        for _ in range(2):  # repeatable
+            icons.update(out, pkg, "v9", False)
+        with open(os.path.join(out, "manifest.json"), "rb") as f:
+            written = f.read()
+        assert json.loads(written)["icons"]["builds"] == {"a": "unitpics/a.png"}
+        rows = {r["pfad"]: r for r in csv.DictReader(open(os.path.join(out, "HERKUNFT.csv"), newline=""))}
+        assert sorted(rows) == ["manifest.json", "original/zero-k-v9/unitpics/a.png"]
+        assert rows["manifest.json"]["sha256"] == hashlib.sha256(written).hexdigest()
+        # different content under the same name is not overwritten
+        other = mini_pool(d, {"unitpics/a.png": tiny_png(64, 64)})
+        assert raises(icons.update, out, other, "v9", False)
+
+
+def test_extern_icons():
+    if not os.path.isdir(EXTERN):
+        print("SKIP test_extern_icons: no assets-extern"); return False
+    manifest = json.load(open(os.path.join(EXTERN, "manifest.json")))
+    pictures = manifest["icons"]
+    for group in ("builds", "commands"):
+        for rel in set(pictures[group].values()):
+            with open(os.path.join(EXTERN, pictures["dir"], rel), "rb") as f:
+                icons.check_png(rel, f.read())
+    for defid in list(manifest["models"]) + ["staticmex", "cloakraid", "dyntrainer_strike_base"]:
+        assert defid in pictures["builds"], defid
+    # every mapping of the client points to an existing picture
+    with open(os.path.join(ROOT, "client", "widgets", "shared", "command_pictures.gd"), encoding="utf-8") as f:
+        text = f.read()
+    plain, states = text.split("const STATE_PICTURES")
+    wanted = re.findall(r':\s*"([\w/]+)"', plain.split("const PICTURES")[1])
+    for entry in re.findall(r'"\w+":\s*\[([^\]]*)\]', states):
+        wanted += ["states/" + name for name in re.findall(r'"(\w+)"', entry)]
+    assert len(wanted) > 100, len(wanted)
+    assert not [name for name in wanted if name not in pictures["commands"]], \
+        [name for name in wanted if name not in pictures["commands"]]
 
 
 def test_spots_finds_bright_patch_only():
