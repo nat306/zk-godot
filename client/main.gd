@@ -1,7 +1,7 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/) und Eingabe (input/) und startet den
 # Widget-Host; Menues und Anzeigen baut nur er (widgets/<id>/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v4); -- --port=<Nummer> fuer Tests.
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v5); -- --port=<Nummer> fuer Tests.
 # Widgets und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
 # Commanderwahl: -- --commander-test (Mock-Szene skirmish mit --pregame; --ui-shots wie oben)
@@ -12,6 +12,7 @@ extends Node3D
 # Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
 const BridgeLink := preload("res://net/bridge_link.gd")
+const Activity := preload("res://net/activity.gd")
 const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
 const ExternalAssets := preload("res://view/external_assets.gd")
@@ -37,6 +38,7 @@ var commands := Commands.new(state)
 var controls := Controls.new()
 var portraits := Portraits.new()
 var host := Host.new()
+var activity := Activity.new()
 var test: PlayTest = null
 
 @onready var hud = $UI
@@ -62,6 +64,9 @@ func _ready() -> void:
 	add_child(fog)
 	fog.setup(state.sight, host.settings, host.keys)  # vor den Widgets: Ctrl+L ist vergeben
 	host.load_all()
+	# Nach Steuerung, Widgets und Sicht: _input laeuft rueckwaerts, hier kommt jede Eingabe an, bevor sie verbraucht ist.
+	activity.send = link.send
+	add_child(activity)
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)
 	link.message.connect(state.handle)

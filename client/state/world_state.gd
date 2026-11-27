@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v4), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v5), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -24,7 +24,7 @@ const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
-const PROTOCOL_VERSION := 4
+const PROTOCOL_VERSION := 5
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen

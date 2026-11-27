@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
-  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause --engine <Ordner mit spring-headless> --data <Datenordner mit
+  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
 startpos, pause: tests/start_check.py (Startposition mit StartPosType=2 bzw. ohne sie, beide mit Pause).
 sight: tests/sight_check.py mit dem Test-Widget zkg_sichtprobe.lua (Sichtraster, Spring.GetPositionLosState).
+afk: tests/afk_check.py mit dem Test-Widget zkg_afkprobe.lua und Modoption enablelagmonitor=on (Lebenszeichen).
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
@@ -23,8 +24,10 @@ SCRIPT = """[GAME]
  [AI0] { Name=Gegner; %s Team=1; Host=0; }
  [ALLYTEAM0] { NumAllies=0; }
  [ALLYTEAM1] { NumAllies=0; }
-}
+%s}
 """
+# Zero-K erkennt Abwesenheit gegen eine KI allein nicht (Koop); der Modus afk schaltet sie ein.
+AFK_OPTIONS = " [MODOPTIONS] { enablelagmonitor=on; }\n"
 
 def meminfo(key):
     with open("/proc/meminfo") as f:
@@ -40,7 +43,7 @@ def rss(pid):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
-                                    "startpos", "pause"))
+                                    "startpos", "pause", "afk"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -73,12 +76,14 @@ def main():
         shutil.copy(os.path.join(ROOT, "tests", "zkg_probe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode == "sight":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_sichtprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    if a.mode == "afk":
+        shutil.copy(os.path.join(ROOT, "tests", "zkg_afkprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
         f.write("LogFlushLevel = 0\n")
     with open(os.path.join(w, "script.txt"), "w") as f:
-        f.write(SCRIPT % (2 if a.mode == "startpos" else 3, AIS[a.ai]))
+        f.write(SCRIPT % (2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
     flag = os.path.join(w, "zkg_ende.flag")
     if a.mode == "client":
         client = os.path.join(ROOT, "client")
@@ -101,6 +106,9 @@ def main():
     elif a.mode in ("startpos", "pause"):
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "start_check.py"),
                     "--port", str(a.port), "--mode", a.mode]
+    elif a.mode == "afk":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "afk_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),
