@@ -1,32 +1,32 @@
-# ADR 0002: Umfang Phase 0/1
+# ADR 0002: Scope phase 0/1
 
-Status: angenommen, Umfang erweitert für das erste Bot-Spiel (Protokoll v1, ZKG-59). Präzisiert durch ADR 0008 (Versionierung).
+Status: accepted, scope extended for the first bot game (protocol v1, ZKG-59). Specified further by ADR 0008 (versioning).
 
-## Kontext
+## Context
 
-Phase 0 und 1 umfassten zunächst genau einen Befehl (`move`, Vertrag v0). Der Nutzer will ein erstes Spiel gegen Bots auf Red Comet im Godot-Fenster, ohne Lobby.
+Phases 0 and 1 initially comprised exactly one command (`move`, contract v0). The user wants a first game against bots on Red Comet in the Godot window, without a lobby.
 
-## Entscheidung
+## Decision
 
-Der Umfang ist ein spielbares 1v1 gegen eine Bot-KI mit Vertrag **v1** ([protocol/PROTOCOL.md](../../protocol/PROTOCOL.md)):
+The scope is a playable 1v1 against a bot AI with contract **v1** ([protocol/PROTOCOL.md](../../protocol/PROTOCOL.md)):
 
-- Befehle für eine Auswahl mehrerer eigener Einheiten: `move`, `fight`, `patrol`, `attack` (Einheit oder Boden), `stop`, `repair`, `build` (Bauplatz, Ausrichtung, Metallpunkte), `factory` (Warteschlange: hinzufügen, entfernen, vorn einreihen, Mengen).
-- Zustand: Katalog der Einheiten- und Waffentypen samt Menüplätzen, Metallpunkte, eigene Ressourcen, sichtgefilterte Einheiten (eigen, verbündet, Gegner in Sicht, Radar) mit Leben und Baufortschritt, eigene Fabrik-Warteschlangen, Spielphase und Spielende.
-- Effekte nur als Ereignisse Mündungsfeuer und Einschlag; keine Geschossbahnen. Einschläge eigener Waffen bleiben auch im Nebel sichtbar.
-- Der Rechtsklick wird Befehl. Die Kameraführung per Ziehen zieht auf mittlere Taste bzw. Trackpad um (Umsetzung im Client).
-- Der Gegner darf alle Fabriken nutzen; Godot stellt Einheiten ohne Modell mit Ersatzkörpern dar.
+- Commands for a selection of several own units: `move`, `fight`, `patrol`, `attack` (unit or ground), `stop`, `repair`, `build` (build site, orientation, metal spots), `factory` (queue: add, remove, put at the front, quantities).
+- State: catalog of unit and weapon types including menu slots, metal spots, own resources, sight-filtered units (own, allied, enemy in sight, radar) with health and build progress, own factory queues, game phase and game end.
+- Effects only as events muzzle flash and impact; no projectile paths. Impacts of own weapons stay visible even in the fog.
+- Right-click becomes a command. Camera control by dragging moves to the middle button or trackpad (implementation in the client).
+- The enemy may use all factories; Godot displays units without a model with replacement bodies.
 
-Weiter nicht Teil: Lobby und Mehrspieler-Komfort, Minimap, Gruppen, Tastenbelegungen über die Menüs hinaus, Einheitenzustände (Feuer- und Bewegungsmodus, Tarnung, An/Aus), Wracks und Reclaim, Commanderwahl, Chat, Geschossbahnen.
+Further not part of it: lobby and multiplayer convenience, minimap, groups, key bindings beyond the menus, unit states (fire and movement mode, cloak, on/off), wrecks and reclaim, commander choice, chat, projectile paths.
 
-## Grenzen
+## Limits
 
-- ADR 0001: Recoil simuliert allein; die Bridge bleibt unsynced LuaUI, kein synced Zero-K-Code wird geändert oder ergänzt.
-- Sicht: Die Bridge sendet nichts, was der Spieler im Zero-K-Fenster nicht sähe (Sichtregeln in `protocol/PROTOCOL.md`). Für Widgets gesperrte Projektil-Abfragen und ihre ungesperrten Umgehungen werden nicht genutzt.
-- Die Bridge validiert jeden Befehl; der Client bleibt nicht vertrauenswürdig.
+- ADR 0001: Recoil simulates alone; the bridge remains unsynced LuaUI, no synced Zero-K code is changed or added.
+- Sight: the bridge sends nothing that the player would not see in the Zero-K window (sight rules in `protocol/PROTOCOL.md`). Projectile queries locked for widgets and their unlocked workarounds are not used.
+- The bridge validates every command; the client is not trusted.
 
-## Folgen
+## Consequences
 
-- `protocol_version` ist 1; v1 ist zu v0 nicht kompatibel, Bridge und Client werden gemeinsam ausgeliefert. Der Konformitätstest `--test-move` wird durch einen Spieltest gegen die Mock-Bridge ersetzt ([tests/README.md](../../tests/README.md)).
-- Mehr Daten je Takt erhöhen Lua-Zeit und Datenmenge; die Bridge darf die Snapshot-Rate bei vielen Einheiten senken.
-- Der Umfang zieht einen Teil von Etappe 3 vor Etappe 2; `docs/phasenplan.md` wird nachgezogen.
-- Weitere Befehle oder Nachrichten brauchen eine neue Protokollversion.
+- `protocol_version` is 1; v1 is not compatible with v0; bridge and client are shipped together. The conformance test `--test-move` is replaced by a game test against the mock bridge ([tests/README.md](../../tests/README.md)).
+- More data per tick increases Lua time and data volume; the bridge may lower the snapshot rate when there are many units.
+- The scope pulls part of stage 3 ahead of stage 2; `docs/phasenplan.md` is to be updated accordingly.
+- Further commands or messages need a new protocol version.

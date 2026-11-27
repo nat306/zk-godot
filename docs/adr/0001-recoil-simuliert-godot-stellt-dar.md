@@ -1,11 +1,11 @@
-# ADR 0001: Recoil simuliert, Godot stellt nur dar
+# ADR 0001: Recoil simulates, Godot only displays
 
-Status: angenommen
+Status: accepted
 
-## Entscheidung
+## Decision
 
-Recoil führt die gesamte Simulation aus. Godot stellt den Zustand nur dar und sendet Befehle. Es gibt keine zweite Simulation in Godot. Am synchronisierten Zero-K-Code wird nichts geändert; die Bridge liest nur und reicht Befehle über die vorhandenen Wege ein.
+Recoil runs the entire simulation. Godot only displays the state and sends commands. There is no second simulation in Godot. Nothing is changed in the synchronized Zero-K code; the bridge only reads and passes commands in via the existing paths.
 
-## Folgen
+## Consequences
 
-Der Client kann keine Spielregeln verletzen und keinen Desync auslösen. Die Darstellung hängt vom Takt der Bridge ab.
+The client cannot break game rules or cause a desync. The display depends on the tick rate of the bridge.

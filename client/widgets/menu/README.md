@@ -1,14 +1,14 @@
 # Menu (`menu`)
 
-## Zweck
+## Purpose
 
 Game menu without a Zero-K window: resume, keep the mouse in the window, quit the client.
 
-## Vorlage
+## Template
 
 Zero-K v1.14.10.3: `LuaUI/Widgets/gui_epicmenu.lua` (menu bar `MakeMenuBar`, from line 2690; confirmation `MakeExitConfirmWindow`, 2289 to 2356; "Exit to Lobby", 2895 to 2906), `LuaUI/Widgets/api_grabinput.lua` (option "Lock Cursor to Window", lines 37 to 49, on by default in line 41; released on quit, 112), keys from `LuaUI/Configs/zk_keys.lua` (lines 30 to 32 and 185).
 
-## Funktion
+## Function
 
 - Button in the top right corner, also without a game; left of it the game clock (status display) and the pause tile ([pause](../pause/README.md)), both of which stay as they are.
 - Menu in the middle of the screen with three unlabelled tiles (tooltip on hover): resume, "Keep mouse in window", quit. The map stays usable beside it.
@@ -19,7 +19,7 @@ Zero-K v1.14.10.3: `LuaUI/Widgets/gui_epicmenu.lua` (menu bar `MakeMenuBar`, fro
 
 Rights: `zustand` (selection for Escape), `absichten` (`quit`, `confine_mouse`, `cancel_drag`, `cancel`).
 
-## Abweichung
+## Deviation
 
 - ZK always opens the menu with Escape (`crudemenu`); here cancelling and clearing the selection take precedence.
 - No resigning (the bridge has no message for it).
