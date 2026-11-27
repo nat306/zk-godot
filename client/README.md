@@ -106,6 +106,8 @@ A button of the orders widget or the key starts the target selection; a left cli
 
 While jump is selected and the pointer is over the world, `view/jump_arc.gd` shows what Zero-K's `gui_jumpjets.lua` shows: per selected jumper the arc to the pointer and the range circle (catalog field `jump`). Green in range, dull red out of range, red from where terrain blocks the arc. With Shift the arc starts at the unit's last open target; the circle is orange if that is only an estimate (not a move, fight or jump).
 
+The target marks of jumps follow the jump queue of the unit (snapshot field `jumps`), not the distance to the target: group jumps land beside it and the game drops refused targets. A mark ends when its jump has been in the queue and left it, or when the queue has not shown it within 90 frames after the command was accepted. Without the field (units that cannot jump, an older bridge) the distance rule applies.
+
 ## Line formation
 
 After `cmd_customformations2.lua`. A line gives every unit its own point at equal spacing with short ways; it is visible from the start of the drag and fades after release. Under 20 elmos it counts as a click; another button or Esc discards it.

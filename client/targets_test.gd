@@ -12,6 +12,8 @@ const RAID := 312  # cannot jump
 const NEAR := Vector3(1700, 0, 2900)   # in range of both jumpers (400 elmos)
 const FAR := Vector3(2300, 0, 2900)    # out of range
 const AWAY := Vector3(1900, 0, 3300)   # empty ground
+const REFUSED := Vector3(1900, 0, 2750)  # the mock never queues a jump onto this spot
+const NORTH := [Vector3(1700, 0, 2550), Vector3(1850, 0, 2450)]  # the mock flies these jumps
 
 func _run() -> void:
 	await _until(func(): return state.phase == "running" and state.units.has(TRANSPORT) \
@@ -22,6 +24,7 @@ func _run() -> void:
 	_wall()
 	await _jump()
 	await _jump_queue()
+	await _jump_marks()
 	await _guard()
 	await _reclaim()
 	await _transport()
@@ -152,6 +155,36 @@ func _jump_queue() -> void:
 	before = sent.size()
 	await _key(KEY_S)
 	await _until(func(): return sent.size() > before and accepted.has(sent[-1]["id"]), "stop accepted")
+
+# Marks follow the engine's command queue, not the distance to the target.
+func _jump_marks() -> void:
+	await _select(JUMPERS)
+	await _look(Vector3(1800, 0, 2650), 1500.0)
+	var targets := func(id: int) -> Array: return state.orders.get(id, []).map(func(o): return o["target"].z)
+	# A refused target (accepted by the bridge, never in the queue) loses its mark.
+	await _key(KEY_J)
+	var before := sent.size()
+	await _click(_screen_of(REFUSED))
+	await _one(before)
+	_check(JUMPERS.all(func(id): return state.orders.get(id, []).size() == 1), "refused jump marked at first")
+	if not await _until(func(): return JUMPERS.all(func(id): return not state.orders.has(id)),
+			"the mark of a refused jump disappears: %s" % [state.orders], 10.0):
+		return
+	# Landings beside the target: each mark ends when the engine finished its jump, the queued one stays.
+	for k in 2:
+		await _key(KEY_J)
+		before = sent.size()
+		await _click(_screen_of(NORTH[k]), LEFT, {"shift": true} if k > 0 else {})
+		await _one(before)
+	controls.cancel_mode()
+	_check(JUMPERS.all(func(id): return state.orders.get(id, []).size() == 2), "two jumps marked: %s" % [state.orders])
+	if not await _until(func(): return JUMPERS.all(func(id): return targets.call(id).size() == 1 \
+			and absf(targets.call(id)[0] - NORTH[1].z) < 4.0), "first mark gone after landing: %s" % [state.orders], 10.0):
+		return
+	_check(JUMPERS.all(func(id): return absf(state.units[id]["pos"].x - NORTH[0].x) > 40.0),
+		"landed beside the first target")
+	await _until(func(): return JUMPERS.all(func(id): return not state.orders.has(id)),
+		"all marks gone after the last landing: %s" % [state.orders], 10.0)
 
 # Press the button or key, click a unit, drag a circle; "ground": a click on empty ground sends radius 0.
 func _area_command(units: Array, name: String, key: Key, cmd: int, target: int, ground: bool) -> void:

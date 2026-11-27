@@ -203,6 +203,7 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 | `producing` | own factories only with a running build: `{def, build}` |
 | `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |
 | `idle` | own only, only `true`: finished and without a command (`Spring.GetUnitCommandCount` = 0), factories without build queue; otherwise the field is missing |
+| `jumps` | own jump units only (unit type with `jump` jets): `[[x,z], ...]`, the targets of the jump commands in the engine's command queue in order, `[]` without one. A jump stays listed while the unit approaches, loads its jets and flies, and until the game finishes the command after landing; a target the game rules refuse (impassable ground) never appears although the command is accepted. Missing if the queue is longer than 128 commands. The client ends a jump mark when its target leaves the list, or when it never appeared 90 frames after the accepted command; without the field it falls back to the distance to the target |
 | `sensors` | own and allied only, only on deviation from the catalog: [runtime sensor values](#runtime-sensor-values-sensors) |
 
 #### Runtime sensor values `sensors`

@@ -27,6 +27,11 @@ const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
 const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
+# A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
+# JUMP_MATCH is the horizontal tolerance between both targets, JUMP_QUEUED the game frames after the accepted
+# command after which a target the engine never queued counts as refused.
+const JUMP_MATCH := 8.0
+const JUMP_QUEUED := 90
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
 const SITE := 8.0            # Elmos: Einheit steht auf dem Bauplatz
@@ -194,6 +199,11 @@ static func parse_unit(u) -> Dictionary:
 	for key in ["hp", "build"]:
 		if _is_number(u.get(key)):
 			out[key] = clampf(u[key], 0.0, 1.0)
+	if u.get("jumps") is Array and visibility == "own":
+		var jumps: Array = u["jumps"].filter(func(j):
+			return j is Array and j.size() == 2 and _is_number(j[0]) and _is_number(j[1]))
+		if jumps.size() == u["jumps"].size():
+			out["jumps"] = jumps.map(func(j): return Vector2(j[0], j[1]))
 	if u.get("queue") is Array:
 		var queue := []
 		for e in u["queue"]:
@@ -270,6 +280,8 @@ func apply_unit(u: Dictionary) -> int:
 		clear_orders([id])
 		if id in selected:
 			select(selected.filter(func(i): return i != id))
+	elif u.has("jumps") and orders.has(id):
+		_follow_jumps(id, u["jumps"])
 	return id
 
 func remove_unit(id: int) -> void:
@@ -411,6 +423,11 @@ func accept_command(command: String, msg: Dictionary) -> void:
 		for id in skipped:
 			if _is_integer(id) and orders.has(int(id)):
 				_drop(int(id), func(o): return o["command"] != command)
+	if _is_integer(msg.get("frame")):
+		for unit in orders:
+			for o in orders[unit]:
+				if o["command"] == command:
+					o["accepted"] = int(msg["frame"])
 	var pos = parse_pos(msg.get("pos"))
 	if pos != null:
 		for unit in orders.keys():
@@ -418,6 +435,32 @@ func accept_command(command: String, msg: Dictionary) -> void:
 				if o["command"] == command:
 					o["target"] = pos
 					orders_changed.emit(unit)
+
+# Jump orders against the jump targets in the engine's command queue. A target seen there once ends as soon as it is
+# gone (landed, however far off, or removed); one that never shows up ends JUMP_QUEUED frames after the command was
+# accepted (refused by the game rules). Newest orders claim first, those seen before ahead of the others.
+func _follow_jumps(unit: int, queued: Array) -> void:
+	var free := queued.duplicate()
+	var list: Array = orders[unit]
+	var found := []
+	for seen in [true, false]:
+		for i in range(list.size() - 1, -1, -1):
+			var o: Dictionary = list[i]
+			if o["type"] != "jump" or o.get("seen", false) != seen:
+				continue
+			var at := Vector2(o["target"].x, o["target"].z)
+			for k in range(free.size() - 1, -1, -1):
+				if free[k].distance_to(at) <= JUMP_MATCH:
+					free.remove_at(k)
+					found.append(o)
+					break
+	for o in found:
+		o["seen"] = true
+	var first: Dictionary = list[0]
+	_drop(unit, func(o): return o["type"] != "jump" or found.any(func(f): return is_same(f, o)) \
+		or not o.get("seen", false) and (not o.has("accepted") or frame < o["accepted"] + JUMP_QUEUED))
+	if orders.has(unit) and not is_same(orders[unit][0], first):
+		orders[unit][0].merge({"age": 0.0, "still": 0.0}, true)
 
 # The unit of that type on the building site, or -1; of several the first in "units".
 func unit_at_site(def: String, point: Vector3) -> int:
@@ -474,6 +517,8 @@ func tick(delta: float) -> void:
 		order["last"] = pos
 		var stalled: bool = order["age"] > STALL_TIME and order["still"] > STALL_TIME
 		var done := false
+		if order["type"] == "jump" and units[unit].has("jumps"):
+			continue  # ends with the engine's command (_follow_jumps)
 		match order["type"]:
 			"move", "fight", "jump":
 				var target: Vector3 = order["target"]

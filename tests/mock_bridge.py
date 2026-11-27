@@ -508,6 +508,8 @@ class Bridge:
         if kind == "cmd":
             if desc["states"]:
                 for i in able: self.states[(i, desc["id"])] = int(params[0])
+            else:
+                self.targeted(able, wanted, params, m)
         elif not widget:
             self.execute(kind, able, m, target if ground else None, other, pos)
         reply = msg("status", text="accepted", command_id=cid, frame=self.frame, via="widget" if widget else "engine")
@@ -516,6 +518,9 @@ class Bridge:
         if skipped: reply["skipped"] = skipped
         if pos: reply["pos"] = pos
         return reply
+
+    def targeted(self, able, cmd, params, m):
+        """A target command of cmd was accepted; only the scene targets simulates one (jump)."""
 
     def wanted_speed(self, cid, ids, own, params, m):
         """Collects units over "more" messages; self.paced records [units, value or None for the group
@@ -794,7 +799,7 @@ class Army(Skirmish):
     TARGETS = (
         command_desc(38521, "Jump", "jump", "icon_map", None),
         command_desc(105, "Manual Fire", "manualfire", "icon_unit_or_map", None),
-        command_desc(80, "Unload Units", "unloadunits", "icon_unit_or_area", None),
+        command_desc(80, "Unload Units", "unloadunits", "icon_area", None),
         command_desc(34923, "Set Target", "settarget", "icon_unit_or_map", None),
         command_desc(34925, "Set Target Circle", "settargetcircle", "icon_unit_or_area", None),
         command_desc(35170, "Place Beacon", "placebeacon", "icon_map", None),
@@ -812,7 +817,11 @@ class Army(Skirmish):
 
 class Targets(Skirmish):
     """Skirmish plus units with the target commands (client/targets_test.gd): two jumpers with the catalog
-    field jump, a transport and the builder 110."""
+    field jump, a transport and the builder 110. Jumps like Zero-K (unit_jumpjets.lua): the command queue is
+    reported in the unit field jumps; a target on impassable ground (REFUSED) is accepted by the bridge but never
+    queued; a jump into the north (z < LANDING_Z) is flown after JUMP_TICKS and lands SPREAD beside its target,
+    every other jump stays queued as if the jets were loading."""
+    JUMP_CMD, JUMP_TICKS, SPREAD, LANDING_Z, REFUSED = 38521, 15, 60.0, 2600.0, (1900.0, 2750.0, 40.0)
     JUMPERS = (400, 401)
     TRANSPORT = 410
     JUMP = {"range": 400, "height": 180}
@@ -826,7 +835,7 @@ class Targets(Skirmish):
                       command_desc(125, "Resurrect", "resurrect", "icon_unit_feature_or_area", ANYWHERE),
                       command_desc(30100, "Mex", "areamex", "icon_area", ANYWHERE), GUARD),
         "gunshiptrans": (command_desc(75, "Load Units", "loadunits", "icon_unit_or_area", ANYWHERE),
-                         command_desc(80, "Unload Units", "unloadunits", "icon_unit_or_area", ANYWHERE),
+                         command_desc(80, "Unload Units", "unloadunits", "icon_area", ANYWHERE),
                          command_desc(38571, "Air Manual Fire", "airmanualfire", "icon_unit_or_map", ANYWHERE),
                          command_desc(35170, "Place Beacon", "placebeacon", "icon_map", ANYWHERE), GUARD),
     }
@@ -840,9 +849,48 @@ class Targets(Skirmish):
         for u in (unit(400, "jumpraid", "own", 1500, 2900, 50.0), unit(401, "jumpraid", "own", 1560, 2900, 50.0),
                   unit(self.TRANSPORT, "gunshiptrans", "own", 1400, 2700, 50.0)):
             self.units[u["id"]] = u
+        self.jumps, self.jumping = {}, {}
 
     def offered(self, uid):
         return super().offered(uid) + list(self.OFFERS.get(self.units[uid]["defid"], ()))
+
+    def targeted(self, able, cmd, params, m):
+        if m.get("meta"): return
+        for uid in able:
+            if not m.get("queue"):
+                self.jumps.pop(uid, None)
+                self.jumping.pop(uid, None)
+            x, z, radius = self.REFUSED
+            if cmd != self.JUMP_CMD or len(params) != 3 or math.hypot(params[0] - x, params[2] - z) <= radius:
+                continue
+            queue = self.jumps.setdefault(uid, [])
+            if [params[0], params[2]] not in queue: queue.append([params[0], params[2]])
+
+    def execute(self, kind, able, m, target, other, pos):
+        if not m.get("queue"):
+            for uid in able:
+                self.jumps.pop(uid, None)
+                self.jumping.pop(uid, None)
+        super().execute(kind, able, m, target, other, pos)
+
+    def step(self, dist):
+        super().step(dist)
+        if self.phase != "running" or self.paused: return
+        for uid, queue in self.jumps.items():
+            if not queue or uid not in self.units or queue[0][1] >= self.LANDING_Z: continue
+            self.jumping[uid] = self.jumping.get(uid, 0) + 1
+            if self.jumping[uid] < self.JUMP_TICKS: continue
+            x, z = queue.pop(0)
+            # Group jumps spread the landings around the target.
+            self.units[uid]["pos"] = [x + (self.SPREAD if uid == self.JUMPERS[0] else -self.SPREAD),
+                                      self.units[uid]["pos"][1], z]
+            del self.jumping[uid]
+
+    def view(self, u):
+        out = super().view(u)
+        if out["visibility"] == "own" and "jump" in self.types[u["defid"]]:
+            out["jumps"] = [list(t) for t in self.jumps.get(u["id"], ())]
+        return out
 
 def create(scene=None, assets=None, spectator=False):
     if scene == "targets": return Targets(spectator)

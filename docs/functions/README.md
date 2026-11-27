@@ -59,7 +59,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Code checked at `zk-godot` @ `0c75869` (main merged into this package; ZKG-113, selection and control groups, is included).
 - ZKG-115 (menu bar) was merged after that check; no row takes a status from it.
 - Line formation rows (`G1-001` to `G1-015` of Custom Formations, `G0-A-021`, `-050`, `-052`, `-055`, `-074`, `-077`, `-079`) were compared again on the ZKG-119 branch (main `7ade937` merged) with `client/formation_test.gd`: headless with a mock bridge, not the real engine.
-- Target command rows (`G0-A-014`, `-025`, `-052`, `-074`, `-079`, `G0-027`, `G0-028`, `G6-017`) were compared on the ZKG-130 branch with `client/targets_test.gd`: headless with a mock bridge, not the real engine.
+- Target command rows (`G0-A-014`, `-025`, `-052`, `-074`, `-079`, `G0-027`, `G0-028`, `G6-017`) were compared on the ZKG-130 branch with `client/targets_test.gd`: headless with a mock bridge. `tests/couple_run.py targets` (headless real engine, ZKG-130) additionally covers jump, load and unload, manual fire on the ground and from the air, area reclaim, area resurrect and area mex; area guard and set target did not run on the real engine.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
 
