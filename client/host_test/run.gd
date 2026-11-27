@@ -306,10 +306,13 @@ func _host() -> void:
 	_send("Ctrl+E")
 	_send("Ctrl+G")
 	_check(widget.pressed == 2, "neue Widget-Taste gilt")
-	# Abbau: keine Reste
+	# Abbau: keine Reste, auch nicht ein offen gemeldetes Menue
+	api.menu_keys(true)
+	_check(host.keys.menus.has("economy"), "offenes Menue gemeldet")
 	host.stop("orders")
 	host.stop("economy")
 	_check(widget.stopped == 1 and host.widget("economy") == null, "stop gerufen")
+	_check(host.keys.menus.is_empty(), "stop schliesst das Menue: %s" % [host.keys.menus])
 	await _frames()
 	_check(not is_instance_valid(widget) and _traces(host, world, controls, view) == empty,
 		"keine Reste: %s statt %s" % [_traces(host, world, controls, view), empty])

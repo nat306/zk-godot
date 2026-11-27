@@ -44,7 +44,7 @@ UNIT_COMMANDS = (
                  ["Retreat Off", "Retreat 30%", "Retreat 65%", "Retreat 99%"]),
     command_desc(34220, "Priority", "priority", "icon_mode", lambda t: t["builder"],
                  ["Low Priority", "Normal Priority", "High Priority"], 1),
-    command_desc(13921, "Auto Assist", "factoryGuard", "icon_mode", lambda t: t["factory"], ["Off", "On"]),
+    command_desc(13921, "Auto Assist", "autoassist", "icon_mode", lambda t: t["factory"], ["Off", "On"]),
 )
 # Widgeteigene Knoepfe: gelten fuer die ganze Auswahl, nur ein Widget fuehrt sie aus.
 WIDGET_COMMANDS = (command_desc(10001, "Retreat Zone", "sethaven", "icon_map", lambda t: True),)

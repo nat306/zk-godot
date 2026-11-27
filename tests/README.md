@@ -44,7 +44,7 @@ Genau diese Felder: `id`, `api` (1), `platz`, `ebene` (Ganzzahl), `default` (`tr
 }
 ```
 
-- `tasten`: Liste wie oben oder Objekt Aktion → `{taste, kontext}`; `taste` (oder `standard`) ist eine Zeichenkette oder Liste, `""` heißt unbelegt. Kontexte: `global`, `zielwahl`, `platzierung`, `fokus`.
+- `tasten`: Liste wie oben oder Objekt Aktion → `{taste, kontext}`; `taste` (oder `standard`) ist eine Zeichenkette oder Liste, `""` heißt unbelegt. Kontexte: `global`, `zielwahl`, `platzierung`, `fokus`, `menue`.
 - `einstellungen`: `bereich` ist wahlfrei, die übrigen fünf Felder sind Pflicht.
 - Platzliste: `const PLAETZE`, `PLATZLISTE` oder `SLOTS` (Liste, oder Wörterbuch mit Platznamen als Schlüsseln) in einer `.gd`-Datei unter `client/widgets/host/`, oder `plaetze.json`/`slots.json` dort.
 - Basisklasse: `extends` auf eine Datei `res://widgets/host/api*` oder `res://widgets/shared/…`, oder ein `class_name`, der «Widget» enthält.

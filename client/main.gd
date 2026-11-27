@@ -19,7 +19,6 @@ const FormationTest := preload("res://formation_test.gd")
 const CommanderTest := preload("res://commander_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
-const CommandPanel := preload("res://ui/command_panel.gd")
 const SelectionBox := preload("res://ui/selection_box.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
@@ -34,7 +33,6 @@ var view := WorldView.new()
 var commands := Commands.new(state)
 var controls := Controls.new()
 var portraits := Portraits.new()
-var command_panel := CommandPanel.new()
 var host := Host.new()
 var test: PlayTest = null
 
@@ -54,7 +52,7 @@ func _ready() -> void:
 	add_child(host)
 	host.setup({"state": state, "controls": controls, "commands": commands, "hud": hud, "view": view,
 		"pictures": portraits})
-	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets, Befehlsmenue.
+	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets.
 	hud.move_child(host.layer, controls.box.get_index())
 	host.load_all()
 	link.connected.connect(_on_connected)
@@ -97,9 +95,7 @@ func _add_ui() -> void:
 	add_child(portraits)
 	var box := SelectionBox.new()
 	controls.box = box
-	for part in [box, command_panel]:
-		hud.add_child(part)
-	command_panel.setup(state, controls, portraits)
+	hud.add_child(box)
 	state.catalog_changed.connect(portraits.clear)
 
 # Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.
