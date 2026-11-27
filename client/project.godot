@@ -36,6 +36,14 @@ zkg_sight_on={
 "type": "bool",
 "value": false
 }
+zkg_fog_gain={
+"type": "float",
+"value": 1.0
+}
+zkg_fog_explored={
+"type": "bool",
+"value": true
+}
 
 [rendering]
 
