@@ -18,7 +18,7 @@ const SLOTS := {
 	"settings": Control.PRESET_CENTER,
 	"keys": Control.PRESET_CENTER,
 	"game_end": Control.PRESET_CENTER,
-	"debug_perf": Control.PRESET_TOP_LEFT,
+	"debug_perf": Control.PRESET_TOP_RIGHT,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

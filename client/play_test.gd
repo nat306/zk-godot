@@ -531,6 +531,7 @@ func _smoothness() -> void:
 	await _key(KEY_B)
 	await _until(func(): return perf.text.contains("FPS  ·  max"), "FPS und laengstes Bild je Sekunde")
 	_check(perf.visible, "Taste B zeigt die Anzeige")
+	_perf_apart(perf)
 	await _key(KEY_B)
 	_check(not perf.visible, "Taste B blendet sie aus")
 
@@ -552,6 +553,20 @@ func _smoothness() -> void:
 	moved.animate(0.2, 0.0)
 	_check(is_equal_approx(moved.position.x, 100.0) and absf(moved.model.rotation.y - 1.0) < 0.01, "Ziel erreicht")
 	moved.queue_free()
+
+# Die Bildraten-Anzeige ueberdeckt weder Minimap noch Ressourcenleiste oder Statusanzeige und bleibt im Bild.
+func _perf_apart(perf: Control) -> void:
+	var area := perf.get_global_rect()
+	_check(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size).encloses(area), "Anzeige im Bild: %s" % area)
+	var map: Control = main.host.widget("minimap").panel
+	var others := {"Minimap": map, "Ressourcen": main.host.widget("economy").panel,
+		"Statusanzeige": main.hud.get_node("Chip")}
+	for name in others:
+		var other: Control = others[name]
+		_check(other.is_visible_in_tree() and not area.intersects(other.get_global_rect()),
+			"Anzeige frei von %s: %s / %s" % [name, area, other.get_global_rect()])
+	# groesste Minimap (quadratische oder hohe Karte): Flaeche oben links bis 235 x 192
+	_check(not area.intersects(Rect2(map.position, Vector2(235, 192))), "Anzeige frei von der groessten Minimap")
 
 func _click_aim(point: Vector3) -> void:
 	await _click(_screen_of(point))

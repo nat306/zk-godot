@@ -7,7 +7,7 @@ signal setting_changed(key: String)
 var id := ""
 var state: RefCounted = null    # api_state.gd, Recht "zustand"
 var intents: RefCounted = null  # api_intents.gd, Recht "absichten"
-var map: RefCounted = null      # api_map.gd, Recht "zustand"
+var map: RefCounted = null      # api_map.gd, Recht "zustand"; picture() braucht auch "bilder"
 var world: Node3D = null        # eigene Ebene in der Welt, Recht "welt"
 var pictures: Node = null       # widgets/shared/portraits.gd, Recht "bilder"
 var engine_options = null       # Recht "engine_optionen": noch nicht vorhanden (W11)

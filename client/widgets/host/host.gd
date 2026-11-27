@@ -178,7 +178,7 @@ func _api(id: String, manifest: Dictionary) -> Api:
 	api.screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	if "zustand" in rights and state != null:
 		api.state = ApiState.new(state)
-		api.map = ApiMap.new(state, world)
+		api.map = ApiMap.new(state, world, "bilder" in rights)
 	if "absichten" in rights and controls != null:
 		api.intents = ApiIntents.new(state, controls, commands)
 	if "welt" in rights and world != null:

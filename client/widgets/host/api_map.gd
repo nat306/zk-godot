@@ -1,17 +1,20 @@
 extends RefCounted
 # Karte und Kamera fuer Widgets, nur lesend (Recht "zustand"): Kartenbild und Bildausschnitt in
-# Kartenkoordinaten (x Ost, y Sued, Elmos).
+# Kartenkoordinaten (x Ost, y Sued, Elmos). Das Kartenbild stammt aus dem lokalen Spiel und braucht
+# zusaetzlich das Recht "bilder" (ADR 0011 W4).
 
 var _state: RefCounted
 var _view: Node3D  # view/world_view.gd; im Host-Test ein blosser Knoten
+var _pictures: bool
 
-func _init(world: RefCounted, view: Node3D) -> void:
+func _init(world: RefCounted, view: Node3D, pictures: bool) -> void:
 	_state = world
 	_view = view
+	_pictures = pictures
 
-# Draufsicht der Karte (Norden oben) aus den fremden Assets, sonst null.
+# Draufsicht der Karte (Norden oben) aus den fremden Assets, sonst (auch ohne "bilder") null.
 func picture() -> Texture2D:
-	var assets = null if _view == null else _view.get("assets")
+	var assets = null if _view == null or not _pictures else _view.get("assets")
 	if assets == null or not assets.ok():
 		return null
 	var map: Dictionary = assets.map_for(_state.map_name, _state.map_size)

@@ -88,7 +88,8 @@ func _test() -> void:
 	controls = Controls.new()
 	var commands := Commands.new(world)
 	commands.send = func(msg):
-		sent.append(msg)
+		if msg["msg"] == "command":  # die Auswahlspiegelung (select) laeuft ueber denselben Weg
+			sent.append(msg)
 		return true
 	var host := Host.new()
 	var hud := CanvasLayer.new()
@@ -130,12 +131,14 @@ func _test() -> void:
 	await _frame_checks()
 	await _command_checks()
 	await _mode_checks()
+	await _throttle_checks()
 	# Kartenbild aus den fremden Assets; Abbau des Spiels
 	var args := OS.get_cmdline_user_args()
 	view.assets = ExternalAssets.open(args[0] if not args.is_empty() else "", args.is_empty())
 	world.set_map(SIZE, "Red Comet")
 	await _frames()
 	_check(widget.picture != null and widget.picture.get_width() > 0, "Kartenbild Red Comet")
+	await _rights_checks(host)
 	world.set_map(Vector2(4096, 8192), "Pruefkarte")
 	await _frames()
 	_check(widget.map.size == Vector2(90, 180) and widget.picture == null, "Hochformat, Bild der alten Karte weg")
@@ -150,6 +153,58 @@ func _test() -> void:
 		node.free()
 	await _frames()
 	finished = true
+
+# Ohne das Recht bilder (ADR 0011 W4) gibt es Rahmen und Einheiten, aber kein Kartenbild.
+func _rights_checks(host: Host) -> void:
+	var manifest: Dictionary = host.found["minimap"]["manifest"]
+	var rights: Array = manifest["rechte"]
+	host.stop("minimap")
+	manifest["rechte"] = rights.filter(func(r): return r != "bilder")
+	host.start("minimap")
+	widget = host.widget("minimap")
+	await _frames()
+	_check(widget.api.map != null and widget.api.map.frame().size() == 4 and widget.panel.visible,
+		"ohne bilder: Karte und Rahmen bleiben")
+	_check(widget.api.map.picture() == null and widget.picture == null, "ohne bilder kein Kartenbild")
+	host.stop("minimap")
+	manifest["rechte"] = rights
+	host.start("minimap")
+	widget = host.widget("minimap")
+	await _frames()
+	_check(widget.picture != null, "mit bilder wieder Kartenbild")
+
+# Sehr viele Einheiten: seltener zeichnen, eine neue Auswahl trotzdem sofort.
+func _throttle_checks() -> void:
+	_check(widget.pause == 0.1, "wenige Einheiten: zehnmal je Sekunde")
+	for i in 5000:
+		_unit(1000 + i, "bauer", Vector2(100 + i % 100 * 60, 100 + i / 100 * 78), "own")
+	widget.dirty = true
+	widget.waited = 1.0
+	await _frames()
+	var count := world.units.size()
+	_check(is_equal_approx(widget.pause, count * 0.00005), "%d Einheiten: Abstand %.3f s" % [count, widget.pause])
+	widget.set_process(false)
+	widget.dirty = true
+	widget.waited = 0.0
+	widget._process(0.2)
+	_check(widget.dirty, "vor Ablauf keine Zeichnung")
+	widget._process(0.06)
+	_check(not widget.dirty, "nach Ablauf gezeichnet")
+	world.select([1000])
+	widget._process(0.0)
+	_check(not widget.dirty, "Auswahl sofort")
+	for i in 25000:
+		_unit(1000 + i, "bauer", Vector2(100 + i % 200 * 30, 100 + i / 200 * 38), "own")
+	widget.units.queue_redraw()
+	await _frames()
+	_check(widget.pause == 1.0, "Obergrenze eine Sekunde: %.3f" % widget.pause)
+	for i in 25000:
+		world.remove_unit(1000 + i)
+	world.select([1])
+	widget.units.queue_redraw()
+	widget.set_process(true)
+	await _frames()
+	_check(widget.pause == 0.1, "wieder wenige: zehnmal je Sekunde")
 
 func _camera_checks() -> void:
 	var selected := [1]

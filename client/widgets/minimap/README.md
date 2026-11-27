@@ -14,7 +14,8 @@ Uebersicht ueber die ganze Karte oben links im Stil «Glas»: sehen, wo etwas st
 - Linksklick oder mittlere Taste, auch gezogen: Kamera dorthin (bei weitem Zoom wie in der Welt zur Mitte hin begrenzt).
 - Rechtsklick (Mac auch Ctrl-Klick) mit Auswahl: Gegner oder Radarkontakt angreifen, beschaedigte eigene reparieren, sonst fahren; Shift haengt an. Laeuft eine Zielwahl oder Platzierung, bricht er sie ab.
 - Bei Zielwahl gilt der Linksklick dem Befehl (Boden oder Einheit), bei Platzierung setzt er das Gebaeude; Shift haelt den Modus.
-- Neu gezeichnet wird hoechstens zehnmal je Sekunde und nur nach Aenderungen, der Rahmen nur bei bewegter Kamera.
+- Neu gezeichnet wird hoechstens zehnmal je Sekunde und nur nach Aenderungen, der Rahmen nur bei bewegter Kamera. Ab 2000 Einheiten wird der Abstand groesser (50 us je Einheit: 5000 alle 0,25 s, ab 20000 jede Sekunde); eine geaenderte Auswahl erscheint sofort.
+- Rechte `zustand`, `absichten`, `bilder` (Kartenbild aus dem lokalen Spiel).
 
 ## Abweichungen
 

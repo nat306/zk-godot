@@ -27,8 +27,8 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 | --- | --- | --- |
 | `id`, `screen`, `anchor`, `mode()`, `setting(k)`, `bind(aktion, f)`, Signale `mode_changed`, `setting_changed` | immer | eigene Fläche (ganzes Fenster, Maus geht durch), Anker des Platzes |
 | `state` | `zustand` | Signale und Lesezugriffe von `world_state.gd`; Werte sind Kopien; `marks()` als schlanke Liste aller Einheiten |
-| `map` | `zustand` | `picture()` Draufsicht der Karte oder null, `frame()` Bildecken der Kamera in Kartenkoordinaten |
-| `intents` | `absichten` | `select`, `start_order`, `start_build`, `factory`, `cancel`, für Karten `camera_to`, `map_command`, `map_target` (`set_state` folgt mit Protokoll v2) |
+| `map` | `zustand` | `frame()` Bildecken der Kamera in Kartenkoordinaten; `picture()` Draufsicht der Karte, nur mit zusätzlichem Recht `bilder`, sonst null |
+| `intents` | `absichten` | `select`, `start_order`, `start_build`, `factory`, `cancel`, für Karten `camera_to`, `map_command`, `map_target` (`set_state` fehlt hier noch, obwohl `state/commands.gd` es seit Protokoll v2 kann) |
 | `world` | `welt` | eigenes `Node3D` in der Welt |
 | `pictures` | `bilder` | Einheitenbilder (`widgets/shared/portraits.gd`) |
 

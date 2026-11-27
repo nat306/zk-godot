@@ -13,7 +13,9 @@ const DOT := 4.0
 const COMMANDER_DOT := 6.0
 const RADAR_RADIUS := 2.6
 const PICK := 5.0                 # Fangradius eines Klicks auf eine Einheit
-const REDRAW := 0.1               # Sekunden zwischen zwei Zeichnungen der Einheiten
+const REDRAW := 0.1               # Sekunden zwischen zwei Zeichnungen der Einheiten, mindestens
+const REDRAW_PER_UNIT := 0.00005  # bei vielen Einheiten seltener (ab 2000; 5000: 0,25 s) ...
+const REDRAW_SLOWEST := 1.0       # ... aber spaetestens nach so vielen Sekunden
 
 var panel := Control.new()  # Klickflaeche samt Rand
 var map := Control.new()    # Kartenflaeche, schneidet den Kamerarahmen ab
@@ -25,6 +27,7 @@ var picture: Texture2D = null
 var frame := PackedVector2Array()  # Bildecken in Kartenkoordinaten
 var dirty := true
 var waited := 0.0
+var pause := REDRAW         # Abstand zur naechsten Zeichnung, nach der Einheitenzahl der letzten
 var held := 0               # Maustaste, die gerade die Kamera zieht
 
 func start() -> void:
@@ -57,7 +60,7 @@ func _process(delta: float) -> void:
 	if not panel.visible:
 		return
 	waited += delta
-	if dirty and waited >= REDRAW:
+	if dirty and waited >= pause:
 		dirty = false
 		waited = 0.0
 		units.queue_redraw()
@@ -98,7 +101,7 @@ func _on_unit(_id: int) -> void:
 
 func _on_selection() -> void:
 	dirty = true
-	waited = REDRAW  # Auswahl sofort zeigen
+	waited = pause  # Auswahl sofort zeigen
 
 # Kartenkoordinaten (x, z) -> Punkt auf der Kartenflaeche.
 func to_map(at: Vector2) -> Vector2:
@@ -168,6 +171,7 @@ func _draw_ground() -> void:
 # Eigene zuletzt, damit sie im Gedraenge sichtbar bleiben.
 func _draw_units() -> void:
 	var marks: Array = api.state.marks()
+	pause = clampf(marks.size() * REDRAW_PER_UNIT, REDRAW, REDRAW_SLOWEST)
 	var selected := {}
 	for id in api.state.selected:
 		selected[id] = true

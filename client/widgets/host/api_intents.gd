@@ -1,6 +1,6 @@
 extends RefCounted
 # Absichten eines Widgets (ADR 0011 W2): der Host reicht sie an input/controls.gd und die Befehle weiter.
-# set_state(name, wert) folgt, sobald die Befehle Zustandsschalter kennen.
+# set_state(name, wert) reicht die api noch nicht durch (state/commands.gd kann es seit Protokoll v2).
 
 var _state: RefCounted
 var _controls: Node
