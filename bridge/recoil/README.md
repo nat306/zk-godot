@@ -54,6 +54,8 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   buildable space); the bridge does not see that, and the Zero-K interface behaves the same way.
   Factories do not carry out `repair`: `cmd_guard_remove.lua` would accept the command without
   giving them anything.
+- State values are absolute and arrive as sent, including roam and return fire, which the Zero-K
+  menu hides by default (PROTOCOL.md, `CommandNotify`).
 - If `CommandNotify` fails, the bridge answers `widget_error` and emits nothing itself from then
   on; with `factory`, earlier steps (batches of 20, batches of 5, single ones) may already have
   been output.

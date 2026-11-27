@@ -4,7 +4,9 @@ Plays the client on 127.0.0.1, sends commands through bridge protocol v6 and jud
 spawned by tests/zkg_behaviourprobe.lua. Most functions compare two units (or two moments) that differ only in
 the command; move_state_roam and fire_state_return check the engine state read back plus the behaviour.
 One line per function: RESULT <function>: works | no effect | untestable - <measurement>.
-Exit 0 only if every function works and no message violates the protocol.
+Afterwards every state button of some own units is set to every value, forwards and backwards, and read back
+from the engine (one line each: STATES <unit> <action>: ... ok | WRONG).
+Exit 0 only if every function works, every state value arrives and no message violates the protocol.
 
 --no-commands: negative control. The tested commands are not sent; exit 0 only if no function is judged
 "works" (a function that still "works" is not measuring the command).
@@ -20,6 +22,7 @@ FPS = 30
 FUNCTIONS = 10
 FIRE_STATE, MOVE_STATE, REPEAT, IDLEMODE = 45, 50, 115, 145
 WANT_ONOFF, WANT_CLOAK = 35667, 37382  # Zero-K replacements for CMD.ONOFF and CMD.CLOAK
+CYCLE_UNITS = ("fire_free", "cloak_control", "air_control", "radar")
 
 # key: (unit type, x, z). Red Comet, 6144 x 4096; cells are far enough apart that they do not influence
 # each other. Own units exist first; targets appear after the state commands were sent.
@@ -65,6 +68,7 @@ class Run:
         self.hp = {}  # target key -> lowest hp a snapshot showed (radar contacts carry none)
         self.starts = {}  # key -> position before the first movement
         self.moved_max, self.approach_max = {}, {}  # key -> farthest from start / closest approach to its target
+        self.wrong = []  # state buttons of which a value did not arrive
 
     def result(self, name, verdict, detail):
         self.results[name] = verdict
@@ -359,6 +363,37 @@ def scenario(r):
         ok = not seen_off and seen_again and (active_off, active_again) == ("false", "true")
         r.result("on_off", "works" if ok else "no effect", detail)
 
+def cycle_states(r):
+    """Sends every value of every state button of CYCLE_UNITS (absolute, as the client does), first stepping
+    forwards, then backwards to the start value, and reads each one back from the engine's command descriptions."""
+    def read(key):
+        r.b.select([r.ids[key]])
+        return {c["id"]: c for c in r.b.desc_all() if "states" in c and not c["disabled"]}
+
+    buttons = {}  # (unit key, command id) -> [description, values sent, values read]
+    for key in CYCLE_UNITS:
+        found = read(key) if r.unit(key) else {}
+        if not found:
+            r.wrong.append("no state buttons: " + key)
+        for cid, d in found.items():
+            buttons[key, cid] = [d, [d["value"]], [d["value"]]]
+    longest = max((len(d["states"]) for d, _, _ in buttons.values()), default=0)
+    for step in [1] * longest + [-1] * longest:
+        for (key, cid), (d, sent, _) in buttons.items():
+            sent.append((sent[-1] + step) % len(d["states"]))
+            r.set_state(key, cid, sent[-1])
+        r.advance(1)
+        for key in CYCLE_UNITS:
+            found = read(key)
+            for (owner, cid), (_, _, got) in buttons.items():
+                if owner == key:
+                    got.append(found.get(cid, {}).get("value"))
+    for (key, cid), (d, sent, got) in buttons.items():
+        print("STATES %s %s (%d): sent %s engine %s - %s" % (
+            key, d["action"], cid, sent, got, "ok" if sent == got else "WRONG"), flush=True)
+        if sent != got:
+            r.wrong.append("state %s of %s" % (d["action"], key))
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--port", type=int, default=47800)
@@ -376,7 +411,9 @@ def main():
             b = Bridge(srv)
         r = Run(b, a.infolog, not a.no_commands)
         scenario(r)
-        broken = list(b.violations)
+        if r.send:
+            cycle_states(r)
+        broken = list(b.violations) + r.wrong
         if any(s != "accepted" for s in r.status):
             broken.append("command not accepted: %s" % r.status)
     except (AssertionError, OSError) as e:
