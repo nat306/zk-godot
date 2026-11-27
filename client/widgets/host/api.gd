@@ -47,8 +47,9 @@ func close() -> void:
 		_controls.mode_changed.disconnect(_mode)
 	if _settings != null:
 		_settings.changed.disconnect(_setting)
-	if state != null:
-		state.close()
+	for part in [state, map]:
+		if part != null:
+			part.close()
 	for node in [screen, world]:
 		if is_instance_valid(node):  # beim Beenden kann der Elternknoten schon weg sein
 			if node.get_parent() != null:
