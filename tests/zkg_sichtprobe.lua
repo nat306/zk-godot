@@ -3,10 +3,10 @@ function widget:GetInfo()
     layer = 0, enabled = true }
 end
 
--- Stellt eigene und gegnerische Radartuerme und Stoersender sowie einen Gegner-Commander in eigener Sicht
--- (abweichende Sensorwerte, die nie gemeldet werden duerfen) auf, protokolliert Spring.GetPositionLosState an
+-- Stellt eigene und gegnerische Radartuerme und Stoersender auf, protokolliert Spring.GetPositionLosState an
 -- festen Punkten (erst als Spieler, dann als Zuschauer mit Vollsicht) und misst einen ganzen Durchgang.
--- Zuletzt wechselt der Zuschauer auf das gegnerische Team (andere Allianz).
+-- Zuletzt wechselt der Zuschauer auf das gegnerische Team (andere Allianz); ein Radarturm dieser Allianz sieht
+-- dann den bisher eigenen Commander (abweichende Sensorwerte, die jetzt nicht mehr gemeldet werden duerfen).
 -- Schreibt ZKGS-Zeilen ins infolog. Nie in einer Spielinstallation verwenden.
 local ALLY_OWN, ALLY_ENEMY = 0, 1
 local W, H = Game.mapSizeX, Game.mapSizeZ
@@ -55,10 +55,11 @@ local function sensors()
     for _, id in ipairs(Spring.GetTeamUnits(team) or {}) do
       local defID = Spring.GetUnitDefID(id) -- als Spieler beim Gegner nicht immer bekannt
       local ud = defID and UnitDefs[defID]
-      if ud then
-        local line = string.format("ally=%d typ=%s los=%d radar=%d jammer=%d sonar=%d", team, ud.name,
-          Spring.GetUnitSensorRadius(id, "los") or 0, Spring.GetUnitSensorRadius(id, "radar") or 0,
-          Spring.GetUnitSensorRadius(id, "radarJammer") or 0, Spring.GetUnitSensorRadius(id, "sonar") or 0)
+      local los = Spring.GetUnitSensorRadius(id, "los") -- nil: nicht lesbar (als Spieler beim Gegner)
+      if ud and los then
+        local line = string.format("ally=%d typ=%s los=%d radar=%d jammer=%d sonar=%d", team, ud.name, los,
+          Spring.GetUnitSensorRadius(id, "radar") or 0, Spring.GetUnitSensorRadius(id, "radarJammer") or 0,
+          Spring.GetUnitSensorRadius(id, "sonar") or 0)
         if not reported[line] then
           reported[line] = true
           Spring.Echo(string.format("ZKGS sensor %s daten_los=%d daten_radar=%d daten_jammer=%d", line,
@@ -136,7 +137,6 @@ function widget:GameFrame(frame)
     give("staticradar", 1, W - 700, H - 900)
     give("staticjammer", 1, W - 900, H - 1900)
     give("staticjammer", 1, 2000, 2400)  -- Gegner-Stoersender im Radius des eigenen Radars
-    give("dyntrainer_strike_base", 1, 200, 1500) -- in Sicht des eigenen Turms, ausser Waffenreichweite
     for _, u in ipairs(placed) do
       Spring.Echo(string.format("ZKGS gesetzt %s team=%d x=%d z=%d", u.name, u.team, u.x, u.z))
     end
@@ -161,6 +161,11 @@ function widget:GameFrame(frame)
     report("zuschauer")
     step = 5
   elseif step == 5 and frame >= 1800 then
+    local x, _, z = Spring.GetUnitPosition(own.com)
+    if x then -- in Sicht des Turms (800), ausser Waffenreichweite des Commanders
+      x, z = at(x < W / 2 and x + 650 or x - 650, z) -- give spiegelt erneut
+      give("staticradar", 1, x, z)
+    end
     Spring.Echo("ZKGS allianzwechsel") -- vor dem Befehl: sight_check liest die Zeile beim neuen vollen Raster
     Spring.SendCommands("specteam " .. ALLY_ENEMY)
     step = 6

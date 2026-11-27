@@ -37,9 +37,9 @@ class Check:
         self.ally, self.teams = 0, {}  # Allianz des Rasters; Team -> Allianz laut hello
         self.switches, self.new_bits = 0, {1: 0, 2: 0, 4: 0}  # volle Raster nach Allianzwechsel; Bits danach
         self.first = {}       # (Verbindung, Einheit, Allianz) -> erstmals als eigene Allianz gesehen
-        self.reported = {}    # (Allianz, Typ, Sensor, Wert) -> Eintraege mit diesem Wert
+        self.reported = {}    # (Allianz, Typ, Feld) -> Eintraege mit diesem Feld
         self.commanders = []  # (Allianz, Typ, sensors) eigener Commander nach SENSOR_WAIT
-        self.enemy_commanders = 0  # Eintraege gegnerischer Commander in Sicht
+        self.enemies = {}     # (Allianz, Typ) -> Eintraege gegnerischer Einheiten in Sicht
         self.field_bytes = []      # (Felder, Bytes der Felder, Bytes der Snapshotzeile)
 
     def unit(self, u, connection, now):
@@ -47,7 +47,9 @@ class Check:
         name, values = u["defid"], u.get("sensors")
         if u["visibility"] not in ("own", "ally"):
             if values is not None: self.fail("sensors beim Gegner: %s" % u)
-            if u["visibility"] == "enemy" and name.startswith("dyn"): self.enemy_commanders += 1
+            if u["visibility"] == "enemy":
+                key = self.teams.get(u["team"]), name
+                self.enemies[key] = self.enemies.get(key, 0) + 1
             return
         ally = self.teams.get(u["team"])
         first = self.first.setdefault((connection, u["id"], ally), now)
@@ -55,32 +57,36 @@ class Check:
         for key, value in (values or {}).items():
             if abs(value - self.sensors.get(name, {}).get(key, 0)) < 1:
                 self.fail("sensors %s ohne Abweichung: %s=%s" % (name, key, value))
-            entry = ally, name, key, value
+        if values:
+            entry = ally, name, tuple(sorted(values.items()))
             self.reported[entry] = self.reported.get(entry, 0) + 1
 
     def sensor_report(self, text):
-        """Gemeldete Werte gegen die Laufzeitwerte, die die Sichtprobe selbst abgefragt hat."""
-        probe = {}
+        """Gemeldete Felder gegen die Abweichungen, die sich aus den Zeilen der Sichtprobe selbst ergeben."""
+        possible = {}  # (Allianz, Typ) -> je Probenzeile das Feld, das dazu gehoert (leer: keine Abweichung)
         for ally, typ, *found in re.findall(
                 r"ZKGS sensor ally=(\d+) typ=(\w+) los=(\d+) radar=(\d+) jammer=(\d+) sonar=(\d+)", text):
-            for key, value in zip(SENSOR_NAMES, map(int, found)):
-                probe.setdefault((int(ally), typ, key), set()).add(value)
-        for (ally, typ, key, value), count in sorted(self.reported.items()):
-            print("gemeldet: ally %d %s %s=%s (Katalog %s) in %d Eintraegen" % (
-                ally, typ, key, value, self.sensors.get(typ, {}).get(key, 0), count))
-            if not any(abs(value - v) < 1 for v in probe.get((ally, typ, key), ())):
-                self.fail("gemeldeter Wert nicht in der Sichtprobe: ally %d %s %s=%s (%s)" % (
-                    ally, typ, key, value, probe.get((ally, typ, key))))
+            data = self.sensors.get(typ, {})
+            possible.setdefault((int(ally), typ), []).append(
+                {k: v for k, v in zip(SENSOR_NAMES, map(int, found)) if abs(v - data.get(k, 0)) >= 1})
+        for (ally, typ, field), count in sorted(self.reported.items()):
+            print("gemeldet: ally %d %s %s (Katalog %s) in %d Eintraegen" % (
+                ally, typ, dict(field), self.sensors.get(typ), count))
+            if dict(field) not in possible.get((ally, typ), []):
+                self.fail("Feld passt zu keiner Zeile der Sichtprobe: ally %d %s %s (%s)" % (
+                    ally, typ, dict(field), possible.get((ally, typ))))
         for ally, typ, values in self.commanders:
-            want = {key: v for key in SENSOR_NAMES for v in probe.get((ally, typ, key), ())
-                    if abs(v - self.sensors.get(typ, {}).get(key, 0)) >= 1}
-            if not want or values != want:
-                self.fail("Commander %s ally %d: sensors %s statt %s" % (typ, ally, values, want))
+            if (values or {}) not in possible.get((ally, typ), []):
+                self.fail("Commander %s ally %d: sensors %s statt %s" % (typ, ally, values, possible.get((ally, typ))))
+        deviating = sorted({ally for ally, _, values in self.commanders if values})
+        if deviating != [0, 1]: self.fail("abweichender Commander nicht in beiden Allianzen gemeldet: %s" % deviating)
         allies = sorted({entry[0] for entry in self.commanders})
-        print("Commandereintraege geprueft %d (Allianzen %s), Gegner-Commander in Sicht %d" % (
-            len(self.commanders), allies, self.enemy_commanders))
+        # Gegner in Sicht, deren Werte laut jeder Probenzeile abweichen: nur an ihnen greift die Sichtregel.
+        hidden = {key: n for key, n in self.enemies.items() if possible.get(key) and all(possible[key])}
+        print("Commandereintraege geprueft %d (Allianzen %s), abweichende Gegner in Sicht %s" % (
+            len(self.commanders), allies, hidden))
         if allies != [0, 1]: self.fail("Commander nicht in beiden Allianzen geprueft: %s" % allies)
-        if not self.enemy_commanders: self.fail("nie ein Gegner-Commander in Sicht: Sichtregel ungeprueft")
+        if not hidden: self.fail("nie ein abweichender Gegner in Sicht: Sichtregel ungeprueft")
         if not self.field_bytes: return
         counts, sizes, lines = (sorted(column) for column in zip(*self.field_bytes))
         print("sensors je Snapshot (%d Snapshots): Felder Median %d, max %d; Bytes Median %d, max %d; "
