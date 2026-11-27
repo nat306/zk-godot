@@ -25,15 +25,16 @@ Maintainable list of every single function from the Zero-K inventory (`ablage/do
   - `unclear`: not determined yet; the note must give the reason.
 - **Status**:
   - `done`: complete and proven by a test (currently no row).
-  - `partial`: part of the function works; the note says what is tested or missing.
-  - `open`: not implemented or not proven (including: a run with the real engine is missing).
+  - `partial`: something of the function is in the Godot client or the bridge; the note says what is there, tested or missing.
+  - `open`: nothing of the function is implemented in Godot or the bridge, or nothing of it is proven (for example behaviour that only the real engine could show).
   - `dropped`: only with user approval.
-- **Ticket**: ticket that carries the implementation; `none` means no ticket yet.
+- **Ticket**: open ticket that carries the (remaining) implementation; `none` means no open ticket.
 - **Evidence**:
   - `Test: <file>::<test function>` (with `@<sha>` if the test is in another commit); the test name is mandatory.
+  - `Code: <file>::<symbol>` (`.gd` or `.lua` under `client/` or `bridge/`): the code exists; no test is claimed for the row.
   - `UserApproval: ...`: the exact wording of a user decision (dropped rows only).
   - `ask user (dropping not approved)`: the inventory proposes dropping; the user has not agreed.
-  - `none`: no evidence.
+  - `none`: no evidence (only open rows).
 - **Source**: inventory file and line, or the source file from the group's status list.
 - **Note**: deviation or reservation; may be empty.
 
@@ -45,19 +46,27 @@ Maintainable list of every single function from the Zero-K inventory (`ablage/do
 
 ## Changing the list
 
-The check script holds three fixed lists, so that changes show up in review:
+The check script holds fixed lists, so that changes show up in review:
 
 - `EXPECTED`: the row IDs per section. A missing or additional row fails; change it together with the list.
-- `EVIDENCE`: the only test each row may cite. Register a new test there for exactly the rows it proves.
+- `EVIDENCE`: the partial and done rows, each with the only evidence it may cite. Every other row is open or dropped. Register a row there when something of it is implemented, with a test for exactly the rows it proves.
+- `DONE`: the done rows (empty). A done row needs a test.
+- `ASKED`: the open rows that wait for a user decision about dropping.
 - `APPROVED` and `APPROVAL`: rows the user agreed to drop and the exact wording. Extend only after a real user decision.
 
 ## State
 
-- Godot code checked at `zk-godot` @ `0c75869` (main merged into this package; ZKG-113, selection and control groups, is included).
+- Code checked at `zk-godot` @ `0c75869` (main merged into this package; ZKG-113, selection and control groups, is included).
 - ZKG-115 (menu bar) is not in main; no row takes a status from it.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
-- Behaviour in a real game is unchecked for the partial rows unless the note says otherwise; the cited tests do not run the real engine.
+
+How the rows were checked:
+
+- `G3` to `G8` (127 rows, one per widget): each row was compared with the inventory and with the client and bridge code at `0c75869` by keyword search and by reading the files that matched. This is a check per widget, not per single function of the widget. "No Godot code for this function found" is the result of that search, not a proof of absence. For `unclear` rows the inventory only read the file header, so the comparison rests on the short function text.
+- `G0`, `G1`, `G2`, `G9` and the user widgets: status taken over from the first version of this list; only single rows named in reviews were checked again. An `open` row there was not searched for in the code row by row.
+- Test citations of the `G3` to `G8` rows were matched by reading the test code; citations taken over from the first version were not all matched again. No cited test was run for this list, and the tests use headless Godot and a mock bridge or no bridge, not the real engine. Behaviour in a real game is unchecked for all partial rows unless the note says otherwise.
+- `Code:` evidence was found by reading the code; the check script only verifies that the symbol is defined in the file.
 - The path of the `G2` to `G9` rows is given per widget, following the inventory.
 
 ## Count proof
@@ -69,10 +78,10 @@ The check script holds three fixed lists, so that changes show up in review:
 | G0 gadgets | 185 | 0 | 1 | 184 | 0 |
 | G1 unit behaviour | 102 | 0 | 15 | 87 | 0 |
 | G2 mouse, selection, camera | 15 | 0 | 5 | 10 | 0 |
-| G3 to G8 | 127 | 0 | 0 | 127 | 0 |
+| G3 to G8 | 127 | 0 | 27 | 100 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 0 | 18 | 19 |
 | User widgets (ZKG-121/122) | 8 | 0 | 0 | 8 | 0 |
-| **Total** | **575** | **0** | **36** | **520** | **19** |
+| **Total** | **575** | **0** | **63** | **493** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

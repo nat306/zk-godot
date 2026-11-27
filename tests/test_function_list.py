@@ -2,12 +2,20 @@
 """Check of the function list docs/functions/function_list.tsv (stdlib only, no Godot, no engine).
 
 Checked: header and field count, the fixed set of expected row IDs per section, allowed values,
-readable function texts, evidence (only the test registered for an ID in EVIDENCE, user approval
-only for the IDs in APPROVED with the exact approval text), a reason for every "unclear" path,
-every source file of docs/functions/source_files.tsv and the user widgets ZKG-121/122.
+readable function texts, status and evidence, a reason for every "unclear" path, every source file of
+docs/functions/source_files.tsv and the user widgets ZKG-121/122.
 
-A package that adds or removes a function changes the expected IDs here; a package that proves a
-function with a test registers it in EVIDENCE. Both changes are visible in review.
+Status and evidence are fixed per row:
+- rows in EVIDENCE are partial (with a note) or done and cite exactly the registered evidence
+  (Test or Code); done additionally needs a Test and an entry in DONE;
+- rows in ASKED are open and carry "ask user (dropping not approved)";
+- rows in APPROVED are dropped with the exact approval text;
+- every other row is open with evidence "none".
+
+A Code evidence only shows that the named symbol exists in the named file; it claims no test.
+
+A package that adds or removes a function changes the expected IDs here; a package that implements or
+proves a function registers it in EVIDENCE (and DONE). All changes are visible in review.
 
 Run: python3 tests/test_function_list.py
 Environment variable FUNCTION_LIST_TSV: check another list (for mutation checks).
@@ -30,6 +38,9 @@ USER_TICKETS = {"ZKG-121", "ZKG-122"}
 NO_EVIDENCE = "none"
 ASK_USER = "ask user (dropping not approved)"
 TEST_EVIDENCE = re.compile(r"^Test: (?P<file>tests/test_\w+\.py)::(?P<name>test_\w+)(@(?P<sha>[0-9a-f]{7,40}))?$")
+CODE_EVIDENCE = re.compile(r"^Code: (?P<file>(client|bridge)/[\w/]+\.(gd|lua))::(?P<name>\w+)(@(?P<sha>[0-9a-f]{7,40}))?$")
+# Definition of a symbol in GDScript or Lua (a mere mention does not count).
+DEFINITION = r"(?m)^[ \t]*(?:static[ \t]+)?(?:local[ \t]+)?(?:func|function|const|var)[ \t]+{}\b"
 
 
 def ids(prefix, spec, width=3):
@@ -71,22 +82,51 @@ EXPECTED = {
     "user widgets": ids("NUT", "1-8"),
 }
 
-# The only test accepted as evidence for a row. Rows not listed here cannot cite a test.
+# The only evidence accepted for a row; exactly these rows are partial or done.
 EVIDENCE = {}
-for _test, _rows in {
-    "tests/test_client.py::test_formation": [
-        "G0-A-021", "G0-A-025", "G0-A-029", "G0-Z-008", "G1-001", "G1-002", "G1-006", "G1-011",
-        "G1-031", "G1-075"],
-    "tests/test_client.py::test_play": ["G0-A-044", "G0-A-046", "G1-068"],
-    "tests/test_rightclick.py::test_rules": [
-        "G0-A-014", "G0-Z-009", "G0-108", "G1-004", "G1-079", "G1-080", "G1-081"],
-    "tests/test_selection.py::test_rules": ["G2-003", "G2-004", "G2-005", "G2-006"],
+for _evidence, _rows in {
+    "Test: tests/test_client.py::test_formation":
+        "G0-A-021 G0-A-025 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-031 G1-075 G3-008",
+    "Test: tests/test_client.py::test_play":
+        "G0-A-044 G0-A-046 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001",
+    "Test: tests/test_client.py::test_host": "G4-001 G4-017",
+    "Test: tests/test_client.py::test_start": "G5-005 G7-015",
+    "Test: tests/test_client.py::test_commander": "G7-021",
+    "Test: tests/test_rightclick.py::test_rules":
+        "G0-A-014 G0-Z-009 G0-108 G1-004 G1-079 G1-080 G1-081 G3-006",
+    "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002",
+    "Test: tests/test_economy.py::test_economy": "G5-001",
+    "Test: tests/test_minimap.py::test_widget": "G5-003",
+    "Test: tests/test_ranges.py::test_logic": "G6-011",
+    "Code: client/widgets/orders/state_tile.gd::_draw":
+        "G0-A-062 G0-A-069 G0-Z-001 G0-Z-002 G0-Z-003 G0-Z-004 G0-Z-005",
+    "Code: client/input/formation.gd::_assign": "G1-007",
+    "Code: client/state/commands.gd::formation": "G1-009",
+    "Code: client/input/controls.gd::cancel_drag": "G1-012",
+    "Code: client/view/formation_preview.gd::show_line": "G1-014",
+    "Code: client/state/commands.gd::_mirror_selection": "G2-002",
+    "Code: client/state/catalog.gd::load_command_descs": "G4-004",
+    "Code: client/widgets/host/manifest.gd::SLOTS": "G4-007",
+    "Code: client/view/order_marker.gd::COLORS": "G4-013",
+    "Code: client/view/health_bars.gd::_draw": "G6-001",
+    "Code: client/view/unit_view.gd::setup": "G6-002",
+    "Code: client/view/world_view.gd::_on_selection": "G6-003",
+    "Code: client/view/world_view.gd::_on_orders": "G6-018",
+    "Code: client/view/order_marker.gd::animate": "G6-019",
+    "Code: client/view/terrain.gd::_spots": "G6-021",
+    "Code: client/view/unit_model.gd::team_color": "G6-026",
 }.items():
-    EVIDENCE.update({row: f"Test: {_test}" for row in _rows})
+    EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
+
+# Complete and proven rows. Empty: no function is done yet.
+DONE = set()
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"
 APPROVED = ids("G9", "17-34 37")
+
+# Rows the inventory proposes to drop (or to ask about) without a user decision.
+ASKED = ids("G0", "99-103") | ids("G1", "93-96") | {"G4-016", "G6-025", "G8-005", "G8-006", "G8-008", "G8-010"}
 
 
 def read(path):
@@ -145,25 +185,40 @@ class FunctionList(unittest.TestCase):
             self.assertNotIn((r[1], text), seen, f"same function twice: {r[0]}")
             seen.add((r[1], text))
 
+    def test_evidence_lists(self):
+        known = set().union(*EXPECTED.values())
+        self.assertLessEqual(set(EVIDENCE) | ASKED | APPROVED, known, "list names an unknown row")
+        self.assertFalse(set(EVIDENCE) & ASKED or set(EVIDENCE) & APPROVED or ASKED & APPROVED,
+                         "row in two lists")
+        self.assertLessEqual(DONE, set(EVIDENCE), "done row without registered evidence")
+
     def test_evidence(self):
         for r in self.rows:
-            row, status, evidence = r[0], r[4], r[6]
-            if status == "dropped" or evidence.startswith("UserApproval"):
-                self.assertIn(row, APPROVED, f"no user approval for dropping: {row}")
+            row, status, evidence, note = r[0], r[4], r[6], r[8]
+            if row in APPROVED:
                 self.assertEqual((status, evidence), ("dropped", APPROVAL), f"approval wrong: {row}")
-                continue
-            if status == "done":
-                self.assertTrue(evidence.startswith("Test: "), f"done without test: {row}")
-            if evidence in (NO_EVIDENCE, ASK_USER):
-                continue
-            m = TEST_EVIDENCE.match(evidence)
-            self.assertTrue(m, f"evidence needs the form Test: <file>::<test>[@sha]: {row} {evidence}")
-            self.assertNotEqual(status, "open", f"open row with a test: {row}")
-            self.assertEqual(evidence.split("@")[0], EVIDENCE.get(row),
-                             f"test not registered for this row: {row} {evidence}")
-            text = content(m.group("file"), m.group("sha"))
-            self.assertIsNotNone(text, f"evidence file missing: {row} {evidence}")
-            self.assertRegex(text, rf"def {m.group('name')}\(", f"test missing in file: {row} {evidence}")
+            elif row in ASKED:
+                self.assertEqual((status, evidence), ("open", ASK_USER), f"open question to the user: {row}")
+            elif row in EVIDENCE:
+                self.check_proof(row, status, evidence, note)
+            else:
+                self.assertEqual((status, evidence), ("open", NO_EVIDENCE),
+                                 f"only registered rows may be partial or done: {row}")
+
+    def check_proof(self, row, status, evidence, note):
+        self.assertEqual(status, "done" if row in DONE else "partial", f"status not registered: {row}")
+        if status == "partial":
+            self.assertTrue(note, f"partial without a note: {row}")
+        else:
+            self.assertTrue(evidence.startswith("Test: "), f"done without test: {row}")
+        self.assertEqual(evidence.split("@")[0], EVIDENCE[row], f"evidence not registered: {row} {evidence}")
+        test = TEST_EVIDENCE.match(evidence)
+        m = test or CODE_EVIDENCE.match(evidence)
+        self.assertTrue(m, f"evidence needs the form Test|Code: <file>::<name>[@sha]: {row} {evidence}")
+        text = content(m.group("file"), m.group("sha"))
+        self.assertIsNotNone(text, f"evidence file missing: {row} {evidence}")
+        pattern = rf"def {m.group('name')}\(" if test else DEFINITION.format(m.group("name"))
+        self.assertRegex(text, pattern, f"name not defined in file: {row} {evidence}")
 
     def test_every_source_file_has_a_row(self):
         sources = read(SOURCES)[1:]
