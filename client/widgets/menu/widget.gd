@@ -1,17 +1,17 @@
 extends "res://widgets/host/api_widget.gd"
-# Menueleiste und Esc-Menue nach dem EPIC-Menue: Knopf rechts neben Spieluhr und Pause, Menue mit
-# Weiterspielen, "Maus festhalten" und Beenden samt Rueckfrage. Tasten wie ZK: F10 und Shift+Escape oeffnen
-# und schliessen, Ctrl+Shift+Escape beendet sofort. Escape ohne Zusatztaste gehoert dem Menue nur, wenn es
-# nichts abzubrechen gibt (keine Zielwahl oder Platzierung) und das Menue offen oder nichts gewaehlt ist;
-# sonst behaelt die Taste ihre Bedeutung (input/controls.gd). Eine laufende Befehlslinie bricht es auch dann
-# zuerst ab. Ohne Fokus der Anwendung ist der Zeiger frei.
+# Menu bar and Esc menu after the EPIC menu: button to the right of game clock and pause, menu with resume,
+# "confine mouse" and quit with confirmation. Keys as in ZK: F10 and Shift+Escape open and close,
+# Ctrl+Shift+Escape quits at once. Escape without modifiers belongs to the menu only when there is nothing to
+# cancel (no target selection or placement) and the menu is open or nothing is selected; otherwise the key
+# keeps its meaning (input/controls.gd). A running command line is cancelled first even then. While the
+# application has no focus the pointer is free.
 
 const View := preload("res://widgets/menu/panel.gd")
 const GRAB := "maus_festhalten"
 
 var panel: View
 var page := ""  # "" zu, "menu", "confirm"
-var focused := true  # Fokus der Anwendung; ohne ihn haelt nichts den Zeiger fest
+var focused := true  # application focus; without it nothing confines the pointer
 
 func start() -> void:
 	panel = View.new()
@@ -36,7 +36,7 @@ func stop() -> void:
 	if api.intents != null:
 		api.intents.confine_mouse(false)
 
-# Nicht jedes System loest den Fang beim Wechsel der Anwendung selbst (macOS).
+# Not every system releases the confinement itself when switching applications (macOS).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
@@ -70,7 +70,7 @@ func _claim_escape() -> void:
 func _toggle() -> void:
 	_show("menu" if page == "" else "")
 
-# Escape: erst eine laufende Befehlslinie abbrechen, sonst oeffnen oder schliessen (Rueckfrage: Nein).
+# Escape: cancel a running command line first, otherwise open or close (in the confirmation: no).
 func _escape() -> void:
 	if api.intents == null or not api.intents.cancel_drag():
 		_toggle()

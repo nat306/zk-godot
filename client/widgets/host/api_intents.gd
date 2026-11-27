@@ -37,8 +37,8 @@ func set_state(key, value: int) -> void:
 func cancel() -> void:
 	_controls.cancel_mode()
 
-# Nur die laufende Ziehgeste (Befehlslinie, Kreis, Bauzeile) verwerfen, Zielwahl und Platzierung bleiben;
-# false: es lief keine.
+# Discards only the running drag gesture (command line, circle, build row); target selection and placement
+# stay. false: none was running.
 func cancel_drag() -> bool:
 	if _controls.drag.is_empty():
 		return false
@@ -69,7 +69,7 @@ func choose_start(at: Vector2) -> bool:
 func quit() -> void:
 	_controls.get_tree().quit()
 
-# Mauszeiger im Fenster festhalten (ZK "grabinput"). Beim Fokusverlust loest ihn das Widget selbst.
+# Confines the mouse pointer to the window (ZK "grabinput"). On focus loss the widget releases it itself.
 func confine_mouse(on: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if on else Input.MOUSE_MODE_VISIBLE
 

@@ -14,10 +14,10 @@ Zero-K v1.14.10.3: `LuaUI/Widgets/gui_epicmenu.lua` (Menüleiste `MakeMenuBar`, 
 - Menü in der Bildmitte mit drei Kacheln ohne Beschriftung (Hinweis beim Zeigen): Weiterspielen, «Maus im Fenster festhalten», Beenden. Daneben bleibt die Karte bedienbar.
 - Beenden fragt nach (Ja / Nein) und beendet dann den Godot-Client (`api.intents.quit`). Die Partie und die Bridge laufen weiter.
 - F10 und Shift+Escape (`menu.toggle`) öffnen und schließen. Ctrl+Shift+Escape (`menu.quitforce`) beendet ohne Rückfrage.
-- Escape (`menu.escape`) behält seine bisherigen Bedeutungen und gehört dem Menü nur, wenn es nichts abzubrechen gibt: keine Zielwahl oder Platzierung, und das Menü ist offen oder nichts gewählt. Läuft eine Befehlslinie, bricht Escape zuerst nur sie ab, auch bei offenem Menü (`api.intents.cancel_drag`). Offen schließt es das Menü (in der Rückfrage: Nein). Mit Auswahl und geschlossenem Menü hebt das erste Escape die Auswahl auf, das nächste öffnet das Menü. Ist ein Baureiter offen, schließt Escape erst diesen ([build_menu](../build_menu/README.md)); Shift+Escape und Ctrl+Shift+Escape wirken auch dann.
-- Einstellung `menu.maus_festhalten` (ab Werk an wie in Zero-K): der Zeiger verlässt das Fenster nicht, solange die Anwendung den Fokus hat; beim Fokusverlust löst das Widget den Fang ausdrücklich und setzt ihn beim Zurückkommen wieder; mit dem Widget endet er. Auf einem echten Mac (Cmd+Tab) ungeprüft.
+- Escape (`menu.escape`) keeps its previous meanings and belongs to the menu only when there is nothing to cancel: no target selection or placement, and the menu is open or nothing is selected. While a command line is running, Escape first cancels only that line, even with the menu open (`api.intents.cancel_drag`). When open it closes the menu (in the confirmation: no). With a selection and the menu closed, the first Escape clears the selection and the next one opens the menu. If a build tab is open, Escape closes that first ([build_menu](../build_menu/README.md)); Shift+Escape and Ctrl+Shift+Escape work then too.
+- Setting `menu.maus_festhalten` (on by default as in Zero-K): the pointer does not leave the window while the application has focus; on focus loss the widget explicitly releases it and confines it again on return; it ends with the widget. Not verified on a real Mac (Cmd+Tab).
 
-Rechte: `zustand` (Auswahl für Escape), `absichten` (`quit`, `confine_mouse`, `cancel_drag`).
+Rights: `zustand` (selection for Escape), `absichten` (`quit`, `confine_mouse`, `cancel_drag`).
 
 ## Abweichung
 

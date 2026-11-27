@@ -13,10 +13,10 @@ const Controls := preload("res://input/controls.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const SIZE := Vector2(6144, 4096)
 const GRAB := "maus_festhalten"
-const FROM := Vector2(340, 300)  # Befehlslinie auf freier Karte, neben Menue und Fenstern
+const FROM := Vector2(340, 300)  # command line on open map, clear of menu and panels
 const TO := Vector2(600, 380)
 
-# Steht fuer api.intents und merkt sich jeden Wunsch zum Zeiger: headless behaelt Godot keinen Zeigermodus.
+# Stands in for api.intents and records every pointer request: headless Godot keeps no mouse mode.
 class MouseSpy extends RefCounted:
 	var calls: Array = []
 
@@ -88,8 +88,9 @@ func _setup() -> void:
 	host = Host.new()
 	var hud := CanvasLayer.new()
 	controls.keys = host.keys
-	var pictures := Portraits.new()  # Bauknoepfe brauchen Bilder bzw. Kuerzel
+	var pictures := Portraits.new()  # build buttons need pictures or short labels
 	pictures.state = world
+	# Order as in main.gd: HUD before the host in the tree, so it is torn down after it.
 	for node in [view, controls, pictures, hud, host]:
 		root.add_child(node)
 	view.setup(world)
@@ -137,7 +138,7 @@ func _click(control: Control, button := MOUSE_BUTTON_LEFT) -> void:
 		root.push_input(e, true)
 	await _frames()
 
-# Rechte Taste druecken und bis "to" ziehen; _drop laesst sie dort los.
+# Press the right button at FROM and drag to TO; _drop releases it there.
 func _drag() -> void:
 	var press := InputEventMouseButton.new()
 	press.position = FROM
@@ -184,10 +185,10 @@ func _quit_by(way: String) -> void:
 			print("MENU beende")
 			await _click(menu.panel.tiles["yes"])
 		"force", "force_tab":
-			if way == "force_tab":  # auch bei offenem Baureiter
+			if way == "force_tab":  # also with a build tab open
 				world.select([1])
 				await _key(KEY_N)
-				_check(host.widget("build_menu").api.menu.tab != "", "Baureiter offen")
+				_check(host.widget("build_menu").api.menu.tab != "", "build tab open")
 			print("MENU beende")
 			await _key(KEY_ESCAPE, true, true)
 		"end":
@@ -294,84 +295,84 @@ func _test() -> void:
 	await _corner_checks()
 	finished = true
 
-# Escape bricht eine laufende Befehlslinie zuerst ab, auch bei offenem Menue; ohne Escape sendet dieselbe
-# Linie (Gegenprobe). Menue und Karte bleiben nebeneinander bedienbar (wie Zero-K).
+# Escape cancels a running command line first, also with the menu open; without Escape the same line is sent
+# (control case). Menu and map stay usable side by side (as in Zero-K).
 func _line_checks() -> void:
 	world.select([1])
-	await _frames(60)  # Kamera in Ruhe
+	await _frames(60)  # camera at rest
 	for open in [false, true]:
 		for abort in [false, true]:
-			var text := "Linie, Menue %s%s" % ["offen" if open else "zu", ", Escape" if abort else ""]
+			var text := "line, menu %s%s" % ["open" if open else "closed", ", Escape" if abort else ""]
 			if open:
 				await _key(KEY_F10)
 			var before: int = commands.seq
 			await _drag()
-			_check(not controls.drag.is_empty() and controls.drag["dragged"], text + ": laeuft")
+			_check(not controls.drag.is_empty() and controls.drag["dragged"], text + ": running")
 			if abort:
 				await _key(KEY_ESCAPE)
-				_check(controls.drag.is_empty() and world.selected == [1], text + ": abgebrochen, Auswahl bleibt")
-				_page("menu" if open else "", text + ": Menue unveraendert")
+				_check(controls.drag.is_empty() and world.selected == [1], text + ": cancelled, selection kept")
+				_page("menu" if open else "", text + ": menu unchanged")
 			await _drop()
 			var sent: int = commands.seq - before
-			_check(sent == 0 if abort else sent > 0, text + ": %d Befehle" % sent)
+			_check(sent == 0 if abort else sent > 0, text + ": %d commands" % sent)
 			if open:
 				await _key(KEY_ESCAPE)
-				_page("", text + ": naechstes Escape schliesst")
-				_check(world.selected == [1], "... Auswahl bleibt")
+				_page("", text + ": next Escape closes")
+				_check(world.selected == [1], "... selection kept")
 	await _key(KEY_F10)
 	var before: int = commands.seq
 	await _key(KEY_S)
-	_check(commands.seq > before, "offenes Menue: Halt wirkt weiter (nicht modal)")
+	_check(commands.seq > before, "open menu: stop still works (not modal)")
 	await _key(KEY_F10)
 	world.select([])
 
-# Offener Baureiter: sein "Any+Escape" nimmt Shift+Escape nicht weg; Escape allein schliesst ihn weiter.
+# Open build tab: its "Any+Escape" does not take Shift+Escape away; plain Escape still closes the tab.
 func _tab_checks() -> void:
 	world.select([1])
 	await _key(KEY_N)
 	var tabs: RefCounted = host.widget("build_menu").api.menu
 	var tab: String = tabs.tab
-	_check(tab != "", "Baureiter offen")
+	_check(tab != "", "build tab open")
 	for page in ["menu", ""]:
 		await _key(KEY_ESCAPE, false, true)
-		_page(page, "Shift+Escape im Baureiter")
-		_check(tabs.tab == tab, "... Reiter bleibt")
+		_page(page, "Shift+Escape in the build tab")
+		_check(tabs.tab == tab, "... tab kept")
 	await _key(KEY_F10)
 	var before: int = commands.seq
 	await _drag()
-	_check(not controls.drag.is_empty(), "Linie bei Reiter und Menue")
+	_check(not controls.drag.is_empty(), "line with tab and menu open")
 	await _key(KEY_ESCAPE)
-	_check(controls.drag.is_empty() and tabs.tab == "", "Escape: Linie weg, Reiter zu")
-	_page("menu", "... Menue bleibt")
+	_check(controls.drag.is_empty() and tabs.tab == "", "Escape: line gone, tab closed")
+	_page("menu", "... menu stays")
 	await _drop()
-	_check(commands.seq == before, "... %d Befehle" % (commands.seq - before))
+	_check(commands.seq == before, "... %d commands" % (commands.seq - before))
 	await _key(KEY_F10)
 	world.select([])
 
-# Ohne Fokus ist der Zeiger frei, mit Fokus gilt wieder die Einstellung; stop() gibt ihn frei.
+# Without focus the pointer is free, with focus the setting applies again; stop() releases it.
 func _focus_checks() -> void:
 	host.settings.set_value("menu", GRAB, true)
 	var spy := MouseSpy.new()
 	menu.api.intents = spy
 	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
-	_check(spy.calls == [false], "Fokus weg: Zeiger frei %s" % [spy.calls])
+	_check(spy.calls == [false], "focus lost: pointer free %s" % [spy.calls])
 	spy.calls.clear()
 	host.settings.set_value("menu", GRAB, false)
 	host.settings.set_value("menu", GRAB, true)
-	_check(not spy.calls.is_empty() and not true in spy.calls, "ohne Fokus haelt auch die Einstellung nicht %s"
+	_check(not spy.calls.is_empty() and not true in spy.calls, "without focus the setting does not confine %s"
 		% [spy.calls])
 	spy.calls.clear()
 	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
-	_check(spy.calls == [true], "Fokus da: wieder fest %s" % [spy.calls])
+	_check(spy.calls == [true], "focus back: confined again %s" % [spy.calls])
 	host.settings.set_value("menu", GRAB, false)
 	spy.calls.clear()
 	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
-	_check(spy.calls == [false, false], "Einstellung aus: bleibt frei %s" % [spy.calls])
+	_check(spy.calls == [false, false], "setting off: stays free %s" % [spy.calls])
 	host.settings.set_value("menu", GRAB, true)
 	spy.calls.clear()
 	host.stop("menu")
-	_check(spy.calls == [false], "stop() gibt den Zeiger frei %s" % [spy.calls])
+	_check(spy.calls == [false], "stop() releases the pointer %s" % [spy.calls])
 	host.start("menu")
 	menu = host.widget("menu")
 
@@ -476,11 +477,11 @@ func _render(folder: String) -> void:
 	await _key(KEY_F10)
 	_check(Input.mouse_mode == Input.MOUSE_MODE_CONFINED, "mit Anzeige: Zeiger festgehalten (%s)" % Input.mouse_mode)
 	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
-	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "mit Anzeige: ohne Fokus frei (%s)" % Input.mouse_mode)
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "with display: free without focus (%s)" % Input.mouse_mode)
 	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
-	_check(Input.mouse_mode == Input.MOUSE_MODE_CONFINED, "mit Anzeige: mit Fokus fest (%s)" % Input.mouse_mode)
+	_check(Input.mouse_mode == Input.MOUSE_MODE_CONFINED, "with display: confined with focus (%s)" % Input.mouse_mode)
 	host.stop("menu")
-	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "mit Anzeige: Widget aus, frei (%s)" % Input.mouse_mode)
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "with display: widget off, free (%s)" % Input.mouse_mode)
 	host.start("menu")
 	menu = host.widget("menu")
 	await _key(KEY_F10)
