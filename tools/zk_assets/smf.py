@@ -10,6 +10,8 @@ import math, re, struct
 from images import decode_dxt, encode_dxt1, half, dds_dxt1
 
 MAX_SIDE = 4096  # Felder je Achse
+MAX_VALUE = 1e12  # magnitude of a light value or position (real maps: up to 1e9); beyond or non-finite: left out
+MAX_STARTS = 256
 
 
 def parse_smf(data):
@@ -50,6 +52,8 @@ def parse_smt(data):
     if data[:16] != b"spring tilefile\0":
         raise ValueError("keine SMT")
     version, ntiles, size, comp = struct.unpack_from("<4i", data, 16)
+    if ntiles == 0 and (len(data) - 32) % 680 == 0:
+        ntiles = (len(data) - 32) // 680  # some tile files leave the count empty; the engine uses the SMF's
     if (size, comp) != (32, 1) or not 0 < ntiles <= 1 << 20 or 32 + ntiles * 680 > len(data):
         raise ValueError("SMT nicht unterstuetzt")
     return {"version": version, "tiles": ntiles, "data": data, "start": 32}
@@ -139,10 +143,23 @@ def occlusion(hs, sx, sz, square=8.0):
 
 def parse_smd(text):
     """Licht, Nebel, Himmel und Startpunkte aus der SMD (Schluessel=Werte;)."""
+    def numbers(words):
+        try:
+            out = [float(v) for v in words]
+        except ValueError:
+            return None
+        return out if all(abs(v) <= MAX_VALUE for v in out) else None  # false for inf and nan too
+
     def floats(key):
-        m = re.search(r"\b%s\s*=\s*([-0-9.eE ]+);" % key, text)
-        return [float(v) for v in m.group(1).split()] if m else None
-    starts = [[float(x), float(z)] for x, z in re.findall(r"StartPosX\s*=\s*([-0-9.]+);\s*StartPosZ\s*=\s*([-0-9.]+);", text)]
+        # No "\s*" before the value: it would overlap with the spaces of the class (quadratic).
+        m = re.search(r"\b%s\s*=([-0-9.eE \t\r\n]*);" % key, text)
+        words = m.group(1).split() if m else []
+        return numbers(words) if 0 < len(words) <= 4 else None
+    starts = []
+    for m in re.finditer(r"StartPosX\s*=\s*([-0-9.]+);\s*StartPosZ\s*=\s*([-0-9.]+);", text):
+        pos = numbers(m.groups())
+        if pos and len(starts) < MAX_STARTS:
+            starts.append(pos)
     void = re.search(r"\bVoidWater\s*=\s*(\d+)", text)
     keys = ["SunDir", "SunColor", "SkyColor", "FogColor", "FogStart", "CloudColor",
             "GroundAmbientColor", "GroundSunColor", "UnitAmbientColor", "UnitSunColor"]

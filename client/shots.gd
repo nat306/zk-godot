@@ -54,8 +54,15 @@ func setup(world: WorldState, world_view: Node3D, input: Node, ui: CanvasLayer, 
 	var window := get_window()
 	window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
-	window.content_scale_size = IMAGE_SIZE
+	window.content_scale_size = _image_size()
 	DirAccess.make_dir_recursive_absolute(folder)
+
+# ZKG_SHOTS_SIZE=<w>x<h>: smaller pictures without MSAA and shadows, for load checks on a software renderer.
+static func _image_size() -> Vector2i:
+	var parts := OS.get_environment("ZKG_SHOTS_SIZE").split("x")
+	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		return Vector2i(clampi(int(parts[0]), 320, IMAGE_SIZE.x), clampi(int(parts[1]), 180, IMAGE_SIZE.y))
+	return IMAGE_SIZE
 
 func _process(delta: float) -> void:
 	time += delta
@@ -73,7 +80,13 @@ func _run() -> void:
 	controls.set_process_unhandled_input(false)
 	hud.visible = false
 	view.overlay.get_child(1).visible = false  # keine Lebensbalken in Bildvergleichen
-	get_viewport().msaa_3d = Viewport.MSAA_8X  # hoechste hier verfuegbare Kantenglaettung
+	if _image_size() == IMAGE_SIZE:
+		get_viewport().msaa_3d = Viewport.MSAA_8X  # hoechste hier verfuegbare Kantenglaettung
+	else:
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		for light in view.find_children("*", "DirectionalLight3D", true, false):
+			light.shadow_enabled = false
 	var ok := 0
 	var views := VIEWS.duplicate()
 	for defid in CLOSE:

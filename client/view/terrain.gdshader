@@ -12,7 +12,7 @@ uniform vec2 map_size = vec2(6144.0, 4096.0);
 uniform vec2 normal_size = vec2(769.0, 513.0);
 uniform float detail = 1.0;
 uniform bool rim = false;
-uniform vec4 spots[64];  // x, z, Radius der Metallflecken
+uniform vec4 spots[128];  // x, z, Radius der Metallflecken
 uniform int spot_count = 0;
 uniform sampler2D crack_h : filter_linear_mipmap_anisotropic;
 uniform sampler2D crack_n : hint_normal, filter_linear_mipmap_anisotropic;
