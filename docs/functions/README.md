@@ -1,0 +1,89 @@
+# Function list (ZKG-118)
+
+Maintainable list of every single function from the Zero-K inventory (`ablage/docs/inventur`, as of 2026-11-26) plus the user widgets: what Godot can already do, on which path it works and what proves it.
+
+**Rule: every package that changes functions or controls updates `function_list.tsv` and keeps `python3 tests/test_function_list.py` green.**
+
+## Files
+
+| File | Content |
+| --- | --- |
+| `function_list.tsv` | One row per single function (tab separated, header in line 1) |
+| `source_files.tsv` | Count proof: every source file of the groups G0 to G9 and of the user widgets; the check needs at least one row per file |
+| `../../tests/test_function_list.py` | Check script (Python standard library, no Godot) with the fixed lists described below |
+
+## Columns
+
+- **ID**: `G0-A-nnn` Zero-K command from `customcmds.lua` (91), `G0-Z-nnn` engine default state (10), `G0-nnn` gadget function and `G1-nnn` unit behaviour widget function (one row per single function; `-k` suffix where one inventory entry holds several functions), `G2-nnn` to `G9-nnn` one row per widget, `NUT-nnn` user widget.
+- **Widget**: name and file.
+- **Function**: short description of the function, written from the inventory.
+- **Path**:
+  - `runs itself`: the engine, a gadget or a Zero-K widget without player control does it; Godot only must not get in the way.
+  - `via bridge`: needs a command or data through the bridge. The bridge command `cmd` can send any command id; that alone is no proof.
+  - `rebuild`: Godot builds the control or display itself.
+  - `widget button`: a Zero-K widget adds the button; the bridge calls `CommandNotify` and Godot needs its own button list.
+  - `unclear`: not determined yet; the note must give the reason.
+- **Status**:
+  - `done`: complete and proven by a test (currently no row).
+  - `partial`: something of the function is in the Godot client or the bridge; the note says what is there, tested or missing.
+  - `open`: nothing of the function is implemented in Godot or the bridge, or nothing of it is proven (for example behaviour that only the real engine could show).
+  - `dropped`: only with user approval.
+- **Ticket**: open ticket that carries the (remaining) implementation; `none` means no open ticket.
+- **Evidence**:
+  - `Test: <file>::<test function>` (with `@<sha>` if the test is in another commit); the test name is mandatory.
+  - `Code: <file>::<symbol>` (`.gd` or `.lua` under `client/` or `bridge/`): the code exists; no test is claimed for the row.
+  - `UserApproval: ...`: the exact wording of a user decision (dropped rows only).
+  - `ask user (dropping not approved)`: the inventory proposes dropping; the user has not agreed.
+  - `none`: no evidence (only open rows).
+- **Source**: inventory file and line, or the source file from the group's status list.
+- **Note**: deviation or reservation; may be empty.
+
+## How a package finds its rows
+
+1. Filter the **Ticket** column for the package's ticket.
+2. Most rows have `none`: search **Widget** and **Source** for the files the package touches (`source_files.tsv` lists the files per group), or take the ID prefix of the group.
+3. Enter the ticket in those rows, then update status, evidence and note.
+
+## Changing the list
+
+The check script holds fixed lists, so that changes show up in review:
+
+- `EXPECTED`: the row IDs per section. A missing or additional row fails; change it together with the list.
+- `EVIDENCE`: the partial and done rows, each with the only evidence it may cite. Every other row is open or dropped. Register a row there when something of it is implemented, with a test for exactly the rows it proves.
+- `DONE`: the done rows (empty). A done row needs a test.
+- `ASKED`: the open rows that wait for a user decision about dropping.
+- `APPROVED` and `APPROVAL`: rows the user agreed to drop and the exact wording. Extend only after a real user decision.
+
+## State
+
+- Code checked at `zk-godot` @ `0c75869` (main merged into this package; ZKG-113, selection and control groups, is included).
+- ZKG-115 (menu bar) is not in main; no row takes a status from it.
+- `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
+- Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
+
+How the rows were checked:
+
+- `G3` to `G8` (127 rows, one per widget): each row was compared with the inventory and with the client and bridge code at `0c75869` by keyword search and by reading the files that matched. This is a check per widget, not per single function of the widget. "No Godot code for this function found" is the result of that search, not a proof of absence. For `unclear` rows the inventory only read the file header, so the comparison rests on the short function text.
+- `G0`, `G1`, `G2`, `G9` and the user widgets: status taken over from the first version of this list; only the rows named in reviews and the button rows below were checked again. Any other `open` row there was not searched for in the code row by row.
+- Buttons and state switches: the orders widget (`client/widgets/orders/widget.gd`) shows the commands of the selection generically (states except `HIDDEN_STATES`, at most 12; buttons of type `icon` except `HIDDEN`, one per action name, at most 18 slots; commands the game marks hidden are skipped). `G0-A`, `G0-Z` and the `G0`/`G1` rows whose function is such a button or switch were compared with it and with the command descriptions of the game data (`ea34cf76`). Rows that describe behaviour behind a button were not all compared.
+- Test citations of the `G3` to `G8` rows were matched by reading the test code; citations taken over from the first version were not all matched again. No cited test was run for this list, and the tests use headless Godot and a mock bridge or no bridge, not the real engine. Behaviour in a real game is unchecked for all partial rows unless the note says otherwise.
+- `Code:` evidence was found by reading the code; the check script only verifies that the symbol is defined in the file.
+- The path of the `G2` to `G9` rows is given per widget, following the inventory.
+
+## Count proof
+
+| Section | Rows | done | partial | open | dropped |
+| --- | --- | --- | --- | --- | --- |
+| G0 commands (part A) | 91 | 0 | 35 | 56 | 0 |
+| G0 engine states | 10 | 0 | 9 | 1 | 0 |
+| G0 gadgets | 185 | 0 | 27 | 158 | 0 |
+| G1 unit behaviour | 102 | 0 | 19 | 83 | 0 |
+| G2 mouse, selection, camera | 15 | 0 | 5 | 10 | 0 |
+| G3 to G8 | 127 | 0 | 27 | 100 | 0 |
+| G9 developer, graphics, API | 37 | 0 | 0 | 18 | 19 |
+| User widgets (ZKG-121/122) | 8 | 0 | 0 | 8 | 0 |
+| **Total** | **575** | **0** | **122** | **434** | **19** |
+
+Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
+
+G9: 19 graphics and shader widgets are dropped because the user decided so on 2026-11-26 (inventory README, no shader or graphics widgets).
