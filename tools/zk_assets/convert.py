@@ -10,7 +10,7 @@ Eingaben sind fremde Daten: mit `python3 -I` starten, Ausgabe in einen eigenen O
 import argparse, csv, datetime, hashlib, io, json, os, re, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dae, images, rapid, s3o, smf, spots  # noqa: E402
+import dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
 
 TOOL = "tools/zk_assets/convert.py"
 # defid -> Modell (Objektname aus der UnitDef), Art und Lizenzangabe laut Recherche ZKG-28 (Objects3d/origin.txt).
@@ -256,6 +256,7 @@ def main(argv=None):
     for defid in [u for u in a.units.split(",") if u]:
         manifest["models"][defid] = convert_unit(out, pkg, version, defid, UNITS[defid])
         manifest["units"][defid] = defid
+    manifest["icons"] = icons.add(out.put, pkg, version)
     out.put("manifest.json", json.dumps(manifest, indent=1, sort_keys=True).encode(), quelle="eigen",
             autor="zk-godot", lizenz="wie Repo", art="eigen", werkzeug=TOOL)
     text = io.StringIO()
