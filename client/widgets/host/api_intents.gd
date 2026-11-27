@@ -65,7 +65,7 @@ func set_paused(on: bool) -> bool:
 func choose_start(at: Vector2) -> bool:
 	return _commands.start_at(at)
 
-# Client sauber beenden: Hauptschleife stoppen, Knoten werden dabei regulaer abgebaut (_exit_tree).
+# Quits the client cleanly: stops the main loop, nodes are torn down regularly (_exit_tree).
 func quit() -> void:
 	_controls.get_tree().quit()
 

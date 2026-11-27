@@ -7,7 +7,7 @@ signal toggled
 const Style := preload("res://widgets/shared/style.gd")
 const Tile := preload("res://widgets/shared/tile.gd")
 const CHIP := 32.0
-const CHIP_RIGHT := 144.0  # Abstand zum rechten Rand: links neben Spieluhr und Menueknopf
+const CHIP_RIGHT := 144.0  # distance to the right edge: left of game clock and menu button
 const BANNER := Vector2(232, 60)
 
 class Toggle extends Tile:

@@ -1,16 +1,16 @@
 extends "res://widgets/host/api_widget.gd"
 # Menu bar and Esc menu after the EPIC menu: button to the right of game clock and pause, menu with resume,
-# "confine mouse" and quit with confirmation. Keys as in ZK: F10 and Shift+Escape open and close,
-# Ctrl+Shift+Escape quits at once. Escape without modifiers belongs to the menu only when there is nothing to
+# "confine mouse" and quit with confirmation. Keys as in ZK: F10 and Shift+Escape open and close
+# (Shift+Escape also cancels, see _shift_escape), Ctrl+Shift+Escape quits at once. Escape without modifiers belongs to the menu only when there is nothing to
 # cancel (no target selection or placement) and the menu is open or nothing is selected; otherwise the key
 # keeps its meaning (input/controls.gd). A running command line is cancelled first even then. While the
 # application has no focus the pointer is free.
 
 const View := preload("res://widgets/menu/panel.gd")
-const GRAB := "maus_festhalten"
+const GRAB := "confine_mouse"
 
 var panel: View
-var page := ""  # "" zu, "menu", "confirm"
+var page := ""  # "" closed, "menu", "confirm"
 var focused := true  # application focus; without it nothing confines the pointer
 
 func start() -> void:
@@ -23,6 +23,7 @@ func start() -> void:
 	panel.declined.connect(_show.bind(""))
 	panel.confirmed.connect(_quit)
 	api.bind("menu.toggle", _toggle)
+	api.bind("menu.shiftescape", _shift_escape)
 	api.bind("menu.escape", _escape)
 	api.bind("menu.quitforce", _quit)
 	api.state.selection_changed.connect(_claim_escape)
@@ -69,6 +70,15 @@ func _claim_escape() -> void:
 
 func _toggle() -> void:
 	_show("menu" if page == "" else "")
+
+# Shift+Escape (ZK) opens and closes, and cancels like Escape without this widget: a running drag gesture,
+# otherwise target selection or placement (input/controls.gd); in an open build tab both at once
+# (build_menu.close), the tab itself stays. Shift is held while queueing and while dragging a build row, so
+# the key must not let those commands through. The selection stays.
+func _shift_escape() -> void:
+	if api.intents != null and (not api.intents.cancel_drag() or api.menu.tab != ""):
+		api.intents.cancel()
+	_toggle()
 
 # Escape: cancel a running command line first, otherwise open or close (in the confirmation: no).
 func _escape() -> void:

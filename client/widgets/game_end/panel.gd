@@ -1,6 +1,6 @@
 extends Control
-# Zeichnet das Spielende: abgedunkeltes Bild mit Zeichen und Ergebnis, blendet ein; darunter der Knopf zum
-# Beenden.
+# Draws the end of the game: darkened screen with symbol and result, fading in; below it the button to
+# quit.
 
 signal quit_pressed
 
@@ -24,7 +24,7 @@ func _init() -> void:
 	visible = false
 	theme = Style.tooltip_theme()
 	button.icon = "exit"
-	button.tooltip_text = "Beenden"
+	button.tooltip_text = "Quit"
 	button.clicked.connect(func(mouse, _event):
 		if mouse == MOUSE_BUTTON_LEFT:
 			quit_pressed.emit())

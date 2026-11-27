@@ -1,6 +1,6 @@
 extends Control
-# Zeichnet die Menueleiste (Knopf in der rechten oberen Ecke) und das Menue in der Bildmitte: eine Reihe
-# Kacheln, bei der Rueckfrage Frage mit Ja und Nein. Daneben bleibt die Karte bedienbar (wie Zero-K).
+# Draws the menu bar (button in the top right corner) and the menu in the middle of the screen: a row of
+# tiles, for the confirmation a question with yes and no. The map stays usable beside it (as in Zero-K).
 
 signal button_pressed
 signal resumed
@@ -20,12 +20,12 @@ const TITLE := 36.0
 
 var button := Tile.new(Vector2(BUTTON, BUTTON))
 var card := Card.new()
-var tiles := {}  # "resume", "grab", "quit" bzw. "yes", "no" -> Tile
+var tiles := {}  # "resume", "grab", "quit" or "yes", "no" -> Tile
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	z_index = 2  # auch ueber dem Endbildschirm
+	z_index = 2  # above the end screen too
 	theme = Style.tooltip_theme()
 	button.icon = "menu"
 	button.clicked.connect(func(mouse, _event):
@@ -36,20 +36,20 @@ func _init() -> void:
 	add_child(card)
 
 func show_page(page: String, grab: bool, key: String) -> void:
-	button.tooltip_text = "Menü" + ("" if key == "" else " (%s)" % key)
+	button.tooltip_text = "Menu" + ("" if key == "" else " (%s)" % key)
 	button.active = page != ""
 	button.queue_redraw()
 	card.clear()
 	tiles.clear()
 	card.visible = page != ""
 	if page == "menu":
-		_row(0.0, [["resume", "play", "Weiterspielen", resumed, Style.TEXT, false],
-			["grab", "grab", "Maus im Fenster festhalten", grab_toggled, Style.TEXT, grab],
-			["quit", "exit", "Beenden", quit_asked, Style.BAD, false]])
+		_row(0.0, [["resume", "play", "Resume", resumed, Style.TEXT, false],
+			["grab", "grab", "Keep mouse in window", grab_toggled, Style.TEXT, grab],
+			["quit", "exit", "Quit", quit_asked, Style.BAD, false]])
 	elif page == "confirm":
-		_row(TITLE, [["yes", "won", "Ja, beenden", confirmed, Style.BAD, false],
-			["no", "lost", "Nein", declined, Style.TEXT, false]])
-		_title("Beenden?")
+		_row(TITLE, [["yes", "won", "Yes, quit", confirmed, Style.BAD, false],
+			["no", "lost", "No", declined, Style.TEXT, false]])
+		_title("Quit?")
 	_place()
 
 func _row(top: float, entries: Array) -> void:
@@ -72,7 +72,7 @@ func _row(top: float, entries: Array) -> void:
 		card.add_child(tile)
 		tiles[entry[0]] = tile
 
-# Eigener Knoten: auf der Karte selbst laege die Schrift unter der Glasflaeche.
+# Own node: drawn on the card itself the text would lie below the glass surface.
 func _title(value: String) -> void:
 	var line := Control.new()
 	line.mouse_filter = Control.MOUSE_FILTER_IGNORE

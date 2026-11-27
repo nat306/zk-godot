@@ -237,9 +237,9 @@ static func clashes(a: Dictionary, b: Dictionary) -> bool:
 		return a["any"] or a["mods"] == b["mods"]
 	return (b if a["any"] else a)["mods"] == 0
 
-# Doppelt belegte Taste zweier Aktionen eines Kontexts, sonst "". Ausnahme: ein genaues Escape darf ueber
-# "cancel" mit "Any+Escape" liegen; es geht dann vor, und sein Widget schaltet es ab, solange es etwas
-# abzubrechen gibt (enable_key).
+# Key bound twice by two actions of one context, otherwise "". Exception: an exact Escape may sit over
+# "cancel" with "Any+Escape"; it then takes precedence, and its widget handles cancelling: it switches the
+# key off while there is something to cancel (enable_key) or cancels itself (menu.shiftescape).
 static func _taken_by(first: String, first_keys: Array, second: String, second_keys: Array) -> String:
 	for a in first_keys:
 		for b in second_keys:

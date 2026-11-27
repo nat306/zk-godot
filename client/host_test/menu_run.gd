@@ -1,9 +1,9 @@
 extends SceneTree
-# Menueknopf, Esc-Menue, Beenden, "Maus festhalten", Beenden im Endbildschirm und "Minimap rechts" mit echten
-# Widgets, Eingabe (input/controls.gd) und Tastendruecken durch das Fenster, ohne Bridge (tests/test_menu.py):
+# Menu button, Esc menu, quitting, "confine mouse", quitting from the end screen and "minimap right" with real
+# widgets, input (input/controls.gd) and key presses through the window, without a bridge (tests/test_menu.py):
 # godot --headless --path client --script res://host_test/menu_run.gd [-- --quit=confirm|force|end]
-# Mit --quit endet der Lauf ueber den genannten Weg (Rueckfrage, Ctrl+Shift+Escape, Endbildschirm);
-# "MENU Ende" meldet das Ende der Hauptschleife. "-- --render=<Ordner>" (braucht Grafik) speichert Bilder.
+# With --quit the run ends the named way (confirmation, Ctrl+Shift+Escape, end screen);
+# "MENU end" reports the end of the main loop. "-- --render=<folder>" (needs graphics) saves screenshots.
 
 const Host := preload("res://widgets/host/host.gd")
 const WorldState := preload("res://state/world_state.gd")
@@ -12,9 +12,15 @@ const Commands := preload("res://state/commands.gd")
 const Controls := preload("res://input/controls.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const SIZE := Vector2(6144, 4096)
-const GRAB := "maus_festhalten"
+const GRAB := "confine_mouse"
 const FROM := Vector2(340, 300)  # command line on open map, clear of menu and panels
 const TO := Vector2(600, 380)
+# Drag gestures: name -> [mouse button, order or build started before the drag, drag type in controls]
+const GESTURES := {
+	"right line": [MOUSE_BUTTON_RIGHT, "", "move"],
+	"left fight line": [MOUSE_BUTTON_LEFT, "fight", "fight"],
+	"build row": [MOUSE_BUTTON_LEFT, "solar", "build"],
+}
 
 # Stands in for api.intents and records every pointer request: headless Godot keeps no mouse mode.
 class MouseSpy extends RefCounted:
@@ -25,7 +31,7 @@ class MouseSpy extends RefCounted:
 
 var checks := 0
 var failed := false
-var finished := false  # ein Skriptfehler bricht ab, ohne dass eine Pruefung scheitert
+var finished := false  # a script error aborts without any check failing
 var world: WorldState
 var view: WorldView
 var controls: Controls
@@ -42,7 +48,7 @@ func _check(ok: bool, text: String) -> void:
 	failed = failed or not ok
 
 func _finalize() -> void:
-	print("MENU Ende")
+	print("MENU end")
 
 func _frames(count := 3) -> void:
 	for i in count:
@@ -61,7 +67,7 @@ func _run() -> void:
 	await _frames()
 	menu = host.widget("menu")
 	if menu == null:
-		_check(false, "Widget menu geladen: %s" % [host.errors])
+		_check(false, "widget menu loaded: %s" % [host.errors])
 		quit(1)
 		return
 	var way := _argument("--quit")
@@ -72,11 +78,11 @@ func _run() -> void:
 		await _render(_argument("--render"))
 	else:
 		await _test()
-	_check(finished, "alle Teile durchgelaufen")
+	_check(finished, "all parts ran")
 	host.queue_free()
 	await _frames()
 	if not failed:
-		print("MENU OK: %d Pruefungen" % checks)
+		print("MENU OK: %d checks" % checks)
 	quit(1 if failed else 0)
 
 func _setup() -> void:
@@ -97,21 +103,21 @@ func _setup() -> void:
 	controls.setup(world, view, commands)
 	host.setup({"state": world, "controls": controls, "commands": commands, "hud": hud, "view": view, "pictures": pictures})
 	host.load_all()
-	_check(host.errors.is_empty(), "Widgets ohne Ladefehler: %s" % [host.errors])
+	_check(host.errors.is_empty(), "widgets without load errors: %s" % [host.errors])
 	for node in [hud, controls, view, pictures]:
 		host.tree_exited.connect(node.queue_free)
 
-# Laufendes Gefecht mit Karte, einem Bauarbeiter je Typ und Gegner.
+# Running game with a map and one builder per type.
 func _game(types := 1) -> void:
 	world.phase = "running"
-	world.set_map(SIZE, "Pruefkarte")
+	world.set_map(SIZE, "Test map")
 	var units := {"solar": {"footprint": [64, 64]}}
 	for i in types:
-		units["bauer%d" % i] = {"mobile": true, "builder": true, "build_options": ["solar"],
+		units["builder%d" % i] = {"mobile": true, "builder": true, "build_options": ["solar"],
 			"orders": ["move", "fight", "patrol", "attack", "stop", "repair"]}
 	world.catalog.load_catalog({"units": units})
 	for i in types:
-		world.apply_unit({"id": i + 1, "defid": "bauer%d" % i, "team": 0, "visibility": "own", "dir": 0.0,
+		world.apply_unit({"id": i + 1, "defid": "builder%d" % i, "team": 0, "visibility": "own", "dir": 0.0,
 			"pos": Vector3(1000 + 200 * i, 0, 1000)})
 	world.game_changed.emit()
 
@@ -138,13 +144,14 @@ func _click(control: Control, button := MOUSE_BUTTON_LEFT) -> void:
 		root.push_input(e, true)
 	await _frames()
 
-# Press the right button at FROM and drag to TO; _drop releases it there.
-func _drag() -> void:
+# Press the button at FROM and drag to TO; _drop releases it there.
+func _drag(button := MOUSE_BUTTON_RIGHT, shift := false) -> void:
 	var press := InputEventMouseButton.new()
 	press.position = FROM
 	press.global_position = FROM
-	press.button_index = MOUSE_BUTTON_RIGHT
-	press.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	press.button_index = button
+	press.button_mask = 1 << (button - 1)
+	press.shift_pressed = shift
 	press.pressed = true
 	root.push_input(press, true)
 	var last := FROM
@@ -154,21 +161,23 @@ func _drag() -> void:
 		motion.global_position = motion.position
 		motion.relative = motion.position - last
 		last = motion.position
-		motion.button_mask = MOUSE_BUTTON_MASK_RIGHT
+		motion.button_mask = 1 << (button - 1)
+		motion.shift_pressed = shift
 		root.push_input(motion, true)
 	await _frames()
 
-func _drop() -> void:
+func _drop(button := MOUSE_BUTTON_RIGHT, shift := false) -> void:
 	var release := InputEventMouseButton.new()
 	release.position = TO
 	release.global_position = TO
-	release.button_index = MOUSE_BUTTON_RIGHT
+	release.button_index = button
+	release.shift_pressed = shift
 	release.pressed = false
 	root.push_input(release, true)
 	await _frames()
 
 func _page(page: String, text: String) -> void:
-	_check(menu.page == page and menu.panel.card.visible == (page != ""), "%s: Menue '%s' (ist '%s')"
+	_check(menu.page == page and menu.panel.card.visible == (page != ""), "%s: menu '%s' (is '%s')"
 		% [text, page, menu.page])
 
 func _rect(control: Control) -> Rect2:
@@ -181,36 +190,36 @@ func _quit_by(way: String) -> void:
 		"confirm":
 			await _key(KEY_F10)
 			await _click(menu.panel.tiles["quit"])
-			_page("confirm", "Rueckfrage vor dem Beenden")
-			print("MENU beende")
+			_page("confirm", "confirmation before quitting")
+			print("MENU quitting")
 			await _click(menu.panel.tiles["yes"])
 		"force", "force_tab":
 			if way == "force_tab":  # also with a build tab open
 				world.select([1])
 				await _key(KEY_N)
 				_check(host.widget("build_menu").api.menu.tab != "", "build tab open")
-			print("MENU beende")
+			print("MENU quitting")
 			await _key(KEY_ESCAPE, true, true)
 		"end":
 			world.phase = "over"
 			world.game_changed.emit()
 			await _frames(40)
 			var end: Control = host.widget("game_end").panel
-			_check(end.visible and end.button.visible, "Endbildschirm mit Knopf")
-			print("MENU beende")
+			_check(end.visible and end.button.visible, "end screen with button")
+			print("MENU quitting")
 			await _click(end.button)
 	await _frames(30)
-	_check(false, "Client laeuft nach Beenden (%s) weiter" % way)
+	_check(false, "client still running after quitting (%s)" % way)
 	quit(1)
 
 func _test() -> void:
-	_check(menu.panel.button.visible, "Knopf auch ohne Spiel")
+	_check(menu.panel.button.visible, "button also without a game")
 	_game()
 	await _frames()
-	# Leiste: Knopf rechts oben, links davon Uhr (main.tscn) und Pause, ohne Ueberdeckung
+	# Bar: button at the top right, left of it clock (main.tscn) and pause, without overlap
 	var button := _rect(menu.panel.button)
 	var chip := _rect(host.widget("pause").panel.chip)
-	_check(button.end.x == root.get_visible_rect().size.x - 8 and button.position.y == 8, "Knopf in der Ecke %s" % button)
+	_check(button.end.x == root.get_visible_rect().size.x - 8 and button.position.y == 8, "button in the corner %s" % button)
 	var scene: SceneState = load("res://main.tscn").get_state()
 	var clock := Rect2()
 	for node in scene.get_node_count():
@@ -223,41 +232,41 @@ func _test() -> void:
 				values["offset_right"] - values["offset_left"], values["offset_bottom"] - values["offset_top"])
 	_check(clock.has_area() and not clock.intersects(button) and not clock.intersects(chip) \
 		and chip.end.x <= clock.position.x and clock.end.x <= button.position.x,
-		"Pause, Uhr, Knopf nebeneinander: %s %s %s" % [chip, clock, button])
-	# Knopf, Kacheln, Rueckfrage
-	_page("", "Start")
+		"pause, clock, button side by side: %s %s %s" % [chip, clock, button])
+	# Button, tiles, confirmation
+	_page("", "start")
 	await _click(menu.panel.button, MOUSE_BUTTON_RIGHT)
-	_page("", "Rechtsklick auf den Knopf")
+	_page("", "right click on the button")
 	await _click(menu.panel.button)
-	_page("menu", "Knopf oeffnet")
+	_page("menu", "button opens")
 	await _click(menu.panel.button)
-	_page("", "Knopf schliesst")
+	_page("", "button closes")
 	await _click(menu.panel.button)
 	await _click(menu.panel.tiles["resume"])
-	_page("", "Weiterspielen")
+	_page("", "resume")
 	await _click(menu.panel.button)
 	await _click(menu.panel.tiles["quit"])
-	_page("confirm", "Beenden fragt nach")
+	_page("confirm", "quit asks")
 	await _click(menu.panel.tiles["no"])
-	_page("", "Nein")
-	# Escape ohne etwas abzubrechen
+	_page("", "no")
+	# Escape with nothing to cancel
 	await _key(KEY_ESCAPE)
-	_page("menu", "Escape ohne Auswahl oeffnet")
+	_page("menu", "Escape without selection opens")
 	await _key(KEY_ESCAPE)
-	_page("", "Escape schliesst")
+	_page("", "Escape closes")
 	await _key(KEY_ESCAPE)
 	await _click(menu.panel.tiles["quit"])
 	await _key(KEY_ESCAPE)
-	_page("", "Escape in der Rueckfrage heisst Nein")
-	# Auswahl aufheben geht vor
+	_page("", "Escape in the confirmation means no")
+	# Clearing the selection takes precedence
 	world.select([1])
 	await _key(KEY_ESCAPE)
-	_page("", "Escape mit Auswahl")
-	_check(world.selected.is_empty(), "... hebt die Auswahl auf")
+	_page("", "Escape with selection")
+	_check(world.selected.is_empty(), "... clears the selection")
 	await _key(KEY_ESCAPE)
-	_page("menu", "naechstes Escape oeffnet")
+	_page("menu", "next Escape opens")
 	await _key(KEY_ESCAPE)
-	# Befehl und Platzierung abbrechen geht vor, auch bei offenem Menue
+	# Cancelling order and placement takes precedence, also with the menu open
 	for open in [false, true]:
 		for mode in ["order", "build"]:
 			world.select([1])
@@ -267,27 +276,28 @@ func _test() -> void:
 				controls.start_order("fight")
 			else:
 				controls.start_build("solar")
-			_check(controls.order != "" or controls.placement.active(), "Modus %s an" % mode)
+			_check(controls.order != "" or controls.placement.active(), "mode %s on" % mode)
 			await _key(KEY_ESCAPE)
 			_check(controls.order == "" and not controls.placement.active() and world.selected == [1],
-				"Escape bricht %s ab, Auswahl bleibt" % mode)
-			_page("menu" if open else "", "... Menue unveraendert")
+				"Escape cancels %s, selection kept" % mode)
+			_page("menu" if open else "", "... menu unchanged")
 			if open:
 				await _key(KEY_ESCAPE)
-				_page("", "dann schliesst Escape das Menue")
-				_check(world.selected == [1], "... Auswahl bleibt")
+				_page("", "then Escape closes the menu")
+				_check(world.selected == [1], "... selection kept")
 			world.select([])
-	# F10 und Shift+Escape (ZK), mit Auswahl
+	# F10 and Shift+Escape (ZK), with selection
 	world.select([1])
 	for press in [[KEY_F10, false], [KEY_ESCAPE, true]]:
 		await _key(press[0], false, press[1])
-		_page("menu", "Taste %s oeffnet" % OS.get_keycode_string(press[0]))
+		_page("menu", "key %s opens" % OS.get_keycode_string(press[0]))
 		await _key(press[0], false, press[1])
-		_page("", "... und schliesst")
-	_check(world.selected == [1], "Auswahl unveraendert")
-	_check("F10" in menu.panel.button.tooltip_text, "Hinweis nennt die Taste: %s" % menu.panel.button.tooltip_text)
+		_page("", "... and closes")
+	_check(world.selected == [1], "selection unchanged")
+	_check("F10" in menu.panel.button.tooltip_text, "tooltip names the key: %s" % menu.panel.button.tooltip_text)
 	world.select([])
-	await _line_checks()
+	await _gesture_checks()
+	await _mode_checks()
 	await _tab_checks()
 	_keys_checks()
 	await _grab_checks()
@@ -295,30 +305,97 @@ func _test() -> void:
 	await _corner_checks()
 	finished = true
 
-# Escape cancels a running command line first, also with the menu open; without Escape the same line is sent
-# (control case). Menu and map stay usable side by side (as in Zero-K).
-func _line_checks() -> void:
+# Opens the menu state: "closed", "open", "confirm" or "tab" (build tab and menu open).
+func _enter(state: String) -> void:
+	if state == "tab":
+		await _key(KEY_N)
+		_check(host.widget("build_menu").api.menu.tab != "", "build tab open")
+	if state != "closed":
+		await _key(KEY_F10)
+	if state == "confirm":
+		await _click(menu.panel.tiles["quit"])
+
+func _leave() -> void:
+	controls.cancel_mode()
+	world.orders.clear()  # queued build orders would block the spots for the next row
+	if menu.page != "":
+		await _key(KEY_F10)
+	host.widget("build_menu").api.menu.show_tab("")
+	await _frames()
+
+# Escape cancels a running drag gesture first, also with the menu open; Shift+Escape (Shift queues commands and
+# draws build rows) cancels it as well while opening or closing the menu. Nothing is sent on release. Without a
+# cancel key the same gesture is sent (control case), F10 included. Menu and map stay usable side by side.
+func _gesture_checks() -> void:
 	world.select([1])
 	await _frames(60)  # camera at rest
-	for open in [false, true]:
-		for abort in [false, true]:
-			var text := "line, menu %s%s" % ["open" if open else "closed", ", Escape" if abort else ""]
-			if open:
-				await _key(KEY_F10)
+	for gesture in GESTURES:
+		var button: MouseButton = GESTURES[gesture][0]
+		var mode: String = GESTURES[gesture][1]
+		for state in ["closed", "open", "confirm", "tab"]:
+			for cancel in ["", "F10", "Escape", "Shift+Escape"]:
+				# A build row needs Shift, so Escape without it cannot occur there.
+				var shift: bool = cancel != "Escape"
+				if not shift and gesture == "build row":
+					continue
+				var text := "%s, menu %s, %s" % [gesture, state, cancel if cancel != "" else "no key"]
+				await _enter(state)
+				if mode == "fight":
+					controls.start_order(mode)
+				elif mode != "":
+					controls.start_build(mode)
+				await _frames()
+				var page: String = menu.page
+				var toggled := "menu" if page == "" else ""
+				var before: int = commands.seq
+				await _drag(button, shift)
+				_check(controls.drag.get("type") == GESTURES[gesture][2] and controls.drag.get("dragged") == true,
+					text + ": running")
+				if cancel == "F10":
+					await _key(KEY_F10)
+					_check(not controls.drag.is_empty(), text + ": still running")
+					_page(toggled, text)
+				elif cancel != "":
+					await _key(KEY_ESCAPE, false, shift)
+					_check(controls.drag.is_empty() and world.selected == [1], text + ": cancelled, selection kept")
+					# As without the widget: only the gesture goes, target selection and placement stay; in an open
+					# build tab Escape ends them as well.
+					var kept: bool = state != "tab"
+					_check(controls.order == (mode if mode == "fight" and kept else "") \
+						and controls.placement.active() == (gesture == "build row" and kept),
+						text + ": mode " + ("kept" if kept else "ended"))
+					_page(page if cancel == "Escape" else toggled, text)
+				await _drop(button, shift)
+				var sent: int = commands.seq - before
+				var cancelled: bool = cancel in ["Escape", "Shift+Escape"]
+				_check(sent == 0 if cancelled else sent > 0, text + ": %d commands" % sent)
+				await _leave()
+				_check(world.selected == [1], text + ": selection kept afterwards")
+	world.select([])
+
+# Shift+Escape without a running gesture ends target selection and placement like Escape and toggles the menu.
+func _mode_checks() -> void:
+	for state in ["closed", "open", "confirm", "tab"]:
+		for mode in ["order", "build"]:
+			var text := "Shift+Escape with %s, menu %s" % [mode, state]
+			world.select([1])
+			await _enter(state)
+			if mode == "order":
+				controls.start_order("fight")
+			else:
+				controls.start_build("solar")
+			await _frames()
+			_check(controls.order != "" or controls.placement.active(), text + ": mode on")
+			var toggled := "menu" if menu.page == "" else ""
 			var before: int = commands.seq
-			await _drag()
-			_check(not controls.drag.is_empty() and controls.drag["dragged"], text + ": running")
-			if abort:
-				await _key(KEY_ESCAPE)
-				_check(controls.drag.is_empty() and world.selected == [1], text + ": cancelled, selection kept")
-				_page("menu" if open else "", text + ": menu unchanged")
-			await _drop()
-			var sent: int = commands.seq - before
-			_check(sent == 0 if abort else sent > 0, text + ": %d commands" % sent)
-			if open:
-				await _key(KEY_ESCAPE)
-				_page("", text + ": next Escape closes")
-				_check(world.selected == [1], "... selection kept")
+			await _key(KEY_ESCAPE, false, true)
+			_check(controls.order == "" and not controls.placement.active() and world.selected == [1],
+				text + ": mode ended, selection kept")
+			_check(commands.seq == before, text + ": %d commands" % (commands.seq - before))
+			_page(toggled, text)
+			await _leave()
+			world.select([])
+	world.select([1])
 	await _key(KEY_F10)
 	var before: int = commands.seq
 	await _key(KEY_S)
@@ -376,54 +453,54 @@ func _focus_checks() -> void:
 	host.start("menu")
 	menu = host.widget("menu")
 
-# Nur "cancel" mit Any+ darf unter einer genauen Taste liegen.
+# Only "cancel" with Any+ may lie below an exact key.
 func _keys_checks() -> void:
 	var keys = host.keys
-	_check(keys.define("x.a", ["Escape"], "global") != "", "zweites Escape: doppelt")
-	_check(keys.define("x.b", ["Any+F10"], "global") != "", "Any+ ueber fremder genauer Taste: doppelt")
-	_check(keys.rebind("cancel", ["Escape"]) != "", "genaues Escape fuer cancel: doppelt")
-	_check(keys.rebind("cancel", ["Any+Escape", "Y"]) == "" and keys.reset("cancel") == "", "cancel umbelegen, zurueck")
-	_check(keys.rebind("menu.escape", []) == "" and keys.reset("menu.escape") == "", "menu.escape ab und zurueck")
-	_check(keys.rebind("menu.toggle", ["Escape"]) != "", "menu.toggle auf Escape: doppelt")
-	_check(keys.rebind("cancel", ["Any+F10"]) != "", "Any+ ueber genauer Taste nur fuer das alte Escape-Paar")
+	_check(keys.define("x.a", ["Escape"], "global") != "", "second Escape: duplicate")
+	_check(keys.define("x.b", ["Any+F10"], "global") != "", "Any+ over another exact key: duplicate")
+	_check(keys.rebind("cancel", ["Escape"]) != "", "exact Escape for cancel: duplicate")
+	_check(keys.rebind("cancel", ["Any+Escape", "Y"]) == "" and keys.reset("cancel") == "", "rebind cancel, back")
+	_check(keys.rebind("menu.escape", []) == "" and keys.reset("menu.escape") == "", "menu.escape off and back")
+	_check(keys.rebind("menu.toggle", ["Escape"]) != "", "menu.toggle on Escape: duplicate")
+	_check(keys.rebind("cancel", ["Any+F10"]) != "", "Any+ over an exact key only for the old Escape pair")
 
 func _grab_checks() -> void:
-	_check(menu.api.setting(GRAB) == true, "Maus festhalten: Standard an (ZK)")
+	_check(menu.api.setting(GRAB) == true, "confine mouse: on by default (ZK)")
 	var headless := DisplayServer.get_name() == "headless"
 	var held := func(on: bool) -> bool:
 		return headless or Input.mouse_mode == (Input.MOUSE_MODE_CONFINED if on else Input.MOUSE_MODE_VISIBLE)
-	_check(held.call(true), "Zeiger festgehalten (%s)" % Input.mouse_mode)
+	_check(held.call(true), "pointer confined (%s)" % Input.mouse_mode)
 	await _key(KEY_F10)
-	_check(menu.panel.tiles["grab"].active, "Kachel zeigt an")
+	_check(menu.panel.tiles["grab"].active, "tile shows it")
 	await _click(menu.panel.tiles["grab"])
-	_page("menu", "Umschalten laesst das Menue offen")
-	_check(menu.api.setting(GRAB) == false and not menu.panel.tiles["grab"].active and held.call(false), "aus")
+	_page("menu", "toggling keeps the menu open")
+	_check(menu.api.setting(GRAB) == false and not menu.panel.tiles["grab"].active and held.call(false), "off")
 	var file := ConfigFile.new()
-	_check(file.load(host.settings.path) == OK and file.get_value("menu", GRAB, null) == false, "gespeichert")
+	_check(file.load(host.settings.path) == OK and file.get_value("menu", GRAB, null) == false, "saved")
 	host.stop("menu")
 	host.start("menu")
 	menu = host.widget("menu")
-	_check(menu.api.setting(GRAB) == false and held.call(false), "Neustart: bleibt aus")
-	_check(host.settings.set_value("menu", GRAB, true) == "" and held.call(true), "Einstellungsspeicher wirkt sofort")
+	_check(menu.api.setting(GRAB) == false and held.call(false), "restart: stays off")
+	_check(host.settings.set_value("menu", GRAB, true) == "" and held.call(true), "settings store applies at once")
 	host.stop("menu")
-	_check(held.call(false), "Widget aus: Zeiger frei")
-	_check(not host.keys.actions.has("menu.escape"), "... Tasten abgemeldet")
+	_check(held.call(false), "widget off: pointer free")
+	_check(not host.keys.actions.has("menu.escape"), "... keys unregistered")
 	world.select([1])
 	await _key(KEY_ESCAPE)
-	_check(world.selected.is_empty(), "ohne Widget: Escape hebt Auswahl auf wie vorher")
+	_check(world.selected.is_empty(), "without widget: Escape clears the selection as before")
 	host.start("menu")
 	menu = host.widget("menu")
 	world.select([1])
 	await _key(KEY_ESCAPE)
-	_page("", "Neustart ohne Auswahlwechsel")
-	_check(world.selected.is_empty(), "... Escape hebt Auswahl auf")
+	_page("", "restart without selection change")
+	_check(world.selected.is_empty(), "... Escape clears the selection")
 	world.select([1])
 	host.stop("menu")
 	host.start("menu")
 	menu = host.widget("menu")
 	await _key(KEY_ESCAPE)
-	_page("", "Start mit Auswahl: Escape gehoert der Auswahl")
-	_check(world.selected.is_empty(), "... aufgehoben")
+	_page("", "start with selection: Escape belongs to the selection")
+	_check(world.selected.is_empty(), "... cleared")
 
 func _corner_checks() -> void:
 	host.stop("minimap")
@@ -434,48 +511,48 @@ func _corner_checks() -> void:
 	var selection: Control = host.widget("selection").panel
 	await _frames()
 	var room := root.get_visible_rect().size
-	_check(map.api.setting("rechts") == false and map.panel.position == Vector2(8, 8) \
-		and map.api.menu.corner == 0.0, "Minimap Standard links oben")
+	_check(map.api.setting("on_right") == false and map.panel.position == Vector2(8, 8) \
+		and map.api.menu.corner == 0.0, "minimap at the top left by default")
 	await _click(map.side_switch)
 	var at := _rect(map.panel)
-	_check(map.api.setting("rechts") == true and at.end == room - Vector2(8, 8), "Knopf: unten rechts %s" % at)
+	_check(map.api.setting("on_right") == true and at.end == room - Vector2(8, 8), "button: bottom right %s" % at)
 	for switch in [map.fog_switch, map.side_switch]:
 		var area := _rect(switch)
 		_check(area.end.x <= at.position.x and area.position.y >= at.position.y and area.end.y <= at.end.y,
-			"Knopf links neben der Karte %s" % area)
+			"button left of the map %s" % area)
 	for types in [1, 3, 10]:
 		world.select(range(1, types + 1))
 		await _frames()
 		var shown := _rect(selection)
 		_check(selection.visible and not shown.intersects(at) and not shown.intersects(_rect(map.side_switch)) \
-			and is_equal_approx(shown.end.y, room.y - 8), "Auswahlfenster (%d Typen) frei: %s" % [types, shown])
-	_check(selection.scale.x < 1.0, "10 Typen: verkleinert %s" % selection.scale)
-	world.set_map(Vector2(4096, 8192), "Hochkarte")
+			and is_equal_approx(shown.end.y, room.y - 8), "selection panel (%d types) clear: %s" % [types, shown])
+	_check(selection.scale.x < 1.0, "10 types: shrunk %s" % selection.scale)
+	world.set_map(Vector2(4096, 8192), "Tall map")
 	await _frames()
-	_check(_rect(map.panel).end == room - Vector2(8, 8), "neue Kartengroesse: bleibt in der Ecke")
-	world.set_map(SIZE, "Pruefkarte")
+	_check(_rect(map.panel).end == room - Vector2(8, 8), "new map size: stays in the corner")
+	world.set_map(SIZE, "Test map")
 	var file := ConfigFile.new()
-	_check(file.load(host.settings.path) == OK and file.get_value("minimap", "rechts", null) == true, "gespeichert")
+	_check(file.load(host.settings.path) == OK and file.get_value("minimap", "on_right", null) == true, "saved")
 	host.stop("minimap")
 	await _frames()
-	_check(selection.scale == Vector2.ONE, "ohne Minimap wieder volle Groesse")
+	_check(selection.scale == Vector2.ONE, "without minimap full size again")
 	host.start("minimap")
 	map = host.widget("minimap")
 	await _frames()
-	_check(_rect(map.panel).end == room - Vector2(8, 8) and selection.scale.x < 1.0, "Neustart: rechts")
+	_check(_rect(map.panel).end == room - Vector2(8, 8) and selection.scale.x < 1.0, "restart: on the right")
 	await _click(map.side_switch)
 	_check(map.panel.position == Vector2(8, 8) and map.side_switch.position.x > map.panel.size.x \
-		and map.api.menu.corner == 0.0 and selection.scale == Vector2.ONE, "zurueck nach links")
+		and map.api.menu.corner == 0.0 and selection.scale == Vector2.ONE, "back to the left")
 	world.select([])
 
-# Bilder fuer die Belege: Leiste und Menue, Rueckfrage, Endbildschirm, Minimap rechts.
+# Screenshots as evidence: bar and menu, confirmation, end screen, minimap on the right.
 func _render(folder: String) -> void:
 	_game(10)
 	var save := func(name: String):
 		await _frames(30)
-		_check(root.get_texture().get_image().save_png(folder.path_join(name + ".png")) == OK, "Bild " + name)
+		_check(root.get_texture().get_image().save_png(folder.path_join(name + ".png")) == OK, "screenshot " + name)
 	await _key(KEY_F10)
-	_check(Input.mouse_mode == Input.MOUSE_MODE_CONFINED, "mit Anzeige: Zeiger festgehalten (%s)" % Input.mouse_mode)
+	_check(Input.mouse_mode == Input.MOUSE_MODE_CONFINED, "with display: pointer confined (%s)" % Input.mouse_mode)
 	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "with display: free without focus (%s)" % Input.mouse_mode)
 	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
@@ -485,18 +562,18 @@ func _render(folder: String) -> void:
 	host.start("menu")
 	menu = host.widget("menu")
 	await _key(KEY_F10)
-	await save.call("harness-menue")
+	await save.call("harness-menu")
 	await _click(menu.panel.tiles["grab"])
-	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "mit Anzeige: Zeiger frei")
+	_check(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE, "with display: pointer free")
 	await _click(menu.panel.tiles["quit"])
-	await save.call("harness-rueckfrage")
+	await save.call("harness-confirm")
 	await _key(KEY_ESCAPE)
-	host.settings.set_value("minimap", "rechts", true)
+	host.settings.set_value("minimap", "on_right", true)
 	world.select(range(1, 11))
-	await save.call("harness-minimap-rechts")
+	await save.call("harness-minimap-right")
 	world.select([])
 	world.phase = "over"
 	world.game_changed.emit()
 	await _frames(40)
-	await save.call("harness-ende")
+	await save.call("harness-end")
 	finished = true

@@ -5,7 +5,7 @@ extends RefCounted
 signal tab_changed
 
 var tab := ""
-# Breite, die ein Widget unten rechts belegt (Minimap rechts); das Auswahlfenster bleibt links davon.
+# Width a widget occupies at the bottom right (minimap on the right); the selection panel stays left of it.
 var corner := 0.0
 
 func show_tab(name: String) -> void:

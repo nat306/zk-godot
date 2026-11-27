@@ -1,10 +1,11 @@
 extends "res://widgets/host/api_widget.gd"
-# Minimap oben links oder unten rechts (Einstellung "rechts", Knopf mit den Pfeilen): Karte (Norden oben), Einheiten in Teamfarbe, Radarkontakte, Kamerarahmen. Links oder
-# Mitte ziehen bewegt die Kamera; Rechtsklick befiehlt; bei Zielwahl oder Platzierung gilt der Linksklick
-# dem Befehl. Gezeichnet wird nur, was sich geaendert hat. Nebel (fog.gdshader): Material der Kartenschicht,
-# solange ein Sichtraster vorliegt und die Einstellung "nebel" an ist. Das Auge neben der Karte zeigt, ob die
-# Minimap Nebel zeichnet (Einstellung an und Nebel nicht mit Ctrl+L aus), und schaltet das. Unten rechts wie
-# ZK "Minimap Right"; die Knoepfe stehen dann links neben der Karte.
+# Minimap at the top left or bottom right (setting "on_right", button with the arrows): map (north up),
+# units in team colour, radar contacts, camera frame. Dragging with the left or middle button moves the
+# camera; a right click gives a command; during target selection or placement the left click belongs to the
+# command. Only what changed is redrawn. Fog (fog.gdshader): material of the map layer while a sight raster
+# exists and the setting "nebel" is on. The eye beside the map shows whether the minimap draws fog (setting
+# on and fog not switched off with Ctrl+L) and toggles that. At the bottom right as in ZK "Minimap Right";
+# the buttons then sit left of the map.
 
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
@@ -28,7 +29,7 @@ var map := Control.new()    # Kartenflaeche, schneidet den Kamerarahmen ab
 var ground := Control.new()
 var fog := ShaderMaterial.new()
 var fog_switch := Control.new()  # Nebelknopf, nur mit Sichtraster sichtbar
-var side_switch := Control.new()  # Knopf links/rechts
+var side_switch := Control.new()  # button left/right
 var side_hover := false
 var units := Control.new()
 var view := Control.new()   # Kamerarahmen
@@ -140,10 +141,10 @@ func _on_selection() -> void:
 	dirty = true
 	waited = pause  # Auswahl sofort zeigen
 
-# ---- Lage
+# ---- Position
 
 func at_right() -> bool:
-	return api.setting("rechts") == true
+	return api.setting("on_right") == true
 
 func _place() -> void:
 	var right := at_right()
@@ -152,7 +153,7 @@ func _place() -> void:
 	var beside := -SWITCH - SWITCH_GAP if right else panel.size.x + SWITCH_GAP
 	fog_switch.position = Vector2(beside, 0)
 	side_switch.position = Vector2(beside, panel.size.y - SWITCH)
-	side_switch.tooltip_text = "Minimap nach links" if right else "Minimap nach rechts"
+	side_switch.tooltip_text = "Move minimap left" if right else "Move minimap right"
 	if api.menu != null:
 		api.menu.corner = panel.size.x + SWITCH + SWITCH_GAP + MARGIN if right and panel.visible else 0.0
 
@@ -163,7 +164,7 @@ func _on_setting(_key: String) -> void:
 func _on_side(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		side_switch.accept_event()
-		var problem: String = api.set_setting("rechts", not at_right())
+		var problem: String = api.set_setting("on_right", not at_right())
 		if problem != "":
 			push_warning(problem)
 
