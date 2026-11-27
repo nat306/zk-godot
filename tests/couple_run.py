@@ -1,19 +1,22 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
-  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk --engine <Ordner mit spring-headless> --data <Datenordner mit
+  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
 startpos, pause: tests/start_check.py (Startposition mit StartPosType=2 bzw. ohne sie, beide mit Pause).
 sight: tests/sight_check.py mit dem Test-Widget zkg_sichtprobe.lua (Sichtraster, Spring.GetPositionLosState).
 afk: tests/afk_check.py mit dem Test-Widget zkg_afkprobe.lua und Modoption enablelagmonitor=on (Lebenszeichen).
+behaviour: tests/behaviour_check.py with the test widget zkg_behaviourprobe.lua against NullAI (do state and
+movement commands change what Zero-K does); --no-commands is its negative control.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
 import argparse, os, shutil, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;"}
+AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;",
+       "NullAI": "ShortName=NullAI; Version=0.1;"}
 SCRIPT = """[GAME]
 {
  MapName=Red Comet; GameType=zk:stable; StartPosType=%d; GameStartDelay=15; MyPlayerName=Dev; IsHost=1;
@@ -43,7 +46,8 @@ def rss(pid):
 def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
-                                    "startpos", "pause", "afk"))
+                                    "startpos", "pause", "afk",
+                                    "behaviour"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -53,7 +57,10 @@ def main():
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
+    p.add_argument("--no-commands", action="store_true", help="behaviour only: negative control")
     a = p.parse_args()
+    if a.mode == "behaviour":
+        a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", a.port))  # belegt: Abbruch vor dem Start
@@ -78,6 +85,12 @@ def main():
         shutil.copy(os.path.join(ROOT, "tests", "zkg_sichtprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode == "afk":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_afkprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    if a.mode == "behaviour":
+        shutil.copy(os.path.join(ROOT, "tests", "zkg_behaviourprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+        sys.dont_write_bytecode = True
+        from behaviour_check import scene_lua
+        with open(os.path.join(w, "zkg_scene.lua"), "w") as f:
+            f.write(scene_lua())
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
@@ -109,6 +122,10 @@ def main():
     elif a.mode == "afk":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "afk_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode == "behaviour":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "behaviour_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+        test_cmd += ["--no-commands"] if a.no_commands else []
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),

@@ -60,7 +60,7 @@ Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer), `default` (`t
 
 The runs need `spring-headless` with a data folder containing Zero-K and the map Red Comet; the engine uses about 5 GB RAM. Only one run at a time (port 47800).
 
-`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>]`
+`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands]`
 
 The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It builds in `<out>/wd` its own write folder (bridge, `zkg_testende.lua`, enabling of local widgets, start script with an opponent AI), starts test program and engine, writes `test.log`, `engine.log`, `infolog.txt` and `ram.txt` (memory history), and ends only its own processes. Its exit code is that of the test program.
 
@@ -74,7 +74,32 @@ The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It b
 
 - `afk`: `afk_check.py` checks the life sign against `game_lagmonitor.lua` (start script with mod option `enablelagmonitor=on`): without `afk` absent after 38 s, one `afk` lifts this, regular messages keep the player present beyond 56 s, dense lines (every 0.1 s) yield at most one message per game second, without lines absent again. The test widget `zkg_afkprobe.lua` (cheats, debug output of the gadget; never in a game installation) logs `lagmonitor_lagging`. Counter-check: `--bridge` with a bridge without `SendLuaRulesMsg`.
 
+- `behaviour`: `behaviour_check.py` asks whether commands the client can send change what Zero-K does. The starter forces the passive opponent `NullAI` and loads `zkg_behaviourprobe.lua` (cheats, spawns the scene from `behaviour_check.py`, logs engine unit states as `ZKGB` lines; never in a game installation). One run takes about 70 s. See [Behaviour checks](#behaviour-checks).
+
 The end of the match is triggered from outside: the test program or starter creates `zkg_ende.flag`, upon which the test widget destroys all own units. Only the defeat is checked this way; the widget does not belong into a game installation.
+
+## Behaviour checks
+
+`status accepted` only says that the bridge passed a command on. `behaviour` therefore judges the effect: most functions compare a commanded unit with a unit (or moment) that differs only in the command; `move_state_roam` and `fire_state_return` have no such partner within the run, they read back the engine state and check the behaviour, and their comparison is the `--no-commands` run. Every function ends in one line `RESULT <function>: works | no effect | untestable - <measurement>`; `untestable` means that the baseline needed for a judgement did not happen. Test-Exit 0 only if every function works and no message violates the protocol.
+
+| Function | Command | Evidence for "works" |
+| --- | --- | --- |
+| `move` | `move` | the unit reaches the goal; a unit without order does not move |
+| `fight` | `fight` | on the same path past an enemy factory the `fight` unit stays and damages it, the `move` unit arrives |
+| `move_state_hold` | `cmd` 50 = 0 | holds still while the untouched unit (manoeuvre) approaches an enemy 340 elmos away |
+| `move_state_roam` | `cmd` 50 = 2 | engine reports roam and the unit approaches an enemy 450 elmos away |
+| `fire_state_hold` | `cmd` 45 = 0 | no shot at an enemy in range; the fire-at-will unit damages its enemy |
+| `fire_state_return` | `cmd` 45 = 1 | engine reports return fire and an unarmed enemy in range stays undamaged |
+| `repeat` | `cmd` 115 | two queued moves: with repeat A, B, A, B; without it A, B and stop |
+| `cloak` | `cmd` 37382 | the engine's cloak state follows the wish both ways; the control stays cloaked |
+| `fly_land` | `cmd` 145 | an idle gunship lands and takes off again; the control stays in the air |
+| `on_off` | `cmd` 35667 | a radar contact that only this tower provides disappears and comes back |
+
+`--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works`.
+
+Known result at the time of writing (Zero-K `zk:stable` of the test data, fresh write folder, so default widget settings): `move_state_roam` and `fire_state_return` have no effect. The Zero-K widget `cmd_state_reverse_toggle.lua` treats roam and return fire as removed from the toggle cycle (`WG.RemoveRoamState`, `WG.RemoveReturnFireState`, set by `gui_chili_integral_menu.lua`) and turns 2 into 0 (move state) and 1 into 2 (fire state). The run therefore ends with Test-Exit 1 until this is changed. Cross-check: with both `WG` flags set to false by a temporarily modified probe, all ten functions were judged `works`.
+
+Reach: headless engine on Linux, one unit type per function, the bridge command path with one unit per command. Not covered: the Godot interface (clicks), several selected units, factories and inherited states.
 
 ## Mock bridge
 
