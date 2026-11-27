@@ -31,7 +31,7 @@ Labels: **[Source]** stands so in the code/document (unchecked at runtime) · **
 
 ## 2. Engine and game version
 
-- [Source] The server names engine and game in `Welcome`; values come from the database (`MiscVar.DefaultEngine`, `LastRegisteredZkVersion`; INF `ZkLobbyServer/ZkLobbyServer.cs:66,75`). Which version is required today cannot be determined from the repos [open].
+- [Source] The server names engine and game in `Welcome`; values come from the database (`MiscVar.DefaultEngine`, `LastRegisteredZkVersion`; INF `ZkLobbyServer/ZkLobbyServer.cs:66,75`). Which version is required today **cannot be determined** from the repos [open].
 - Notes: ZkMacOS builds `2026.07.04` and names as rule "the release required by Zero-K" (MAC `sources.lock.json`, wiki engine updates). Zero-K commit of 17 Nov. (#6130, `LuaRules/engine_compat_post.lua`) mentions 2026.07.04 and 2026.09.x as compatibility cases. Neither is proof.
 - [Source] The engine's game server compares network protocol and version string; reference is the first client, a deviation is rejected ("client version ... mismatch"; RE `rts/Net/GameServer.cpp:1934, 2976-2994`). Map and game archives are compared by checksum (RE `rts/Game/PreGame.cpp:~617-660`).
 - Consequence: our test run with **2026.11.06** (marked as prerelease on [GitHub](https://github.com/beyond-all-reason/RecoilEngine/releases)) presumably does not match the Mac fork 2026.07.04. The widget must be rechecked on the target version. [conclusion]

@@ -20,7 +20,7 @@ H=/Users/teambuild/zk-godot-test/headless/src/start-local.sh
 
 Adjustable: `BUILD_JOBS` (1-3, default 2), `MAX_HOURS` (default 8). Log: `headless/state/run-*.log`, last line `DONE rc=<n>`; 75 = game started, 74 = space short, 124 = time limit, 143 = `stop`.
 Result: `headless/work/out/` and `headless/work/logs/`. Space: start from 20 GB free, abort below 5 GB.
-`work/` contains foreign code: read it only via `show` and `export` (sandbox without network, without following links), never via `cat`, `tail` or `scp`. Contents are unchecked data. Before unpacking on the recipient side, check that `tar -tvzf` shows only lines beginning with `-`.
+Foreign code writes to `work/`: read it only via `show` and `export` (sandbox without network, without following links), never via `cat`, `tail` or `scp`. Contents are unchecked data. Before unpacking on the recipient side, check that `tar -tvzf` shows only lines beginning with `-`.
 
 `diag` ends with `BEFUND: bestaetigt` (rc 0, "finding confirmed") or `BEFUND: nicht bestaetigt` (rc 3, "finding not confirmed"); logs: `logs/diag-*.txt`.
 The run `paket-ohne-sdl3` deliberately triggers the error again.

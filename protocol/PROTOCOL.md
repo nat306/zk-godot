@@ -15,7 +15,7 @@ A message is one JSON object per line (UTF-8, line end `\n`). Every message has 
 
 ## Versioning
 
-`protocol_version` is an integer (ADR 0008). New optional fields are allowed without a version jump; new message types, new command types, changed or new required fields and changed meaning raise the version. v2 adds `select`, `command_descs` and the command type `cmd`; `status` `accepted` names `via`, and `units` is missing there when a widget takes over. v3 adds the commander choice before the match starts (`commanders`, `commander`). v4 adds pause (`pause`) and the choice of the start position (`startbox`, `startpos`). v5 adds the life sign (`afk`); factories no longer carry out `repair` in `orders`. v6 adds the control groups (`group`). v6 is not compatible with v5, v5 with v4, v4 with v3, v3 with v2 and v2 with v1; bridge and client are shipped together. Both reject any other `protocol_version` (bridge: `error` `bad_version`; client: warning, discard the message). The field `protocol` in `hello` from v0 is dropped.
+`protocol_version` is an integer (ADR 0008). New optional fields are allowed without a version jump; new message types, new command types, changed or new required fields and changed meaning raise the version. v2 adds `select`, `command_descs` and the command type `cmd`; `status` `accepted` names `via`, and `units` is missing there when a widget takes over. v3 adds the commander choice before the match starts (`commanders`, `commander`). v4 adds pause (`pause`) and the choice of the start position (`startbox`, `startpos`). v5 adds the life sign (`afk`); factories no longer list `repair` in `orders`. v6 adds the control groups (`group`). v6 is not compatible with v5, v5 with v4, v4 with v3, v3 with v2 and v2 with v1; bridge and client are shipped together. Both reject any other `protocol_version` (bridge: `error` `bad_version`; client: warning, discard the message). The field `protocol` in `hello` from v0 is dropped.
 
 ## Coordinates
 
@@ -86,7 +86,7 @@ Optional `sight_grid`: grid of the sight state (`snapshot.sight`). `cell` is the
 
 ### `catalog`
 
-Static data on unit and weapon types. Expected size 50 to 150 KB [**open**]; it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.
+Static data on unit and weapon types. Expected size 50 to 150 KB [open]; it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.
 
 ```json
 {"protocol_version":6,"msg":"catalog","units":{"shieldcon":{"human":"Convict","metal":120,"energy":120,"buildtime":120,"health":780,"footprint":[32,32],"mobile":true,"builder":true,"factory":false,"extractor":false,"build_range":128,"build_options":["staticmex"],"orders":["move","fight","patrol","stop","repair"],"weapons":[],"rank":2,"commander":false,"aircraft":false,"transport":false}},"weapons":{"shieldraid_laser":{"type":"LaserCannon","aoe":8,"color":[1.0,0.8,0.2]}},"menu":{"staticmex":{"tab":"economy","row":1,"col":1}}}
@@ -111,7 +111,7 @@ Static data on unit and weapon types. Expected size 50 to 150 KB [**open**]; it 
 
 `weapons` (key weapon name): `type`, `aoe` (effect radius in elmos), opt. `color` ([r,g,b]).
 
-`menu` (opt.): tab and grid slot as in the Chili integral menu, per `defid` `tab` (`economy`, `defence`, `special`, `factory`, `units_factory`, `units_mobile`), `row`, `col` (from 1), with `units_factory` additionally `factory`. The source is `integral_menu_commands_processed.lua`; loadability and field names are [**open**]. If `menu` is missing, the client arranges entries by the order of `build_options` in six columns.
+`menu` (opt.): tab and grid slot as in the Chili integral menu, per `defid` `tab` (`economy`, `defence`, `special`, `factory`, `units_factory`, `units_mobile`), `row`, `col` (from 1), with `units_factory` additionally `factory`. The source is `integral_menu_commands_processed.lua`; loadability and field names are [open]. If `menu` is missing, the client arranges entries by the order of `build_options` in six columns.
 
 ### `mex_spots`
 
@@ -163,7 +163,7 @@ Choice of the start position before the match starts. The match requires it only
 | `points` | required; start points of the area recommended by the game as `[x, z]`, may also be empty |
 | `chosen` | optional; own position accepted by the game (`valid_startpos`, `Spring.GetTeamStartPosition`). If it is missing at the start of the match, the game sets the commander itself (Zero-K: recommended point) |
 
-Like `commanders`, the bridge reports `startbox` only on change. When the choice ends (match start, spectators), `open` = `false` follows once with empty `boxes` and `points`. How long the choice stays open is determined by the match start: with `startPosType` = 2 the engine waits until all players are ready; Zero-K marks the player as ready himself as soon as he has chosen a position, and starts the match after a countdown; a client must not assume a fixed duration for this [checked headless with `GameStartDelay=15`: without a choice no start after 45 s, start about 18 s after the last choice; `tests/start_check.py`].
+Like `commanders`, the bridge reports `startbox` only on change. When the choice ends (match start, spectators), `open` = `false` follows once with empty `boxes` and `points`. How long the choice stays open is determined by the match start: with `startPosType` = 2 the engine waits until all players are ready; Zero-K marks the player as ready itself as soon as he has chosen a position, and starts the match after a countdown; a client must not assume a fixed duration for this [checked headless with `GameStartDelay=15`: without a choice no start after 45 s, start about 18 s after the last choice; `tests/start_check.py`].
 
 Limit: with `startPosType` = 2 and mod option `fixedstartpos` = `1`, the bridge sends no `startbox`, but it also does not mark the player ready, and no message type does that. The game then stays in the pre-game phase [checked headless: no start after 237 s]. A start script that is played via the bridge must not combine both.
 
@@ -175,7 +175,7 @@ Complete sight state: what is missing is no longer visible.
 {"protocol_version":6,"msg":"snapshot","frame":5400,"economy":{"metal":{"current":212.5,"storage":500,"income":4.2,"expense":3.1,"pull":5.0},"energy":{"current":340.0,"storage":500,"income":6.0,"expense":4.8,"pull":6.5}},"units":[{"id":140,"defid":"factoryshield","team":0,"pos":[1008.0,50.0,3200.0],"dir":0.0,"visibility":"own","hp":1.0,"queue":[{"def":"shieldcon","count":1},{"def":"shieldraid","count":4}],"producing":{"def":"shieldcon","build":0.35}},{"id":233,"defid":"","team":-1,"pos":[2400.0,0.0,2100.0],"dir":0.0,"visibility":"radar"}]}
 ```
 
-Required: `frame`, `units`. Optional `economy` (own team only; `metal` and `energy` with `current`, `storage`, `income`, `expense`, `pull` from `GetTeamResources`; whether `income` contains the overdrive metal is [**open**]).
+Required: `frame`, `units`. Optional `economy` (own team only; `metal` and `energy` with `current`, `storage`, `income`, `expense`, `pull` from `GetTeamResources`; whether `income` contains the overdrive metal is [open]).
 
 Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`, `enemy`, `radar`). Optional according to the sight rules:
 
@@ -227,7 +227,7 @@ The bridge may drop to 5 snapshots per second from 200 units; the client does no
 {"protocol_version":6,"msg":"events","frame":5402,"events":[{"k":"muzzle","pos":[1200.0,60.0,3100.0],"weapon":"shieldraid_laser","unit":312},{"k":"impact","pos":[1350.0,48.0,2990.0],"weapon":"shieldraid_laser"}],"dropped":0}
 ```
 
-Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not made up. Not every weapon triggers events [**open**].
+Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not delivered later. Not every weapon triggers events [open].
 
 ### `command_descs`
 

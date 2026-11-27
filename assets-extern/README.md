@@ -14,9 +14,9 @@ Models: S3O and Collada (strike commander, `strikecom.dae` with `.dae.lua`: Z_UP
 Regenerate (inputs are foreign data, therefore `-I` and unpacking into an own empty folder):
 
 ```
-7zz x -o<leer> <wd>/maps/red_comet.sd7
+7zz x -o<empty> <wd>/maps/red_comet.sd7
 python3 -I tools/zk_assets/convert.py --install <wd> --sdp <wd>/packages/<hash>.sdp \
-  --map-dir <leer>/maps --map-archive <wd>/maps/red_comet.sd7 --out assets-extern [--dry-run]
+  --map-dir <empty>/maps --map-archive <wd>/maps/red_comet.sd7 --out assets-extern [--dry-run]
 ```
 
 Only re-determine the metal patches of an existing folder (writes the manifest and its hash into `HERKUNFT.csv`): `python3 -I tools/zk_assets/spots.py assets-extern [--dry-run]`.

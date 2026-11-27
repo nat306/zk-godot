@@ -38,7 +38,7 @@ Prerequisite: a clone of this repo (`<clone>`) and Godot 4.7 as `/Applications/G
 
 Graphics:
 
-- Original models and terrain lie in `<clone>/assets-extern/`; the client finds the folder there via `../assets-extern` next to `client/`. If `client/` is copied without the rest, pass the folder along: `... --path <client> -- --assets=<path>/assets-extern` (or `ZKG_ASSETS`). Console: `Assets: <path> (26 models, 1 maps)`, otherwise `Assets: keine unter ..., Platzhalter` ("Assets: none under ..., placeholders").
+- Original models and terrain lie in `<clone>/assets-extern/`; the client finds the folder there via `../assets-extern` next to `client/`. If `client/` is copied without the rest, pass the folder along: `... --path <client> -- --assets=<path>/assets-extern` (or `ZKG_ASSETS`). Console: `Assets: <path> (26 Modelle, 1 Karten)` (models, maps), otherwise `Assets: keine unter ..., Platzhalter` ("Assets: none under ..., placeholders").
 - Terrain exists only for **Red Comet** in matching size (6144 x 4096). Every other map shows flat ground; the models appear anyway.
 - Retina: the start window grows by the screen factor; HUD and click area scale with it (untested on the Mac). Other size: `--resolution 1920x1080` before `--`.
 

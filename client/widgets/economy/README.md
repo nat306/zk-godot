@@ -18,8 +18,8 @@ Rights: `zustand`. No keys, no settings.
 - Per row: symbol, stock (whole number), bar stock/storage, storage size, income, expense, balance (income minus expense, red from -0.05).
 - Flashing of the bar and warning sign according to the thresholds below (`rules.gd`); test: `tests/test_economy.py`.
 - Warning sign below the bar, metal on the left, energy on the right, never both; the middle stays free for the hint line. It shows a triangle and a word and lets the mouse through. The bar itself catches the mouse.
-- Without storage, a line with "Kein Lager" (`resbar_no_storage`, "no storage") replaces the bar. It turns red and pulses: without metal storage on a metal warning, without energy storage after the need is covered (see thresholds), independent of the warning sign.
-- Tooltip per row: income, need (demand), construction work (metal) or expenses (energy), stored/storage; if a warning sign is present, the tooltip of the affected row ends with the advice. Short notation from 1000 on with "k".
+- Without storage, a line with "Kein Lager" (`resbar_no_storage`, "no storage") replaces the bar. It turns red and pulses: without metal storage on a metal warning, without energy storage, depending on how the need is covered (see thresholds), independent of the warning sign.
+- Tooltip per row, with the literal lines of `rules.gd:100-106` (English gloss): `Einkommen: ` (income), `Nötig: ` (need), `Bauarbeiten: ` (construction work, metal) or `Ausgaben: ` (expenses, energy), `Gelagert: x / y` (stored / storage) or `Kein Lager` (no storage); if a warning sign is present, the tooltip of the affected row ends with the advice. Short notation from 1000 on with "k".
 
 ## Thresholds
 

@@ -1,6 +1,6 @@
 # Phase plan: usable Godot client for Zero-K
 
-Status 2026-11-26. Status: accepted (user, 2026-11-26, ZKG-3; milestones ZKG-36 to ZKG-43, first platform Mac). Basis: project brief section 7 and the state of the tickets up to ZKG-35.
+As of 2026-11-26. Status: accepted (user, 2026-11-26, ZKG-3; milestones ZKG-36 to ZKG-43, first platform Mac). Basis: project brief section 7 and the state of the tickets up to ZKG-35.
 
 ## Definition of "done" (proposal)
 

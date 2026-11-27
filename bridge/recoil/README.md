@@ -65,8 +65,8 @@ Only what the own alliance would also see in the Zero-K window is passed on.
 - `group` sets control groups with `Spring.SetUnitGroup` (without `add`, the group is first
   emptied via `Spring.GetGroupUnits`; `group` -1 releases it); foreign units never take effect.
   The engine manages the groups; changes made by Zero-K widgets (`unit_start_state.lua`: factory
-  group per Zero-K option, transformation) appear in the snapshot field `group`. `idle` reports
-  the snapshot for finished own units without a command (factory: empty build queue).
+  group per Zero-K option, transformation) appear in the snapshot field `group`. The snapshot reports `idle` for
+  finished own units without a command (factory: empty build queue).
 - `build`: the engine snaps the position in; `status.pos` is decisive. A `staticmex` next to a
   metal spot can be discarded by Zero-K; the client sends the coordinates from `mex_spots`.
 - Range and terrain are checked by the bridge only via `Spring.TestBuildOrder`.

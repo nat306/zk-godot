@@ -159,7 +159,7 @@ assets-extern/
   abgeleitet/{terrain,models}/
 ```
 
-- `HERKUNFT.csv`: `pfad, sha256, quelle (package/archive, version, original path), autor, lizenz (as far as known, otherwise "ungeklaert"), art (original|abgeleitet), abgeleitet_von, werkzeug/aenderung, datum`. A test fails if a file in `assets-extern/` has no line. (The column names are the literal header names and remain unchanged.)
+- `HERKUNFT.csv`: `pfad, sha256, quelle (package/archive, version, original path), autor, lizenz (as far as known, otherwise "ungeklaert"), art (original|abgeleitet), abgeleitet_von, werkzeug/aenderung, datum`. A test fails if a file in `assets-extern/` has no line.
 - Location: repo root, outside `client/` (Godot's `res://`), path configurable in the client (ADR 0003). For an exported client the folder must be attached [open].
 - Own new builds and placeholders do **not** belong here (they stay with the own assets); upgraded or rebuilt derivatives do.
 - Include only the required files, not the whole game package.
