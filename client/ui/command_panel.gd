@@ -5,12 +5,13 @@ extends Control
 const Style := preload("res://widgets/shared/style.gd")
 const Tile := preload("res://widgets/shared/tile.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
+const UiTheme := preload("res://widgets/shared/theme.gd")
 const WorldState := preload("res://state/world_state.gd")
 const Controls := preload("res://input/controls.gd")
 const CELL := Vector2(54, 54)
 const GAP := 4.0
 const PAD := 8.0
-const MARGIN := 8.0  # Abstand zum Bildrand
+const MARGIN := UiTheme.EDGE_GAP  # Abstand zum Bildrand
 const ORDER_SIZE := Vector2(40, 40)
 const ORDER_TINT := {"move": Color(1.0, 0.8, 0.3), "fight": Color(1.0, 0.58, 0.22), "patrol": Color(0.5, 0.75, 1.0),
 	"attack": Color(1.0, 0.4, 0.34), "stop": Color(0.95, 0.35, 0.35), "repair": Color(0.4, 0.95, 0.55)}

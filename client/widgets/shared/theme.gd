@@ -28,3 +28,5 @@ const TILE_RADIUS := 6    # Kacheln
 const SHADOW_SIZE := 9
 const SHADOW_DROP := 3.0
 const EMBOLDEN := 0.6     # fette Schrift aus der Standardschrift
+const EDGE_GAP := 8.0     # Abstand der Menues zum Bildrand und zueinander
+const MENU_WIDTH := 360.0 # Befehlsmenue unten links; die Auswahl steht rechts daneben

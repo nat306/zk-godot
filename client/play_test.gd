@@ -286,11 +286,11 @@ func _run() -> void:
 	_check(state.map_size == Vector2(6144, 4096) and state.map_name == "Red Comet", "Karte aus hello")
 	_check(state.economy["metal"]["storage"] == 500 and main.host.widget("economy").panel.visible,
 		"Ressourcenleiste")
-	_check(_draw_order(["Chip", "Toast", controls.box, main.host.layer, panel, main.selection_panel]),
+	_check(_draw_order(["Chip", "Toast", controls.box, main.host.layer, panel]),
 		"Zeichenreihenfolge: Auswahlrahmen unter den Widgets: %s" % [main.hud.get_children()])
 	_check(state.units[RADAR]["defid"] == "" and not state.units[RADAR].has("hp"), "Radarkontakt ohne Typ und Leben")
 	_check(state.units[COMMANDER]["hp"] > 0.8 and state.units[MEX].has("build"), "Leben und Bauzustand")
-	_check(not panel.visible and not main.selection_panel.visible, "ohne Auswahl keine Menues")
+	_check(not panel.visible and not _selection().visible, "ohne Auswahl keine Menues")
 	await _unknown_type()
 	await _smoothness()
 
@@ -310,6 +310,7 @@ func _run() -> void:
 	_check(state.selected == [COMMANDER] + RAIDS, "Shift-Klick ergaenzt: %s" % [state.selected])
 	_check(panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"], "gemeinsame Befehle: %s" % [panel.order_tiles.keys()])
 	await _shot("2-gruppe")
+	await _selection_clicks()
 	await _click(_screen(COMMANDER), MOUSE_BUTTON_LEFT, {"shift": true})
 	_check(state.selected == RAIDS, "Shift-Klick entfernt")
 	await _click(_screen(RAIDS[1]))
@@ -463,6 +464,11 @@ func _run() -> void:
 	_check(_last().get("front") == true, "Alt reiht vorn ein")
 	await _until(func(): return state.units[FACTORY].get("producing", {}).get("def") == "shieldcon" \
 		and panel.build_tiles["shieldcon"].progress > 0.0, "Fortschritt aus producing")
+	var info := _selection()
+	var made: Dictionary = state.units[FACTORY]["producing"]
+	_check(info.tiles.has(-1) and info.single.get("name") == state.catalog.human(state.units[FACTORY]["defid"]) \
+		and info.tiles.has(0) and info.tiles[0].count > 0 and info.tiles[0].progress >= 0.0 and made["def"] == "shieldcon",
+		"Auswahlfenster: Werte und Warteschlange der Fabrik")
 	await _shot("9-fabrik")
 	_check(rejected.is_empty(), "keine Ablehnung: %s" % [rejected])
 	_check(sent.all(func(m): return accepted.has(m["id"]) or m == sent.back()), "alle Befehle angenommen")
@@ -474,6 +480,8 @@ func _run() -> void:
 	_check(state.result == "won" and ending.visible and ending.title == "Sieg", "Sieg angezeigt")
 	_check(ending.size == get_viewport().get_visible_rect().size, "Spielende fuellt das Bild: %s" % [ending.size])
 	_check(not panel.visible, "Befehlsmenue geschlossen")
+	_check(_selection().visible and _selection().position.x == panel.MARGIN,
+		"ohne Befehlsmenue steht die Auswahl am linken Rand: %s" % [_selection().position])
 	before = sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
 	await _key(KEY_S)
@@ -509,6 +517,34 @@ func _draw_order(parts: Array) -> bool:
 		last = node.get_index()
 	return true
 
+func _selection() -> Control:
+	return main.host.widget("selection").panel
+
+# Auswahlfenster (Widget selection) bei gemischter Auswahl: Lage, Anzahl, Leben, Klick und Shift-Klick je Typ.
+func _selection_clicks() -> void:
+	var window := _selection()
+	var raid: String = state.units[RAIDS[0]]["defid"]
+	var chief: String = state.units[COMMANDER]["defid"]
+	var both: Array = state.selected.duplicate()
+	_check(window.visible and window.tiles.keys().size() == 2 and window.tiles[raid].count == RAIDS.size() \
+		and window.tiles[chief].count == 1 and window.tiles[raid].health > 0.0, "je Typ eine Kachel mit Anzahl und Leben")
+	_check(panel.size.x == window.UiTheme.MENU_WIDTH \
+		and window.position.x == panel.position.x + panel.size.x + panel.MARGIN \
+		and window.position.y + window.size.y == get_viewport().get_visible_rect().size.y - panel.MARGIN,
+		"Auswahl rechts neben dem Befehlsmenue: %s %s" % [window.position, panel.size])
+	await _click(window.tiles[raid].get_global_rect().get_center(), MOUSE_BUTTON_RIGHT)
+	_check(state.selected == both, "Rechtsklick auf die Kachel aendert nichts")
+	await _click(window.tiles[raid].get_global_rect().get_center())
+	_check(state.selected == RAIDS, "Kachel waehlt nur diesen Typ: %s" % [state.selected])
+	state.select(both)
+	await _frames()
+	await _click(window.tiles[raid].get_global_rect().get_center(), MOUSE_BUTTON_LEFT, {"shift": true})
+	_check(state.selected == [COMMANDER], "Shift-Klick auf die Kachel waehlt den Typ ab: %s" % [state.selected])
+	_check(window.tiles.has(-1) and window.single.get("health", -1.0) == state.units[COMMANDER]["hp"],
+		"Einzelauswahl zeigt das Leben")
+	state.select(both)
+	await _frames()
+
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
@@ -516,7 +552,7 @@ func _unknown_type() -> void:
 		"team": 0, "pos": [1000.0, 0.0, 3240.0], "dir": 0.0, "visibility": "own", "hp": 0.5}})
 	state.select([900001])
 	await _frames()
-	_check(view.views.has(900001) and panel.visible and main.selection_panel.visible \
+	_check(view.views.has(900001) and panel.visible and _selection().visible \
 		and panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"] and panel.build_tiles.is_empty(),
 		"unbekannter Typ als Platzhalter bedienbar")
 	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": 900001, "reason": "left_view"})

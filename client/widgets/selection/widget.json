@@ -1,0 +1,14 @@
+{
+	"id": "selection",
+	"api": 1,
+	"platz": "selection",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten", "bilder"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_selections_and_cursortip.lua"],
+		"version": "v1.14.10.3"
+	}
+}
