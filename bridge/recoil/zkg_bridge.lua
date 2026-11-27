@@ -43,6 +43,12 @@ local MAX_EVENTS = 256                -- Ereignisse je Nachricht
 local MAX_PARAMS = 8                  -- Parameter je cmd
 local MAX_DESCS = 128                 -- Eintraege je command_descs
 local MAX_TEXT = 256                  -- Bytes je Name, Tooltip, Zustandstext
+local SIGHT_INTERVAL = 0.25           -- Sichtgitter: hoechstens ein Durchgang und eine Meldung je Intervall
+local SIGHT_BUDGET = 0.001            -- Sekunden Abtastzeit je Update
+local SIGHT_MIN_CELL = 64             -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
+local SIGHT_MAX_CELLS = 128           -- bei dem keine Achse mehr Zellen hat
+local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 
 local client = nil
@@ -65,6 +71,14 @@ local winners = nil                   -- nur wenn GameOver in dieser Verbindung 
 local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
 local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local events, eventMuzzles, eventsDropped = {}, {}, 0
+
+-- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
+-- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
+local function newSight()
+  return { rows = {}, sent = nil, row = nil, passes = 0, time = 0, longest = 0,
+           sincePass = SIGHT_INTERVAL, sinceSend = SIGHT_INTERVAL }
+end
+local sight = newSight()
 
 -- Spieldaten, einmal je Widget-Lauf
 local catalogCache = nil
@@ -89,6 +103,7 @@ local function resetSession()
   lastGame, winners = nil, nil
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   events, eventMuzzles, eventsDropped = {}, {}, 0
+  sight = newSight()
   sinceStatus, sinceSnapshot, sinceMex = 0, 0, 0
 end
 
@@ -275,6 +290,86 @@ local function sendStatus()
 end
 
 ---------------------------------------------------------------------------
+-- Sichtgitter der eigenen Allianz
+---------------------------------------------------------------------------
+
+local function sightGrid()
+  local cell = SIGHT_MIN_CELL
+  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_MAX_CELLS do cell = cell + 32 end
+  return cell, math.ceil(Game.mapSizeX / cell), math.ceil(Game.mapSizeZ / cell)
+end
+
+-- Eine Zeile: je Zelle 1 Sicht, 2 Radar, 4 eigener Stoersender, zwei Zellen je Zeichen. Das Ally-Team
+-- steht immer dabei: ohne Argument gilt das Leserecht, und das ist bei Zuschauern mit Vollsicht
+-- die Vereinigung aller Allianzen.
+local function sightRow(row, allyTeam, cell, cols)
+  local z = math.min((row + 0.5) * cell, Game.mapSizeZ - 1)
+  local chars, first = {}, nil
+  for col = 0, cols - 1 do
+    local x = math.min((col + 0.5) * cell, Game.mapSizeX - 1)
+    local _, los, radar, jammer = Spring.GetPositionLosState(x, 0, z, allyTeam)
+    local value = (los and 1 or 0) + (radar and 2 or 0) + (jammer and 4 or 0)
+    if first then
+      local index = 8 * first + value + 1
+      chars[#chars + 1] = SIGHT_CHARS:sub(index, index)
+      first = nil
+    else
+      first = value
+    end
+  end
+  if first then chars[#chars + 1] = SIGHT_CHARS:sub(8 * first + 1, 8 * first + 1) end
+  return table.concat(chars)
+end
+
+-- Zeitgeteilt: je Update Zeilen reihum, bis das Budget fuer eine weitere nicht mehr reicht.
+local function sampleSight(dt)
+  local allyTeam = Spring.GetMyAllyTeamID()
+  if allyTeam ~= sight.allyTeam then
+    sight = newSight() -- Zuschauer wechselt die Allianz: nichts vom alten Stand mischen, wieder volles Gitter
+    sight.allyTeam = allyTeam
+  end
+  sight.sincePass = sight.sincePass + dt
+  sight.sinceSend = sight.sinceSend + dt
+  if not sight.row then
+    if sight.sincePass < SIGHT_INTERVAL then return end
+    sight.row, sight.sincePass = 0, 0
+  end
+  local cell, cols, rows = sightGrid()
+  local clock = Spring.GetTimerMicros or Spring.GetTimer
+  local started, used, done = clock(), 0, 0
+  repeat
+    sight.rows[sight.row + 1] = sightRow(sight.row, allyTeam, cell, cols)
+    sight.row, done = sight.row + 1, done + 1
+    used = Spring.DiffTimers(clock(), started, false, Spring.GetTimerMicros and true or false)
+  until sight.row >= rows or used + used / done > SIGHT_BUDGET
+  sight.time, sight.longest = sight.time + used, math.max(sight.longest, used)
+  if sight.row >= rows then
+    sight.row, sight.passes = nil, sight.passes + 1
+    if sight.passes == SIGHT_REPORT then
+      Spring.Echo(string.format(
+        "ZKG Bridge: Sichtgitter %dx%d, Zelle %d: %.2f ms je Durchgang, laengstes Update %.2f ms",
+        cols, rows, cell, 1000 * sight.time / sight.passes, 1000 * sight.longest))
+    end
+  end
+end
+
+-- Feld sight des naechsten Snapshots oder nil: erst das volle Gitter, dann nur geaenderte Zeilen.
+-- Verglichen wird mit dem zuletzt Eingereihten: ein ausgelassener Snapshot verschiebt die Differenz nur.
+local function takeSight()
+  if sight.sinceSend < SIGHT_INTERVAL or (not sight.sent and sight.passes == 0) then return nil end
+  local full, sent, changed = not sight.sent, sight.sent or {}, {}
+  for i, text in ipairs(sight.rows) do
+    if sent[i] ~= text then
+      changed[#changed + 1] = jsonList({ jsonNum(i - 1), jsonStr(text) })
+      sent[i] = text
+    end
+  end
+  if #changed == 0 then return nil end
+  sight.sent, sight.sinceSend = sent, 0
+  return jsonObj({ field("rows", jsonList(changed)), field("full", jsonBool(full)) })
+end
+
+---------------------------------------------------------------------------
 -- Spieler und Teams
 ---------------------------------------------------------------------------
 
@@ -318,6 +413,7 @@ local function sendHello()
       teams[#teams + 1] = teamJson(teamID, allyTeam, isAI)
     end
   end
+  local cell, cols, rows = sightGrid()
   queueLine(message("hello", {
     field("engine", jsonStr(Engine and ("Recoil " .. tostring(Engine.version)) or "Recoil")),
     field("game", jsonStr(game)),
@@ -327,6 +423,9 @@ local function sendHello()
     field("my_ally_team", jsonNum(Spring.GetMyAllyTeamID())),
     field("spectator", jsonBool(isSpectator())),
     field("teams", jsonList(teams)),
+    field("sight_grid", jsonObj({
+      field("cell", jsonNum(cell)), field("size", jsonList({ jsonNum(cols), jsonNum(rows) })),
+    })),
   }))
 end
 
@@ -448,6 +547,19 @@ local function weaponJson(wd)
   return jsonObj(fields)
 end
 
+-- Sensorreichweiten in Elmos laut Spieldaten; 0 entfaellt, ohne jeden Wert nil.
+local SENSOR_FIELDS = { { "los", "sightDistance" }, { "radar", "radarDistance" },
+                        { "jammer", "radarDistanceJam" }, { "sonar", "sonarDistance" } }
+
+local function sensorsJson(ud)
+  local fields = {}
+  for _, sensor in ipairs(SENSOR_FIELDS) do
+    local range = ud[sensor[2]]
+    if type(range) == "number" and range > 0 then fields[#fields + 1] = field(sensor[1], jsonNum(range)) end
+  end
+  return #fields > 0 and jsonObj(fields) or nil
+end
+
 local function buildCatalog()
   local started = Spring.GetTimer()
   local ids = catalogTypes()
@@ -470,7 +582,7 @@ local function buildCatalog()
         weapons[#weapons + 1] = field(wd.name, weaponJson(wd))
       end
     end
-    units[#units + 1] = field(ud.name, jsonObj({
+    local entry = {
       field("human", jsonStr(ud.humanName)),
       field("metal", jsonNum(ud.metalCost)),
       field("energy", jsonNum(ud.energyCost)),
@@ -485,7 +597,10 @@ local function buildCatalog()
       field("build_options", jsonStrList(options)),
       field("orders", jsonStrList(ordersOf(ud))),
       field("weapons", jsonStrList(names)),
-    }))
+    }
+    local sensors = sensorsJson(ud)
+    if sensors then entry[#entry + 1] = field("sensors", sensors) end
+    units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
   local menu = menuEntries(inCatalog)
@@ -724,6 +839,8 @@ local function sendSnapshot()
     end
   end
   fields[#fields + 1] = field("units", jsonList(units))
+  local changed = takeSight() -- vor queueLine: eine Trennung dort setzt den Stand zurueck
+  if changed then fields[#fields + 1] = field("sight", changed) end
   queueLine(message("snapshot", fields))
 end
 
@@ -1419,6 +1536,7 @@ function widget:Update(dt)
       sinceStatus = 0
       sendStatus()
     end
+    sampleSight(dt)
     sinceSnapshot = sinceSnapshot + dt
     if sinceSnapshot >= snapshotInterval then
       sinceSnapshot = sinceSnapshot - snapshotInterval

@@ -52,6 +52,7 @@ Die Bridge gibt nur weiter, was der Spieler im Zero-K-Fenster auch sähe. Sicht 
 | `hp` | ja | ja, außer der Einheitentyp verbirgt Schaden (dann fehlt das Feld) | nein | nie |
 | `build` | ja | ja | nein | nie |
 | `queue`, `producing` | nur eigene | nein | nein | nie |
+| Sichtraster (`snapshot.sight`) | Sicht, Radar und Störsender der eigenen Allianz | – | – | Gegnerabdeckung nie |
 | `economy` | nur eigenes Team | nein | – | – |
 | Mündungsfeuer | ja | wenn der Mündungsort in Sicht ist | nein | nie |
 | Einschlag | ja, auch im Nebel wie im Zero-K-Fenster | wenn der Einschlagsort in Sicht ist | – | nie |
@@ -68,10 +69,12 @@ Die Beispiele sind gekürzt; vollständige Nachrichten stehen in `examples/`.
 ### `hello`
 
 ```json
-{"protocol_version":2,"msg":"hello","engine":"Recoil 2026.07.04","game":"Zero-K v1.14.10.3","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}]}
+{"protocol_version":2,"msg":"hello","engine":"Recoil 2026.07.04","game":"Zero-K v1.14.10.3","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}],"sight_grid":{"cell":64,"size":[96,64]}}
 ```
 
 Pflicht: `engine`, `game`, `map` (Strings), `map_size`, `my_team` (-1 bei Zuschauern), `my_ally_team`, `spectator`, `teams`. `teams` enthält alle Teams ohne Gaia mit `id`, `ally_team`, `color` ([r,g,b], 0..1), `name`, `ai`.
+
+Opt. `sight_grid`: Raster des Sichtstands (`snapshot.sight`). `cell` ist die Zellgröße in Elmos, das kleinste Vielfache von 32 ab 64, bei dem keine Achse mehr als 128 Zellen hat; `size` ist `[Spalten, Zeilen]`, je `map_size` durch `cell`, aufgerundet. Fehlt es, liefert die Bridge kein Sichtraster.
 
 ### `catalog`
 
@@ -93,6 +96,7 @@ Statische Daten zu Einheiten- und Waffentypen. Erwartete Größe 50 bis 150 KB [
 | `build_options` | baubare `defid` |
 | `orders` | Befehle, die der Typ annimmt: `move`, `fight`, `patrol` bei `canMove` (auch Fabriken: Sammelpunkt); `attack` mit Waffen und `canAttack`; `repair` bei `canRepair` bzw. Bauer; `stop` immer |
 | `weapons` | Waffennamen |
+| `sensors` (opt.) | Reichweiten in Elmos laut Spieldaten: `los`, `radar`, `jammer`, `sonar`; Werte 0 entfallen, ohne jeden Wert fehlt das Feld. Es sind Typwerte: Änderungen an einer einzelnen Einheit meldet die Bridge nicht. Zero-K setzt manche erst im Spiel (gemessen: Commander `dyntrainer_strike_base` mit Radar 1800, laut Spieldaten 0) |
 
 `weapons` (Schlüssel Waffenname): `type`, `aoe` (Wirkradius in Elmos), opt. `color` ([r,g,b]).
 
@@ -133,6 +137,18 @@ Einheit, Pflicht: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `all
 | `build` | Baufortschritt 0..1, nur solange im Bau |
 | `queue` | nur eigene Fabriken: `{def, count}` in Reihenfolge, gleiche Nachbarn zusammengefasst |
 | `producing` | nur eigene Fabriken mit laufendem Bau: `{def, build}` |
+
+#### Sichtraster `sight`
+
+```json
+{"protocol_version":2,"msg":"snapshot","frame":5409,"units":[],"sight":{"rows":[[12,"AAJJbbAA"],[13,"AJbbbbJA"]],"full":false}}
+```
+
+Opt. `sight`: Abdeckung der eigenen Allianz im Raster `hello.sight_grid`. `rows` enthält `[Zeile, Text]` in aufsteigender Folge; Zeile 0 liegt am Nordrand (z = 0), Spalte 0 am Westrand. (Das Beispiel ist gekürzt: eine echte Zeile hat `ceil(Spalten / 2)` Zeichen.) Jedes Zeichen aus `A–Z a–z 0–9 + /` steht für zwei Zellen: Stelle im Alphabet = 8 × westliche Zelle + östliche Zelle; bei ungerader Spaltenzahl ist die letzte östliche Zelle 0. Zellwert (Bits): 1 in Sicht, 2 von Radar erfasst, 4 im eigenen Störsender; gemessen in der Zellmitte am Boden (y = 0).
+
+`full` `true`: alle Zeilen, der Client ersetzt seinen Stand. Das ist je Verbindung die erste Meldung mit `sight` (auch nach jedem Reconnect). `full` `false`: nur geänderte Zeilen, der Rest gilt weiter. Höchstens eine Meldung je 0,25 s und nur bei Änderung; die Zeilen eines Standes können bis zu einem Durchgang (etwa 0,25 s) auseinanderliegen. Ein Snapshot ohne `sight` heißt: unverändert. Bis zum ersten vollen Raster ist die Abdeckung unbekannt. Wechselt ein Zuschauer die Allianz, folgt erneut ein volles Raster; `sight_grid` bleibt.
+
+Die Bridge fragt `Spring.GetPositionLosState` immer mit dem eigenen Ally-Team; ohne Argument meldet die Engine einem Zuschauer mit Vollsicht überall alles. Ihre Werte (Recoil 2026.11.06, `tests/couple_run.py sight`): (in Sicht oder Radar, in Sicht, von Radar erfasst, im Störsender) für das gefragte Ally-Team; ein gegnerischer Störsender erscheint nicht und nimmt der eigenen Radarabdeckung nichts. Die Radarfläche ist nicht überall der volle Kreis aus `sensors`. „Schon erkundet“ ist nicht Teil des Protokolls; der Client kann es aus Bit 1 sammeln.
 
 Die Bridge darf ab 200 Einheiten auf 5 Snapshots je Sekunde zurückgehen; der Client verlässt sich nicht auf eine feste Rate.
 
@@ -273,4 +289,4 @@ Bei `cmd` mit Einheitenziel folgt `bad_target_unit` auch nach `not_capable`, an 
 
 ## Beispiele
 
-Siehe `examples/`. Die Dateien passen zum Anfangsstand der Mock-Szene `skirmish`.
+Siehe `examples/`. Die Dateien passen zum Anfangsstand der Mock-Szene `skirmish`; `hello_sight.json` und `snapshot_sight.json` (erste Meldung mit geänderten Zeilen) stammen aus der Szene `sight`.

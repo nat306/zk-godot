@@ -38,6 +38,8 @@ ORDERED = ["bad_json", "bad_version", "bad_message", "bad_id", "duplicate_id", "
 DESC = {"id": NUM, "name": STR, "action": STR, "type": STR, "tooltip": STR, "hidden": BOOL, "disabled": BOOL,
         "source": STR, "units": LIST}
 EXTRA = ["line_too_long", "internal"]
+SENSORS = {"los", "radar", "jammer", "sonar"}
+SIGHT_VALUES = {c: divmod(i, 8) for i, c in enumerate(mb.SIGHT_CHARS)}  # Zeichen -> zwei Zellwerte
 
 def check_unit(u, name):
     if UNIT - u.keys(): return ["%s: Einheit unvollstaendig" % name]
@@ -56,6 +58,42 @@ def check_unit(u, name):
         errs.append("%s: producing" % name)
     return errs
 
+def is_count(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+def check_sight_grid(g, map_size):
+    if not (isinstance(g, dict) and is_count(g.get("cell")) and isinstance(g.get("size"), list)
+            and len(g["size"]) == 2 and all(map(is_count, g["size"]))): return False
+    cell = g["cell"]
+    return (cell >= 64 and cell % 32 == 0 and all(1 <= n <= 128 for n in g["size"])
+            and g["size"] == [-(-side // cell) for side in map_size]
+            and (cell == 64 or max(map_size) > (cell - 32) * 128))
+
+def check_sight_form(sight):
+    """Form ohne Rastergroesse: Zeilennummern aufsteigend, gleich lange Zeilen aus dem Alphabet."""
+    if not (isinstance(sight, dict) and isinstance(sight.get("full"), bool) and isinstance(sight.get("rows"), list)
+            and sight["rows"]): return False
+    if not all(isinstance(r, list) and len(r) == 2 and is_count(r[0]) and isinstance(r[1], str) and r[1]
+               and set(r[1]) <= set(SIGHT_VALUES) for r in sight["rows"]): return False
+    numbers = [r[0] for r in sight["rows"]]
+    return numbers == sorted(set(numbers)) and numbers[-1] < 128 and len({len(r[1]) for r in sight["rows"]}) == 1 \
+        and (not sight["full"] or numbers == list(range(len(numbers))))
+
+def apply_sight(cells, sight, size):
+    """Traegt eine Meldung in cells (Zeile -> Zellwerte) ein, geprueft gegen die Rastergroesse aus hello."""
+    cols, rows = size
+    assert check_sight_form(sight), sight
+    if sight["full"]:
+        assert len(sight["rows"]) == rows, len(sight["rows"])
+        cells.clear()
+    else:
+        assert len(cells) == rows, "Differenz ohne volles Raster"
+    for row, text in sight["rows"]:
+        values = [v for c in text for v in SIGHT_VALUES[c]]
+        assert row < rows and len(text) == (cols + 1) // 2 and not any(values[cols:]), (row, text)
+        cells[row] = values[:cols]
+    return cells
+
 def check(msg, name):
     version = msg.get("protocol_version")
     errs = [] if version == 2 and not isinstance(version, bool) else ["%s: protocol_version" % name]
@@ -70,8 +108,15 @@ def check(msg, name):
         if "protocol" in msg or len(msg["map_size"]) != 2: errs.append("%s: hello" % name)
         if any({"id", "ally_team", "color", "name", "ai"} - t.keys() for t in msg["teams"]):
             errs.append("%s: teams" % name)
+        if "sight_grid" in msg and not check_sight_grid(msg["sight_grid"], msg["map_size"]):
+            errs.append("%s: sight_grid" % name)
     elif kind == "catalog":
         if any(TYPE - t.keys() for t in msg["units"].values()): errs.append("%s: Einheitentyp" % name)
+        for t in msg["units"].values():
+            v = t.get("sensors")
+            if "sensors" in t and not (isinstance(v, dict) and v and set(v) <= SENSORS and all(
+                    isinstance(n, NUM) and not isinstance(n, bool) and n > 0 for n in v.values())):
+                errs.append("%s: sensors" % name)
         if any({"type", "aoe"} - w.keys() for w in msg["weapons"].values()): errs.append("%s: Waffe" % name)
         if any({"tab", "row", "col"} - e.keys() for e in msg.get("menu", {}).values()):
             errs.append("%s: menu" % name)
@@ -82,6 +127,7 @@ def check(msg, name):
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
+        if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)
         if "economy" in msg and any({"current", "storage", "income", "expense", "pull"} - msg["economy"].get(r, {}).keys()
                                     for r in ("metal", "energy")):
             errs.append("%s: economy" % name)
@@ -137,6 +183,17 @@ def test_examples_match_mock():
     assert all_["game_over"] == mb.create("skirmish").end("won")
     b = mb.create("skirmish")
     assert all_["command_descs"] == json.loads(mb.line(b.handle(mb.line(all_["select"]))))
+    b = mb.create("sight")
+    assert all_["hello_sight"] == json.loads(mb.line(b.hello()))
+    assert sight_diff(b) == all_["snapshot_sight"]
+
+def sight_diff(b):
+    """Erste Meldung mit geaenderten Zeilen der Szene sight (Beispiel snapshot_sight)."""
+    b.tick()
+    for _ in range(mb.SIGHT_TICKS):
+        b.step(20)
+        m = next(m for m in b.tick() if m["msg"] == "snapshot")
+        if "sight" in m: return json.loads(mb.line(m))
 
 def test_command_examples_accepted():
     """Alle Befehlsbeispiele werden in seq-Reihenfolge von der Szene skirmish angenommen."""
@@ -177,7 +234,93 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
            {k: v for k, v in examples()["status_accepted"].items() if k != "via"},
            {**examples()["command_descs"], "units": []},
            {k: v for k, v in examples()["command_cmd"].items() if k != "cmd"}]
+    hello, catalog = examples()["hello_sight"], examples()["catalog"]
+    bad += [{**hello, "sight_grid": g} for g in (
+        {"cell": 64}, {"cell": 32, "size": [192, 128]}, {"cell": 96, "size": [64, 43]},
+        {"cell": 64, "size": [96, 65]})]
+    bad += [{**catalog, "units": {"shieldraid": {**catalog["units"]["shieldraid"], "sensors": v}}} for v in (
+        {}, {"los": 0}, {"sight": 560}, {"los": "560"})]
+    bad += [{**snap, "sight": v} for v in (
+        {"rows": [[0, "AA"]]}, {"rows": [], "full": False}, {"rows": [[0, "A="]], "full": False},
+        {"rows": [[1, "AA"], [0, "AA"]], "full": False}, {"rows": [[0, "AA"], [0, "AA"]], "full": False},
+        {"rows": [[1, "AA"]], "full": True}, {"rows": [[0, "AA"], [1, "A"]], "full": False},
+        {"rows": [[128, "AA"]], "full": False})]
     for m in bad: assert check(m, "x"), m
+
+# ---- Sichtraster
+
+def uncovered(b, cells, cell):
+    """Gesetzte Bits ohne Abdeckung durch eine Einheit der eigenen Allianz und fehlende Bits mit Abdeckung.
+    Rechnet unabhaengig vom Mock ueber alle Zellen."""
+    team_of = {t["id"]: t["ally_team"] for t in b.hello()["teams"]}
+    mine = b.hello()["my_ally_team"]
+    own = [(u["pos"], b.types[u["defid"]].get("sensors", {})) for u in b.units.values()
+           if u["visibility"] in ("own", "ally") and team_of.get(u["team"]) == mine]
+    wrong = []
+    for row, values in cells.items():
+        for col, value in enumerate(values):
+            x, z = (col + 0.5) * cell, (row + 0.5) * cell
+            want = 0
+            for name, bit in (("los", 1), ("radar", 2), ("jammer", 4)):
+                if any((x - p[0]) ** 2 + (z - p[2]) ** 2 <= s.get(name, -1) ** 2 for p, s in own if name in s):
+                    want |= bit
+            if value != want: wrong.append((col, row, value, want))
+    return wrong
+
+def test_mock_sight_rules():
+    """Keine Zelle ohne Abdeckung der eigenen Allianz; volles Raster einmal, dann nur geaenderte Zeilen,
+    hoechstens jede dritte Meldung."""
+    for spectator in (False, True):
+        b = mb.create("sight", spectator=spectator)
+        grid = b.hello()["sight_grid"]
+        assert grid == {"cell": 64, "size": [96, 64]}
+        cells, sent = {}, []
+        for i in range(40):
+            snap = next(m for m in b.tick() if m["msg"] == "snapshot")
+            assert not check(snap, "mock"), check(snap, "mock")
+            if "sight" in snap:
+                before = {k: list(v) for k, v in cells.items()}
+                apply_sight(cells, snap["sight"], grid["size"])
+                assert snap["sight"]["full"] == (not sent)
+                assert not sent or all(before[row] != cells[row] for row, _ in snap["sight"]["rows"])
+                assert not uncovered(b, cells, grid["cell"]), uncovered(b, cells, grid["cell"])[:5]
+                sent.append((i, len(snap["sight"]["rows"])))
+            b.step(20)
+        assert sent[0] == (0, 64) and len(sent) > 5, sent
+        assert all(b2[0] - a[0] >= mb.SIGHT_TICKS and b2[1] < 64 for a, b2 in zip(sent, sent[1:])), sent
+        values = {v for row in cells.values() for v in row}
+        assert 0 in values and all(any(v & bit for v in values) for bit in (1, 2, 4)), values
+        # Gegner (Sicht- und Radarkontakte) tragen nichts bei: ohne sie dasselbe Raster.
+        full = b.sight_rows()
+        for uid in [i for i, u in b.units.items() if u["visibility"] in ("enemy", "radar")]: del b.units[uid]
+        assert b.sight_rows() == full
+
+def test_mock_sight_check_rejects():  # Negativ: die Regelpruefung findet fremde Abdeckung
+    b = mb.create("sight")
+    size, cell = b.hello()["sight_grid"]["size"], b.hello()["sight_grid"]["cell"]
+    snap = next(m for m in b.tick() if m["msg"] == "snapshot")
+    cells = apply_sight({}, snap["sight"], size)
+    leak = {k: list(v) for k, v in cells.items()}
+    leak[int(1900 // cell)][int(2048 // cell)] |= 1  # Sicht am Standort eines Gegners
+    assert uncovered(b, leak, cell)
+    b.units[mb.ENEMY]["visibility"] = "own"  # Fehler im Mock: Gegner zaehlt als eigene Quelle
+    foreign = apply_sight({}, {"full": True, "rows": [[i, t] for i, t in enumerate(b.sight_rows())]}, size)
+    assert uncovered(b, foreign, cell)
+    for bad in ({"full": False, "rows": [[0, "A" * 48]]}, {"full": True, "rows": [[0, "A" * 48]]}):
+        try:
+            apply_sight({}, bad, size)
+        except AssertionError:
+            continue
+        raise AssertionError(bad)
+
+def test_mock_sight_grid_sizes():
+    assert mb.sight_grid((6144, 4096)) == (64, 96, 64)
+    assert mb.sight_grid((8192, 8192)) == (64, 128, 128)
+    assert mb.sight_grid((8704, 4096)) == (96, 91, 43)
+    assert mb.sight_grid((16384, 16384)) == (128, 128, 128)
+    for size in ((6144, 4096), (8704, 4096), (16384, 512)):
+        cell, cols, rows = mb.sight_grid(size)
+        assert check_sight_grid({"cell": cell, "size": [cols, rows]}, size), size
 
 # ---- Befehle und Fehlercodes im Prozess
 
@@ -587,6 +730,23 @@ def test_mock_game_over_switch():
     assert m["result"] == "lost" and sum(x["msg"] == "snapshot" for x in c.seen) == 5, m
     assert c.ask(command("late", 1))["code"] == "not_running"
     c.drain(); c.close()
+
+def test_mock_sight_reconnect():
+    """Jede neue Verbindung beginnt mit sight_grid und dem vollen Raster; ohne Szene sight kein Feld."""
+    for _ in range(2):
+        c = Client(12, 0.02, "--scene", "sight")
+        grid, cells, full = None, {}, []
+        while len(full) < 2:
+            m = c.read()
+            if m["msg"] == "hello": grid = m["sight_grid"]
+            if "sight" in m:
+                full.append(m["sight"]["full"])
+                apply_sight(cells, m["sight"], grid["size"])
+        assert full == [True, False], full
+        c.drain(); c.close()
+    for scene in ("skirmish", "showcase", "army", None):
+        b = mb.create(scene)
+        assert "sight_grid" not in b.hello() and all("sight" not in m for _ in range(4) for m in b.tick()), scene
 
 def test_mock_line_limit():
     c = Client(100, 0.02, "--scene", "skirmish")
