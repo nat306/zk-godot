@@ -4,6 +4,7 @@ extends Node
 # Ansichten beziehen sich auf Einheiten nach defid (Mock-Szene: tests/mock_bridge.py --scene showcase).
 
 const WorldState := preload("res://state/world_state.gd")
+const Stage := preload("res://shots_stage.gd")
 const IMAGE_SIZE := Vector2i(1920, 1080)  # unabhaengig von Fenster und Bildschirm
 const SETTLE := 1.6  # Sekunden je Ansicht (Schatten, Gangbild)
 const TIMEOUT := 60.0
@@ -30,6 +31,24 @@ const VIEWS := [
 	["6-wie-zkg32-nah", "own", 260.0, 0.0, 40.0, Vector3.ZERO],
 	["7-uebersicht", "overview", 0.0, 0.0, -1.0, Vector3.ZERO],
 ]
+# Staged battle (mock scene "battle"), taken only when ZKG_SHOTS_STAGE=1: name -> [eye, target]. "showcase-*"
+# pictures are hero shots with their own sun and depth of field (SUN, DOF).
+const BATTLE := {
+	"8-gefecht": [Vector3(720.0, 330.0, 3400.0), Vector3(1230.0, 70.0, 2990.0)],
+	"9-basis": [Vector3(760.0, 330.0, 3900.0), Vector3(1130.0, 75.0, 3550.0)],
+	"showcase-front": [Vector3(840.0, 150.0, 3190.0), Vector3(1270.0, 82.0, 2945.0)],
+	"showcase-duell": [Vector3(1010.0, 125.0, 2870.0), Vector3(1200.0, 90.0, 3060.0)],
+	"showcase-basis": [Vector3(830.0, 170.0, 3760.0), Vector3(1180.0, 95.0, 3520.0)],
+	"showcase-schlacht": [Vector3(1720.0, 520.0, 3420.0), Vector3(1170.0, 70.0, 3030.0)],
+}
+# Hero shots: name -> [direction towards the sun, sun colour, energy]
+const SUN := {
+	"showcase-front": [Vector3(-0.35, 0.34, -0.87), Color(1.0, 0.62, 0.38), 2.4],
+	"showcase-duell": [Vector3(0.9, 0.3, -0.3), Color(1.0, 0.66, 0.42), 2.3],
+	"showcase-basis": [Vector3(0.85, 0.28, -0.45), Color(1.0, 0.58, 0.36), 2.2],
+}
+const DOF := ["showcase-front", "showcase-duell", "showcase-basis"]
+
 # Nahaufnahmen je Modellart: Abstand nach Modellgroesse (Abstand = Faktor * Radius), leicht von vorn seitlich.
 const CLOSE := ["dyntrainer_recon_base", "dyntrainer_strike_base", "dyntrainer_assault_base", "dyntrainer_support_base",
 	"dyntrainer_knight_base", "shieldassault", "shieldskirm", "shieldriot", "shieldaa", "shieldarty", "shieldfelon",
@@ -42,6 +61,7 @@ var controls: Node
 var hud: CanvasLayer
 var folder := ""
 var time := 0.0
+var _sun_default := []  # sun of the map before a hero shot turned it
 var running := false
 
 func setup(world: WorldState, world_view: Node3D, input: Node, ui: CanvasLayer, out: String) -> void:
@@ -81,7 +101,9 @@ func _run() -> void:
 	hud.visible = false
 	view.overlay.get_child(1).visible = false  # keine Lebensbalken in Bildvergleichen
 	if _image_size() == IMAGE_SIZE:
-		get_viewport().msaa_3d = Viewport.MSAA_8X  # hoechste hier verfuegbare Kantenglaettung
+		# Highest anti-aliasing by default; ZKG_SHOTS_MSAA=2|4 for slow software renderers.
+		get_viewport().msaa_3d = {"2": Viewport.MSAA_2X, "4": Viewport.MSAA_4X}.get(
+			OS.get_environment("ZKG_SHOTS_MSAA"), Viewport.MSAA_8X)
 	else:
 		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
@@ -92,15 +114,32 @@ func _run() -> void:
 	for defid in CLOSE:
 		# Solar: von der anderen Seite, sonst steht ein Windrad im Bild.
 		views.append(["n-" + defid, defid, -3.4, -60.0 if defid == "energysolar" else 30.0, 20.0, Vector3.ZERO])
+	var staged := OS.get_environment("ZKG_SHOTS_STAGE") != ""
+	if staged:
+		for name in BATTLE:
+			views.append([name, "battle", 0.0, 0.0, 0.0, Vector3.ZERO])
 	var only := OS.get_environment("ZKG_SHOTS_ONLY")
 	if only != "":
 		views = views.filter(func(v): return v[0] in only.split(","))
+	if staged:
+		await get_tree().create_timer(_settle()).timeout
+		get_parent().set_process(false)  # holds units, effects and camera
+		Stage.run(view)
+	var hero: bool = view.get("lights") != null and preload_tier() == 3
+	if hero and _image_size() == IMAGE_SIZE:
+		get_viewport().scaling_3d_scale = 1.5  # supersampling, far beyond what a game would spend
+		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+		RenderingServer.directional_shadow_atlas_set_size(8192, false)
 	for v in views:
 		if not _aim(v):
 			print("SHOTS skip %s: Bezug %s fehlt" % [v[0], v[1]])
 			continue
-		await get_tree().create_timer(SETTLE).timeout
+		if staged:
+			_light_for(v[0])
+		await get_tree().create_timer(_settle()).timeout
 		await RenderingServer.frame_post_draw
+		var times := await _frame_times()
 		var image := get_viewport().get_texture().get_image()
 		var path: String = folder.path_join(v[0] + ".png")
 		if image.save_png(path) == OK:
@@ -115,6 +154,8 @@ func _run() -> void:
 		info["renderer"] = "%s / %s / %s" % [RenderingServer.get_current_rendering_method(),
 			RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version()]
 		info["terrain"] = view.has_terrain()
+		info["staged"] = staged
+		info["cost"] = times
 		var f := FileAccess.open(folder.path_join(v[0] + ".json"), FileAccess.WRITE)
 		f.store_string(JSON.stringify(info, " "))
 		f.close()
@@ -122,8 +163,62 @@ func _run() -> void:
 	print("SHOTS OK %d/%d" % [ok, views.size()])
 	get_tree().quit(0)
 
+# ZKG_SHOTS_SETTLE=<seconds>: a software renderer needs seconds per frame and the engine counts at most a short
+# step per frame, so a few frames are enough there.
+static func _settle() -> float:
+	var s := OS.get_environment("ZKG_SHOTS_SETTLE")
+	return clampf(s.to_float(), 0.05, SETTLE) if s.is_valid_float() else SETTLE
+
+# Averages over a few frames: time per frame on this machine and what the renderer reports.
+func _frame_times() -> Dictionary:
+	var count := int(OS.get_environment("ZKG_SHOTS_FRAMES"))
+	var out := {"draw_calls": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+		"primitives": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME),
+		"texture_mem_mb": snappedf(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0, 0.1),
+		"video_mem_mb": snappedf(RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0, 0.1)}
+	if view.get("lights") != null:
+		out["lights"] = view.lights.served
+	if count > 0:
+		await RenderingServer.frame_post_draw
+		var begin := Time.get_ticks_usec()
+		for i in count:
+			await RenderingServer.frame_post_draw
+		out["frame_ms"] = snappedf((Time.get_ticks_usec() - begin) / 1000.0 / count, 0.1)
+		out["frames"] = count
+	return out
+
+static func preload_tier() -> int:
+	var graphics: Script = load("res://view/graphics.gd") if ResourceLoader.exists("res://view/graphics.gd") else null
+	return graphics.tier() if graphics != null else -1
+
+# Sun, depth of field and effect lights of one staged picture.
+func _light_for(name: String) -> void:
+	var terrain: Node3D = view.terrain
+	terrain.set_view_distance(view.camera.distance)
+	if terrain.has_method("set_sun"):  # older terrain keeps the sun of the map
+		if _sun_default.is_empty():
+			_sun_default = [terrain.sun.basis.z, terrain.sun.light_color, terrain.sun.light_energy]
+		var light: Array = SUN.get(name, _sun_default)
+		terrain.set_sun(light[0], light[1])
+		terrain.sun.light_energy = light[2]
+	var attributes: CameraAttributesPractical = null
+	if name in DOF and view.get("lights") != null:
+		attributes = CameraAttributesPractical.new()
+		attributes.dof_blur_far_enabled = true
+		attributes.dof_blur_far_distance = view.camera.distance * 1.5
+		attributes.dof_blur_far_transition = view.camera.distance * 1.6
+		attributes.dof_blur_near_enabled = true
+		attributes.dof_blur_near_distance = view.camera.distance * 0.35
+		attributes.dof_blur_near_transition = view.camera.distance * 0.2
+		attributes.dof_blur_amount = 0.05
+	view.camera.attributes = attributes
+	Stage.relight(view)
+
 func _aim(v: Array) -> bool:
 	var cam = view.camera
+	if BATTLE.has(v[0]):
+		cam.set_view(BATTLE[v[0]][0], BATTLE[v[0]][1])
+		return true
 	if RECORDED.has(v[0]) and OS.get_environment("ZKG_SHOTS_LIVE") == "":
 		cam.set_view(RECORDED[v[0]][0], RECORDED[v[0]][1])
 		return true

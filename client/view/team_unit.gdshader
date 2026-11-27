@@ -11,7 +11,7 @@ uniform bool has_detail = false;
 uniform vec3 team : source_color = vec3(0.1, 0.42, 0.95);
 uniform float bump = 0.45;
 uniform float rim = 0.16;
-uniform float glow = 3.0;
+uniform float glow = 5.5;
 uniform float lift = 0.025;  // Grundhelligkeit, damit Schattenseiten vor dem Boden lesbar bleiben
 uniform sampler2D wear_h : filter_linear_mipmap_anisotropic;    // Abrieb und Staub (ground_detail.gd)
 uniform sampler2D plate_h : filter_linear_mipmap_anisotropic;   // Kratzer und Plattenstoesse
@@ -45,14 +45,17 @@ void fragment() {
 	float dirt = (1.0 - smoothstep(0.0, 9.0, local.y)) * clamp(0.45 + wear, 0.0, 1.0) * 0.25;
 	albedo = mix(albedo, vec3(0.42, 0.2, 0.11), dirt);
 	// Ohne helle Umgebung wirkt Metall schwarz: gedaempft.
-	float metal = clamp(o.g * 0.75, 0.0, 1.0);
-	float rough = clamp(0.28 + o.b * 0.8 - o.g * 0.2, 0.18, 0.95);
+	float metal = clamp(o.g * 0.85, 0.0, 1.0);
+	float rough = clamp(0.24 + o.b * 0.76 - o.g * 0.24, 0.16, 0.95);
 	rough = clamp(mix(rough, rough * 0.75, c.a) + wear * 0.3 * near, 0.15, 1.0);
 	// Fugen und Vertiefungen der Textur dunkeln etwas nach (Hohlraumverdeckung aus der Helligkeit).
 	float cavity = mix(smoothstep(0.02, 0.22, lum), 1.0, c.a);
 	ALBEDO = albedo;
 	METALLIC = metal;
 	ROUGHNESS = rough;
+	// Lacquered team paint: a second, sharp highlight on the coloured plates.
+	CLEARCOAT = c.a * 0.45 * (1.0 - dirt * 3.0);
+	CLEARCOAT_ROUGHNESS = 0.22;
 	AO = mix(0.55, 1.0, cavity);
 	AO_LIGHT_AFFECT = 0.35;
 	if (has_normal) {
@@ -73,5 +76,7 @@ void fragment() {
 	}
 	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	vec3 edge = mix(team, vec3(0.55, 0.68, 1.0), 0.2);
-	EMISSION = c.rgb * o.r * glow + edge * fres * rim + albedo * lift;
+	// Lamps keep their own hue but always read as light; the team mask under them tints it.
+	vec3 lamp = mix(c.rgb, team * 1.6, c.a);
+	EMISSION = lamp * o.r * glow + edge * fres * rim + albedo * lift;
 }

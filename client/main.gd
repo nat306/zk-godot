@@ -29,6 +29,8 @@ const FogControl := preload("res://view/fog_control.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
 const Shapes := preload("res://view/shapes.gd")
+const GroundLayers := preload("res://view/ground_layers.gd")
+const Effects := preload("res://view/effects.gd")
 const UnitModel := preload("res://view/unit_model.gd")
 
 var link := BridgeLink.new()
@@ -117,6 +119,8 @@ func _exit_tree() -> void:
 	view.assets = null
 	Shapes.cache.clear()
 	UnitModel.release()
+	GroundLayers.release()
+	Effects.release()
 
 static func _arg(args: PackedStringArray, prefix: String, fallback: String) -> String:
 	for a in args:
