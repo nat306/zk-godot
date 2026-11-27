@@ -438,9 +438,11 @@ class Normalfall(Base):
         self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "manifest.json",
                                                "original/maps/red_comet/red_comet.sd7"])
         self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
-        for text in ("StartPosType=3;", "MapName=Red Comet;", "GameType=zk:stable;",
+        for text in ("StartPosType=2;", "GameStartDelay=15;", "MapName=Red Comet;", "GameType=zk:stable;",
                      "ShortName=1052188CircuitAINormal64;", "Version=stable;"):
             self.assertIn(text, s["script"])
+        # mit StartPosType=2 bliebe das Spiel sonst im Vorspiel (protocol/PROTOCOL.md, startbox)
+        self.assertNotIn("fixedstartpos", s["script"].lower())
         self.assertEqual(s["script"].count("{"), s["script"].count("}"))
         with open(w + "/maps/red_comet.sd7") as f:
             self.assertEqual(f.read(), "karte")
@@ -971,7 +973,7 @@ class Einrichtung(Base):
     def shell(self, block, env):
         return subprocess.run([BASH, "-c", block], env=env, capture_output=True, text=True, timeout=30)
 
-    def block(self, start_sum, paket_sum, **umgebung):
+    def block(self, start_sum, paket_sum, vorweg="", **umgebung):
         with open(README) as f:
             text = f.read()
         block = paket.block(text, start_sum, paket_sum)
@@ -980,7 +982,7 @@ class Einrichtung(Base):
         block = block.replace(old, '"%s"' % self.source)
         env = dict(self.env(), PATH=self.T + "/bin:/usr/bin:/bin", **umgebung)
         del env["BASH_ENV"]
-        return self.shell(block, env).stdout
+        return self.shell(vorweg + block, env).stdout
 
     def test_einrichten_aktualisieren_starten(self):
         # Vererbte ACL wie im Konto des Nutzers: der Block muss sie entfernen.
@@ -1125,6 +1127,20 @@ class Einrichtung(Base):
             self.assertNotIn("FERTIG", out, home)
             self.assertEqual(self.stand(), vorher, home)
 
+    def test_laufendes_spiel_bei_ausgebendem_cd(self):
+        # zsh-Hook chpwd (oder ein ueberschriebenes cd), der etwas ausgibt, darf den physischen Pfad nicht
+        # verfaelschen (ZKG-85, N1).
+        self.assertIn("FERTIG", self.block(*self.summen()))
+        vorher = self.stand()
+        link = self.T + "/heim"
+        os.symlink(self.home, link)
+        self.fake("ps_cmd", "/x/Godot --path %s/client" % os.path.realpath(self.prog))
+        for vorweg in ('chpwd() { echo HOOK; }\n', 'cd() { builtin cd "$@" && echo HOOK; }\n'):
+            out = self.block(*self.summen(), vorweg=vorweg, HOME=link)
+            self.assertIn("laeuft noch", out, vorweg)
+            self.assertNotIn("FERTIG", out, vorweg)
+            self.assertEqual(self.stand(), vorher, vorweg)
+
     def test_prozessliste_nicht_lesbar(self):
         self.assertIn("FERTIG", self.block(*self.summen()))
         vorher = self.stand()
@@ -1191,6 +1207,22 @@ class Paket(unittest.TestCase):
         with self.assertRaisesRegex(paket.Fehler, "andere Dateiliste"):
             paket.bauen(REPO, "HEAD", self.T + "/c")
         self.assertFalse(os.path.exists(self.T + "/c"))
+
+    def test_paket_und_startdatei_ein_protokoll(self):
+        # Client und Bridge im Paket sprechen dieselbe Fassung; die Wahl der Startposition gibt es ab v4.
+        prog = paket.programm(REPO)
+        bridge = prog["bridge/recoil/zkg_bridge.lua"].decode()
+        v = re.match(r"-- ZKG Bridge \(Protokoll v(\d+),", bridge).group(1)
+        client = prog["client/state/world_state.gd"].decode()
+        self.assertEqual(re.findall(r"(?m)^const PROTOCOL_VERSION := (\d+)$", client), [v])
+        with open(START) as f:
+            start = f.read()
+        self.assertIn("# Protokoll v%s), gebaut" % v, start)
+        self.assertIn('PAKET_SUM: Ordner "programm" (zk-godot %s,\n' % paket.STAND, start)
+        self.assertEqual(re.findall(r"(?m)^local PROTOCOL_VERSION = (\d+)$", bridge), [v])
+        if "StartPosType=2;" in start:
+            self.assertGreaterEqual(int(v), 4)
+            self.assertIn('message("startbox", fields)', bridge)
 
     def test_installierter_stand(self):
         prog = {"daten.sha256": b"aa  abgeleitet/x\n"}

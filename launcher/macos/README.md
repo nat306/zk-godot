@@ -28,7 +28,7 @@ S=PRUEFSUMME_STARTDATEI
 P=PRUEFSUMME_PAKET
 if [ -e "$Z" ] || [ -L "$Z" ]; then
   [ -d "$Z" ] && [ ! -L "$Z" ] && [ -O "$Z" ] || { echo "ABBRUCH: $Z ist nicht dein Ordner, dem Team melden"; exit 1; }
-  Q=$(cd "$Z" && pwd -P) || { echo "ABBRUCH: $Z nicht lesbar, dem Team melden"; exit 1; }
+  Q=$(cd "$Z" >/dev/null && pwd -P) || { echo "ABBRUCH: $Z nicht lesbar, dem Team melden"; exit 1; }
   L=$(ps -xww -o command=) || { echo "ABBRUCH: Prozessliste nicht lesbar, dem Team melden"; exit 1; }
   case "$L" in *zkg-spiel.command*|*"$Z/"*|*"$Q/"*) echo "ABBRUCH: Das Spiel laeuft noch. Nichts geaendert. Erst beenden, dann den Block erneut einfuegen."; exit 1 ;; esac
   chflags nouchg "$Z" || { echo "ABBRUCH: Sperre nicht loesbar, dem Team melden"; exit 1; }
@@ -62,8 +62,12 @@ Was der Block tut: Er kopiert das Paket in einen Ordner, der dir gehoert, nimmt 
 1. Zero-K beenden, falls es laeuft. Andere grosse Programme schliessen (der Mac hat nur 8 GB Speicher).
 2. Im Ordner `ZKG-Spiel` **doppelt auf `zkg-spiel.command` klicken**. Ein Terminalfenster zeigt, was passiert.
 3. Warten: Es prueft erst die Dateien, dann erscheint das 3D-Fenster, dann Zero-K. Das Laden kann einige Minuten dauern. Fragt macOS nach einer Erlaubnis, lies die Frage und sag dem Team, was gefragt wurde.
-4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los. **Gespielt wird im 3D-Fenster.** Zero-K laeuft daneben mit und rechnet das Spiel; nicht minimieren, falls das Spiel dann stockt. Vor Spielbeginn (15 Sekunden) waehlst du dort mit einem Klick deinen Commander; ohne Wahl bekommst du den Strike.
-5. Beenden: Zero-K beenden **oder** das 3D-Fenster schliessen **oder** im Terminal Control-C. Das jeweils andere wird mit beendet. Warte auf `Fertig`.
+4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los. **Gespielt wird im 3D-Fenster.** Zero-K laeuft daneben mit und rechnet das Spiel; nicht minimieren, falls das Spiel dann stockt. Vor dem Spielbeginn waehlst du dort zwei Dinge, siehe naechster Punkt.
+5. **Erst den Commander, dann den Startplatz** (beides im 3D-Fenster, das Menue von Zero-K brauchst du nicht):
+   - In der Mitte erscheint die Commanderwahl: eine Kachel anklicken. Sie klappt dann ein. Das Kreuz schliesst sie ohne Wahl (dann bekommst du den Strike); die Kachel am rechten Rand oeffnet sie wieder.
+   - Oben steht `Startposition anklicken`. Linksklick auf den Boden **in der markierten Startflaeche** (Linien auf dem Gelaende, Ringe sind empfohlene Punkte; notfalls die Kamera dorthin bewegen). Ein gruener Ring mit Mast zeigt die angenommene Stelle. Ein Klick ausserhalb der Flaeche bewirkt nichts.
+   - **Ohne Startplatz beginnt das Spiel nicht**, du kannst dir also Zeit lassen. Nach dem ersten angenommenen Klick beginnt es etwa 20 Sekunden spaeter. Bis dahin kannst du Startplatz und Commander noch aendern.
+6. Beenden: Zero-K beenden **oder** das 3D-Fenster schliessen **oder** im Terminal Control-C. Das jeweils andere wird mit beendet. Warte auf `Fertig`.
 
 Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beendet, was die Datei nicht selbst gestartet hat.
 
@@ -81,6 +85,7 @@ Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beend
 | Kamera | mit mittlerer Maustaste ziehen, zwei Finger auf dem Trackpad, W A S D oder Pfeile; Q und E drehen; Rad oder Zwei-Finger-Zoom; Leertaste zeigt die Auswahl |
 | Bildrate anzeigen | Taste **B** (oben links; nochmal B blendet aus) |
 | Abbrechen | Esc |
+| Pause | Knopf oben rechts neben der Spielzeit; weiter mit demselben Knopf oder dem Feld `PAUSE` (die Mac-Tastatur hat keine Pause-Taste) |
 
 Oben links steht die Spielzeit, oben in der Mitte Metall und Energie.
 
@@ -88,7 +93,7 @@ Oben links steht die Spielzeit, oben in der Mitte Metall und Energie.
 
 - Das Menue unten links ist **noch nicht das Menue von Zero-K**, sondern ein eigenes, einfaches.
 - Es gibt **keine Animationen aus Zero-K**. Laufende Einheiten zeigen nur ein einfaches, nachgebautes Gangbild, Windrad und Radar drehen sich.
-- Die neuen Funktionen dieser Fassung (Linien ziehen mit der Maus, zweiter Start) wurden noch nicht auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
+- Die neuen Funktionen dieser Fassung (Commander- und Startplatzwahl, Pause, Linien ziehen mit der Maus, zweiter Start) wurden noch nicht auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
 
 ## Vor einem Start pruefen (wenn du sicher sein willst)
 
@@ -142,9 +147,19 @@ Das geht auch, wenn beim Einrichten abgebrochen wurde und die Startdatei fehlt. 
 
 Neue Fassung ausliefern:
 
-1. Aendert sich Client, Widget oder Asset-Liste: `STAND` in `launcher/macos/paket.py` auf den neuen Commit setzen und `PAKET_SUM` in der Startdatei nachziehen (`paket.py` nennt den Wert).
+1. Aendert sich Client, Widget oder Asset-Liste: `STAND` in `launcher/macos/paket.py` auf den neuen Commit setzen und in der Startdatei `PAKET_SUM` (`paket.py` nennt den Wert) samt Commit und Protokollfassung im Kommentar darueber nachziehen.
 2. Commit, dann `python3 launcher/macos/paket.py <neuer Ordner> --installiert <Ordner branch/ aus zkg-bundle.sh>`. Der Ordner enthaelt Paket, Pruefsummen, Nutzerblock und Anleitung.
 3. Liegt neben dem Paket ein Kopierskript, vor dem ersten Aufruf `sha256sum kopieren.sh` gegen die Summe im Kopierplan vergleichen: `SHA256SUMS` deckt Skript und Plan nicht ab. `zkg-spiel-paket.tar.gz` nach `/Users/teambuild/zk-godot-test/start/` kopieren und dort die Pruefsumme zuruecklesen (Kopierplan; Ergaenzung zu ADR 0007 in ADR 0009, dem Ablageort hat der Nutzer zugestimmt).
 4. Dem Nutzer im Chat `nutzer-block.sh` schicken, dazu die zwei Punkte aus "Bevor du es benutzt" im Wortlaut.
+
+Pruefschritte beim ersten Spieltest auf dem Mac (nur dort klaerbar):
+
+- Zweimal nacheinander spielen: das erste Spiel beenden (`Fertig` abwarten), dann erneut doppelklicken. Der zweite Start prueft die Ordner, die Engine und Schriftverwaltung beim ersten angelegt haben; die Verknuepfungen in `fontcache` sind nur mit Linux (fontconfig 2.18.3) belegt. Dem Team die Ausgabe dieses Befehls nach dem ersten und, auch bei `ABBRUCH`, nach dem zweiten Start schicken (er aendert nichts; welcher der Ordner ueberhaupt benutzt wird, ist offen):
+
+  ```sh
+  ls -l ~/ZKG-Spiel/daten/zk-write/fontcache ~/ZKG-Spiel/daten/zk-write/cache
+  ```
+
+- Commander- und Startplatzwahl: belegt nur mit der Linux-Engine ohne Fenster. Zeigt das Fenster von Zero-K dabei ein eigenes Auswahlmenue oder startet das Spiel nach dem Klick im 3D-Fenster nicht, dem Team melden.
 
 Die Startdatei bindet den Testaufbau unter `/usr/local/share/zkg-gui` ueber `MANIFEST_SUM` und den Ordner `programm` ueber `PAKET_SUM`. Aendert sich eines davon, braucht es eine neue Startdatei.
