@@ -238,8 +238,8 @@ class Lauf(T.Base):
         self.assertRegex(client, r"\n[1-9]\d* PASS, 0 FAIL")
         text = "".join(lines)
         for line in ("Starte die Zero-K-Simulation ohne Fenster", "Spiel und 3D-Fenster sind verbunden.",
-                     "Beende die Zero-K-Simulation", "Verbindung Spiel und 3D-Fenster in diesem Lauf: ja",
-                     "Fertig."):
+                     "Beende das 3D-Fenster" if A.scenario == "gameover" else "Beende die Zero-K-Simulation",
+                     "Verbindung Spiel und 3D-Fenster in diesem Lauf: ja", "Fertig."):
             self.assertIn(line, text)
         self.assertNotIn("FEHLER", text)
         self.assertNotIn("hart beendet", text)
