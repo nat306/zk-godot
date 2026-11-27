@@ -14,6 +14,7 @@ MAX_ARCHIVE = 600 * 1024 * 1024
 MAX_PAGE = 4 * 1024 * 1024
 MAX_MAPS = 500
 PAUSE = 1.0
+MAX_SECONDS = 1800  # one download, however slowly the data arrives
 ARCHIVE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+ \[\]()'-]{0,180}\.sd[7z]", re.I)
 
 
@@ -34,7 +35,10 @@ def need_space(folder, extra, reserve):
 
 def allowed_archive(url):
     """Normalised https URL if it points to a map archive on an allowed source, else None."""
-    parts = urllib.parse.urlsplit(url.strip())
+    try:
+        parts = urllib.parse.urlsplit(url.strip())
+    except ValueError:  # e.g. "http://[x"
+        return None
     prefix = SOURCES.get(parts.netloc.lower())
     if parts.scheme not in ("http", "https") or prefix is None or parts.query or parts.fragment:
         return None
@@ -100,11 +104,11 @@ class Site:
 
     def archive_links(self, name):
         text = self.page(DETAIL_URL % urllib.parse.quote(name, safe=""))
-        links = []
+        links = {}  # ordered, without repeats
         for raw in re.findall(r"""href\s*=\s*(?:"([^"]*)"|'([^']*)')""", text):
             url = allowed_archive(html.unescape(raw[0] or raw[1]))
-            if url and url not in links:
-                links.append(url)
+            if url:
+                links[url] = None
         if not links:
             raise FetchError("no archive link on the map page")
         # The site itself first, then mirrors.
@@ -116,6 +120,7 @@ class Site:
         target = os.path.join(folder, name)
         part = target + ".part"
         digest, size = hashlib.sha256(), 0
+        end = time.monotonic() + MAX_SECONDS
         try:
             with self._open(url) as r:
                 length = r.headers.get("Content-Length")
@@ -125,9 +130,12 @@ class Site:
                 need_space(folder, expected or MAX_ARCHIVE, reserve)
                 with open(part, "wb") as f:
                     while True:
-                        chunk = r.read(1 << 20)
+                        # read1: returns what has arrived, so the deadline is checked for slow sources too.
+                        chunk = getattr(r, "read1", r.read)(1 << 20)
                         if not chunk:
                             break
+                        if time.monotonic() > end:
+                            raise FetchError("download took longer than %d s" % MAX_SECONDS)
                         size += len(chunk)
                         if size > MAX_ARCHIVE:
                             raise FetchError("archive larger than %d bytes" % MAX_ARCHIVE)

@@ -9,18 +9,82 @@ HERKUNFT.csv) and report.json (one record per map). --out writes the assets else
 there keeps its other entries. Exit 0: every listed map is converted, 1: failures or maps still open,
 3: stopped because free disk space would fall below the reserve.
 
-Archives are untrusted data: start with `python3 -I`; Lua in them is only parsed, never run.
+Archives are untrusted data: start with `python3 -I`; Lua in them is only parsed, never run. A map that takes
+too long (--map-seconds, where the system has SIGALRM) or too much memory, or whose data the client could not
+read, fails on its own; the other maps stay usable.
 """
-import argparse, csv, hashlib, io, json, os, re, shutil, struct, sys, time
+import argparse, contextlib, csv, hashlib, io, json, os, re, shutil, signal, struct, sys, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import archive as archives, convert, fetch, images, luadata, mapdata, metal, rapid, smf  # noqa: E402
 
 TOOL = "tools/zk_assets/maps.py"
-VERSION = 1          # raise when the output of a map changes: earlier results are then converted again
+VERSION = 2          # raise when the output of a map changes: earlier results are then converted again
 DRAW_RADIUS = 40.0   # elmos, radius of a metal spot painted by the client
 RESERVE_GB = 10.0
 MAP_ESTIMATE = 200 * 1024 * 1024  # more than the assets of the largest map
+MAX_MANIFEST = 1024 * 1024  # as in client/view/external_assets.gd
+MAX_ENTRY = 64 * 1024       # manifest bytes of one map (the largest real one needs about 10 KB)
+MAX_DDS = 96 * 1024 * 1024  # colour texture; as in client/view/external_assets.gd
+MAX_HEIGHT = 1e5            # elmos above or below zero
+MAP_SECONDS = 900
+MAX_MEMORY = 4 * 1024 ** 3
+FOLDER = re.compile(r"abgeleitet/terrain/([a-z0-9_]+)/")
+
+
+class MapTimeout(BaseException):
+    """Not an Exception: no handler inside the conversion may swallow it."""
+
+
+@contextlib.contextmanager
+def deadline(seconds):
+    """Raises MapTimeout in the block after the given time (main thread, systems with SIGALRM)."""
+    if not (seconds and hasattr(signal, "SIGALRM")):
+        yield
+        return
+
+    def expired(*_):
+        raise MapTimeout("map conversion took longer than %g s" % seconds)
+
+    before = signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, before)
+
+
+def limit_memory(limit=MAX_MEMORY):
+    """Caps the address space of this process where the system allows it: a MemoryError fails one map."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_AS)
+        if soft == resource.RLIM_INFINITY or soft > limit:
+            resource.setrlimit(resource.RLIMIT_AS, (limit, hard))
+    except (ImportError, OSError, ValueError):
+        pass
+
+
+def encode(value):
+    """JSON as written to disk; ValueError for numbers the client's parser rejects (inf, nan)."""
+    return json.dumps(value, indent=1, sort_keys=True, allow_nan=False).encode()
+
+
+def dds_size(width, height):
+    """Bytes of a DXT1 file with all mip levels."""
+    size = 128
+    while True:
+        size += max(1, (width + 3) // 4) * max(1, (height + 3) // 4) * 8
+        if width <= 1 and height <= 1:
+            return size
+        width, height = max(1, width // 2), max(1, height // 2)
+
+
+def check_entry(entry):
+    size = len(encode(entry))
+    if size > MAX_ENTRY:
+        raise ValueError("manifest entry of %d bytes, at most %d" % (size, MAX_ENTRY))
 
 
 def slug(name):
@@ -28,10 +92,11 @@ def slug(name):
     return base
 
 
-def keys_for(names):
-    """Unique folder name per map."""
-    out, used = {}, set()
-    for name in sorted(names):
+def keys_for(names, taken=None):
+    """Unique folder name per map. taken {map name: key} of existing folders: they keep theirs."""
+    taken = taken or {}
+    out, used = {n: taken[n] for n in names if n in taken}, set(taken.values())
+    for name in sorted(set(names) - set(out)):
         key = slug(name)
         if key in used:
             key += "_" + hashlib.sha256(name.encode()).hexdigest()[:8]
@@ -75,12 +140,16 @@ def convert_map(arc, name, key, site_author, record, game):
     smf_name = mapdata.smf_path(arc, found["smf"])
     data = arc.read(smf_name, 256 * 1024 * 1024)
     m = smf.parse_smf(data)
+    if dds_size(m["mapx"] * 8, m["mapy"] * 8) > MAX_DDS:  # known before the costly part
+        raise ValueError("map of %dx%d squares is too large for the client" % (m["mapx"], m["mapy"]))
     # Heights in the settings override those of the SMF header.
     for field, k in (("min", "min"), ("max", "max")):
         if found[field] is not None:
             m[k] = found[field]
     if m["max"] < m["min"]:
         raise ValueError("maximum height below minimum height")
+    if not max(abs(m["min"]), abs(m["max"])) <= MAX_HEIGHT:
+        raise ValueError("heights %g to %g out of range" % (m["min"], m["max"]))
     tile_files = mapdata.smt_paths(arc, smf_name, [n for _, n in m["tile_files"]], found["smt"])
     tiles = [smf.parse_smt(arc.read(n)) for n in tile_files]
     credit = mapdata.credits(arc, found, site_author)
@@ -144,12 +213,17 @@ def convert_map(arc, name, key, site_author, record, game):
               "metal_spots": len(spots["spots"]), "author": credit["author"], "license": credit["license"],
               "license_source": credit["license_source"], "license_hints": credit["license_hints"],
               "missing": missing, "notes": notes}
-    return out, entry, fields
+    # Member names of the archive appear in many texts; none may carry a mail address into a written file.
+    out.rows = mapdata.scrub(out.rows)
+    return out, mapdata.scrub(entry), mapdata.scrub(fields)
 
 
 class Assets:
-    """Asset folder: manifest.json and HERKUNFT.csv, extended map by map."""
-    def __init__(self, root):
+    """Asset folder: manifest.json and HERKUNFT.csv, extended map by map.
+
+    Entries of an earlier run that the client could not read (see check_entry) are dropped and so converted again.
+    """
+    def __init__(self, root, say=print):
         self.root = os.path.abspath(root)
         self.manifest = load_json(os.path.join(self.root, "manifest.json"), None) or {
             "format": 1, "game": "Zero-K", "generator": TOOL, "maps": {}, "models": {}, "units": {},
@@ -160,11 +234,27 @@ class Assets:
                 self.rows = {r["pfad"]: r for r in csv.DictReader(f)}
         except FileNotFoundError:
             pass
+        for name, entry in list(self.manifest["maps"].items()):
+            try:
+                check_entry(entry)
+            except ValueError as e:
+                say("drop  %s: unusable manifest entry (%s)" % (mapdata.clean(name), e))
+                del self.manifest["maps"][name]
+
+    def keys(self):
+        """{map name: folder name} of the maps in the manifest."""
+        found = {n: FOLDER.fullmatch(str(e.get("dir"))) for n, e in self.manifest["maps"].items()}
+        return {n: m.group(1) for n, m in found.items() if m}
 
     def add(self, name, out, entry):
+        # Everything is checked before the first file changes.
+        check_entry(entry)
+        size = len(encode(dict(self.manifest, maps=dict(self.manifest["maps"], **{name: entry}))))
+        if size > MAX_MANIFEST:
+            raise ValueError("manifest would grow to %d bytes, the client reads at most %d" % (size, MAX_MANIFEST))
         old = self.manifest["maps"].get(name, {}).get("dir")
         for folder in {old, entry["dir"]} - {None}:
-            if not re.fullmatch(r"abgeleitet/terrain/[a-z0-9_]+/", folder):
+            if not FOLDER.fullmatch(folder):
                 raise ValueError("unexpected map folder in manifest: %r" % folder)
             for path in [p for p in self.rows if p.startswith(folder)]:
                 del self.rows[path]
@@ -176,7 +266,7 @@ class Assets:
         self.save()
 
     def save(self):
-        data = json.dumps(self.manifest, indent=1, sort_keys=True).encode()
+        data = encode(self.manifest)
         listing = convert.Out(None, True)
         listing.put("manifest.json", data, quelle="own", autor="zk-godot", lizenz="same as repository", art="eigen",
                     werkzeug=TOOL)
@@ -213,7 +303,8 @@ def run(a, site, say=print):
         raise SystemExit("no map list (offline without an earlier run, or the site returned nothing)")
     # Author texts of the site are foreign data: no mail addresses in anything written below.
     maps = [{"name": m["name"], "author": mapdata.clean(m["author"])} for m in maps]
-    keys = keys_for([m["name"] for m in maps])
+    assets = Assets(out_dir, say)
+    keys = keys_for([m["name"] for m in maps], assets.keys())
     unknown = [n for n in a.only or [] if n not in keys]
     if unknown:
         raise SystemExit("not in the matchmaker list: %s" % ", ".join(unknown))
@@ -226,7 +317,6 @@ def run(a, site, say=print):
         return 0
     os.makedirs(downloads, exist_ok=True)
     write_atomic(list_path, json.dumps(maps, indent=1).encode())
-    assets = Assets(out_dir)
     game = GameSpots(a.install, a.sdp)
     sevenzip = a.sevenzip or shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
     new = 0
@@ -239,7 +329,7 @@ def run(a, site, say=print):
                       archive_bytes=sum(r.get("archive", {}).get("size", 0) for r in listed),
                       asset_bytes=sum(r.get("asset_bytes", 0) for r in listed if r["status"] == "ok"),
                       removed_from_list=sorted(set(records) - set(keys)))
-        write_atomic(report_path, json.dumps(report, indent=1, sort_keys=True).encode())
+        write_atomic(report_path, encode(report))
 
     for m in maps:
         name = m["name"]
@@ -264,8 +354,10 @@ def run(a, site, say=print):
             fetch.need_space(data_dir, MAP_ESTIMATE, reserve)
             os.makedirs(out_dir, exist_ok=True)
             fetch.need_space(out_dir, MAP_ESTIMATE, reserve)
-            arc = archives.Archive(os.path.join(downloads, got["file"]), sevenzip)
-            out, entry, fields = convert_map(arc, name, keys[name], m["author"], got, game)
+            with deadline(a.map_seconds):
+                arc = archives.Archive(os.path.join(downloads, got["file"]), sevenzip)
+                out, entry, fields = convert_map(arc, name, keys[name], m["author"], got, game)
+            encode(fields)  # a report that cannot be written must fail this map, not the run
             assets.add(name, out, entry)
             record.update(fields, status="ok", version=VERSION, game_spots=bool(game.package),
                           asset_bytes=assets.size_of(name))
@@ -276,7 +368,7 @@ def run(a, site, say=print):
             say("STOP  %s" % e)
             save()
             return 3
-        except Exception as e:  # one broken map must not end the run; the reason goes into the report
+        except (Exception, MapTimeout) as e:  # one broken map must not end the run; the reason goes into the report
             record["reason"] = mapdata.clean("%s: %s" % (type(e).__name__, e), 300)
             record.setdefault("archive", old.get("archive", {}))
             if isinstance(e, archives.ArchiveError):
@@ -303,6 +395,7 @@ def arguments(argv=None):
     ap.add_argument("--force", action="store_true", help="convert again even if unchanged")
     ap.add_argument("--offline", action="store_true", help="no requests: cached list and archives only")
     ap.add_argument("--reserve-gb", type=float, default=RESERVE_GB, help="free disk space to keep")
+    ap.add_argument("--map-seconds", type=float, default=MAP_SECONDS, help="time limit per map, 0: none")
     ap.add_argument("--dry-run", action="store_true", help="fetch the list only and show the plan")
     a = ap.parse_args(argv)
     if bool(a.install) != bool(a.sdp):
@@ -311,4 +404,5 @@ def arguments(argv=None):
 
 
 if __name__ == "__main__":
+    limit_memory()
     sys.exit(run(arguments(), fetch.Site()))

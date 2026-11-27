@@ -2,12 +2,13 @@
 
 Only table constructors, strings, numbers, booleans, nil, references to constants assigned earlier and
 arithmetic on numbers (+ - * / and brackets, e.g. `5120 - 240`) are understood. Any other expression becomes
-UNKNOWN.
+UNKNOWN. All numbers are floating point (as in the engine), so no value and no calculation grows without bound.
 """
 import re
 
 MAX_TEXT = 1024 * 1024
 MAX_DEPTH = 40
+MAX_HEX = 18  # characters of a hexadecimal number (64 bit)
 
 
 class NotLiteral(ValueError):
@@ -23,9 +24,8 @@ UNKNOWN = _Unknown()
 
 _TOKEN = re.compile(r"""
     (?P<space>\s+)
-  | (?P<long_comment>--\[(?P<ce>=*)\[.*?\](?P=ce)\])
+  | (?P<long>(?P<dashes>--)?\[(?P<eq>=*)\[)
   | (?P<comment>--[^\n]*)
-  | (?P<long>\[(?P<le>=*)\[(?P<body>.*?)\](?P=le)\])
   | (?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')
   | (?P<num>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)
   | (?P<name>[A-Za-z_]\w*)
@@ -46,16 +46,28 @@ def tokenize(text):
             raise NotLiteral("unreadable Lua at offset %d" % pos)
         pos = m.end()
         kind = m.lastgroup
-        if kind in ("space", "comment", "long_comment"):
+        if kind in ("space", "comment"):
             continue
         if kind == "long":
-            out.append(("str", m.group("body")))
+            # Searched by hand: a pattern would scan to the end of the text once per unclosed opener.
+            closer = "]" + m.group("eq") + "]"
+            end = text.find(closer, pos)
+            if end < 0:  # a syntax error in Lua as well
+                raise NotLiteral("long bracket not closed at offset %d" % m.start())
+            if not m.group("dashes"):
+                out.append(("str", text[pos:end]))
+            pos = end + len(closer)
         elif kind == "str":
             out.append(("str", re.sub(r"\\(.)", lambda e: _ESCAPES.get(e.group(1), e.group(1)),
                                       m.group()[1:-1], flags=re.S)))
         elif kind == "num":
             raw = m.group()
-            out.append(("num", int(raw, 16) if raw[:2] in ("0x", "0X") else float(raw)))
+            if raw[:2] in ("0x", "0X"):
+                if len(raw) > MAX_HEX:
+                    raise NotLiteral("hexadecimal number too long")
+                out.append(("num", float(int(raw, 16))))
+            else:
+                out.append(("num", float(raw)))
         else:
             out.append((kind, m.group()))
     return out
@@ -227,8 +239,18 @@ def evaluate(text):
         p.constants[v] = item
 
 
-def lower_keys(value):
-    """Engine behaviour for map settings: keys are case insensitive."""
-    if isinstance(value, dict):
-        return {k.lower() if isinstance(k, str) else k: lower_keys(v) for k, v in value.items()}
-    return value
+def lower_keys(value, done=None, depth=0):
+    """Engine behaviour for map settings: keys are case insensitive.
+
+    A table used in several places (a constant) is converted once and stays shared: copying it per use would
+    double the work with every level of `local b = { a, a }`.
+    """
+    if not isinstance(value, dict):
+        return value
+    done = {} if done is None else done
+    if id(value) not in done:
+        if depth > MAX_DEPTH:
+            raise NotLiteral("tables nested too deeply")
+        done[id(value)] = {k.lower() if isinstance(k, str) else k: lower_keys(v, done, depth + 1)
+                           for k, v in value.items()}
+    return done[id(value)]

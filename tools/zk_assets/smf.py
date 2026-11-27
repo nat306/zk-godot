@@ -10,6 +10,8 @@ import math, re, struct
 from images import decode_dxt, encode_dxt1, half, dds_dxt1
 
 MAX_SIDE = 4096  # Felder je Achse
+MAX_VALUE = 1e12  # magnitude of a light value or position (real maps: up to 1e9); beyond or non-finite: left out
+MAX_STARTS = 256
 
 
 def parse_smf(data):
@@ -141,10 +143,23 @@ def occlusion(hs, sx, sz, square=8.0):
 
 def parse_smd(text):
     """Licht, Nebel, Himmel und Startpunkte aus der SMD (Schluessel=Werte;)."""
+    def numbers(words):
+        try:
+            out = [float(v) for v in words]
+        except ValueError:
+            return None
+        return out if all(abs(v) <= MAX_VALUE for v in out) else None  # false for inf and nan too
+
     def floats(key):
-        m = re.search(r"\b%s\s*=\s*([-0-9.eE ]+);" % key, text)
-        return [float(v) for v in m.group(1).split()] if m else None
-    starts = [[float(x), float(z)] for x, z in re.findall(r"StartPosX\s*=\s*([-0-9.]+);\s*StartPosZ\s*=\s*([-0-9.]+);", text)]
+        # No "\s*" before the value: it would overlap with the spaces of the class (quadratic).
+        m = re.search(r"\b%s\s*=([-0-9.eE \t\r\n]*);" % key, text)
+        words = m.group(1).split() if m else []
+        return numbers(words) if 0 < len(words) <= 4 else None
+    starts = []
+    for m in re.finditer(r"StartPosX\s*=\s*([-0-9.]+);\s*StartPosZ\s*=\s*([-0-9.]+);", text):
+        pos = numbers(m.groups())
+        if pos and len(starts) < MAX_STARTS:
+            starts.append(pos)
     void = re.search(r"\bVoidWater\s*=\s*(\d+)", text)
     keys = ["SunDir", "SunColor", "SkyColor", "FogColor", "FogStart", "CloudColor",
             "GroundAmbientColor", "GroundSunColor", "UnitAmbientColor", "UnitSunColor"]

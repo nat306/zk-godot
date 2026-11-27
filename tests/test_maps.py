@@ -4,7 +4,8 @@
 
     python3 -I tests/test_maps.py
 """
-import csv, hashlib, io, json, os, re, struct, sys, tempfile, urllib.error, zipfile, zlib
+import contextlib, csv, hashlib, io, json, os, re, signal, struct, subprocess, sys, tempfile, time, urllib.error
+import zipfile, zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
@@ -344,23 +345,26 @@ def test_download_size_limits_reserve_and_reuse():
 
 # --- the one command -------------------------------------------------------------------------------------------
 
-def map_archive():
+def map_archive(mapinfo='return { smf = { minheight = -20, maxheight = 80 } }', spots="{x = 10, z = 20, metal = 2}",
+                metal_pixels=bytes(8), settings="mapinfo.lua", extra=None):
     """A complete synthetic map as .sdz bytes: 8x4 squares, one metal spot file, water, no textures of anyone."""
     mapx, mapy = 8, 4
     heights = struct.pack("<%dH" % 45, *range(0, 45 * 1000, 1000))
     head = b"spring map file\0" + struct.pack("<7i2f7i", 1, 0, mapx, mapy, 8, 8, 32, 0.0, 100.0, 0, 0, 0, 0, 0, 0, 0)
     tiles = struct.pack("<ii", 1, 1) + struct.pack("<i", 1) + b"t.smt\0" + struct.pack("<2i", 0, 0)
-    data = bytearray(head + heights + tiles + bytes(8))
+    data = bytearray(head + heights + tiles + metal_pixels)
     struct.pack_into("<i", data, 16 + 9 * 4, len(head))
     struct.pack_into("<i", data, 16 + 11 * 4, len(head) + len(heights))
     struct.pack_into("<i", data, 68, len(data) - 8)
     tile = struct.pack("<HHI", 0x07E0, 0x07E0, 0) * 85
     blob = io.BytesIO()
     with zipfile.ZipFile(blob, "w") as z:
-        z.writestr("mapinfo.lua", 'return { smf = { minheight = -20, maxheight = 80 } }')
+        z.writestr(settings, mapinfo)
         z.writestr("maps/t.smf", bytes(data))
         z.writestr("maps/t.smt", b"spring tilefile\0" + struct.pack("<4i", 1, 1, 32, 1) + tile)
-        z.writestr("mapconfig/map_metal_layout.lua", layout(["{x = 10, z = 20, metal = 2}"]))
+        z.writestr("mapconfig/map_metal_layout.lua", layout([spots]))
+        for member, content in (extra or {}).items():
+            z.writestr(member, content)
     return blob.getvalue()
 
 
@@ -430,6 +434,9 @@ def test_folder_names_are_unique_and_plain():
     keys = maps.keys_for(["A b", "a_b", "../..", "x" * 200])
     assert len(set(keys.values())) == 4
     assert all(re.fullmatch(r"[a-z0-9_]+", k) and len(k) <= 70 for k in keys.values()), keys
+    # A folder that exists stays with its map, also when a new name with the same slug sorts first.
+    later = maps.keys_for(["A b", "a_b"], {"a_b": "a_b"})
+    assert later["a_b"] == "a_b" and later["A b"] != "a_b"
 
 
 def test_client_holds_the_spots_of_a_map():
@@ -437,6 +444,341 @@ def test_client_holds_the_spots_of_a_map():
     shader = open(os.path.join(ROOT, "client", "view", "terrain.gdshader")).read()
     count = int(re.search(r"const MAX_SPOTS := (\d+)", gd).group(1))
     assert count == int(re.search(r"uniform vec4 spots\[(\d+)\]", shader).group(1)) and count >= 82
+
+
+# --- bad data from archives (review rv57) -----------------------------------------------------------------------
+
+class TooSlow(BaseException):
+    pass
+
+
+@contextlib.contextmanager
+def within(seconds):
+    """Fails the test if the block takes longer, also when it would never end."""
+    def expired(*_):
+        raise TooSlow("took longer than %g s" % seconds)
+    before = signal.signal(signal.SIGALRM, expired) if hasattr(signal, "SIGALRM") else None
+    if before is not None:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        if before is not None:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, before)
+    assert time.monotonic() - start < seconds, "took longer than %g s" % seconds
+
+
+def strict_json(path):
+    def reject(word):
+        raise AssertionError("%s in %s" % (word, path))
+    with open(path, "rb") as f:
+        return json.loads(f.read().decode(), parse_constant=reject)
+
+
+def site_of(archives):
+    """A fake site offering {map name: .sdz bytes}."""
+    url = "https://zero-k.info/content/maps/m%d.sdz"
+    pages = {fetch.LIST_URL % 0: json.dumps([{"InternalName": n, "AuthorName": ""} for n in archives]).encode(),
+             fetch.LIST_URL % len(archives): b"[]"}
+    for i, (name, content) in enumerate(archives.items()):
+        pages[fetch.DETAIL_URL % name.replace(" ", "%20")] = b'<a href="%s">' % (url % i).encode()
+        pages[url % i] = content
+    return fetch.Site(FakeWeb(pages), 0)
+
+
+def run_maps(folder, archives, *extra):
+    said = []
+    code = maps.run(maps.arguments(["--dir", folder, "--reserve-gb", "0"] + list(extra)), site_of(archives), said.append)
+    report = strict_json(os.path.join(folder, "report.json"))
+    manifest = os.path.join(folder, "assets", "manifest.json")
+    if not os.path.exists(manifest):  # no map converted
+        return code, report["maps"], {}, said
+    assert os.path.getsize(manifest) <= maps.MAX_MANIFEST
+    return code, report["maps"], strict_json(manifest)["maps"], said
+
+
+def test_one_bad_map_does_not_spoil_the_others():
+    smf_range = "smf = { minheight = -20, maxheight = 80 }"
+    starts = ",".join("[%d]={startPos={x=%d,z=1}}" % (i, i % 64) for i in range(30000))
+    many = "return { %s, teams = { %s } }" % (smf_range, starts)
+    assert 800000 < len(many) < mapdata.MAX_SETTINGS
+    smd = ("MinHeight=-20; MaxHeight=80; SunDir=1e999 0 0; GroundAmbientColor=1 1 1;\n"
+           "[TEAM0] { StartPosX=%s; StartPosZ=5; } [TEAM1] { StartPosX=7; StartPosZ=8; }" % ("9" * 400))
+    archives = {
+        "Good Map": map_archive(),
+        "Huge Metal": map_archive("return { maxMetal = 1e308, %s }" % smf_range, "{x = 10, z = 20}", b"\xff" * 8),
+        "Rich Metal": map_archive("return { maxMetal = 1000000, %s }" % smf_range, "{x = 16, z = 16}", b"\xff" * 8),
+        "High Ground": map_archive("return { smf = { minheight = -1e308, maxheight = 1e308 } }"),
+        "Many Starts": map_archive(many),
+        "Old Settings": map_archive(smd, settings="maps/t.smd"),
+        "Last Map": map_archive()}
+    with tempfile.TemporaryDirectory() as d, within(60):
+        code, report, manifest, _ = run_maps(d, archives)
+        bad = {"Huge Metal": "out of range", "Rich Metal": "metal value", "High Ground": "heights"}
+        assert code == 1 and sorted(manifest) == sorted(set(archives) - set(bad)), sorted(manifest)
+        for name, words in bad.items():
+            assert report[name]["status"] == "error" and words in report[name]["reason"], report[name]
+        assert len(manifest["Many Starts"]["light"]["StartPositions"]) == smf.MAX_STARTS == 256
+        light = manifest["Old Settings"]["light"]
+        assert "SunDir" not in light and light["GroundAmbientColor"] == [1.0, 1.0, 1.0]
+        assert light["StartPositions"] == [[7.0, 8.0]]
+        with open(os.path.join(d, "assets", manifest["Good Map"]["dir"], "color.dds"), "rb") as f:
+            assert len(f.read()) == maps.dds_size(64, 32)
+
+
+def test_values_at_their_limits():
+    assert smf.parse_smd("SunDir=1000000000000;")["SunDir"] == [smf.MAX_VALUE]
+    assert smf.parse_smd("SunDir=0 1 2 1e+9;".replace("+", ""))["SunDir"] == [0.0, 1.0, 2.0, 1e9]  # as in real maps
+    for text in ("SunDir=1000000000001;", "SunDir=-1e999;", "SunDir=1-2;", "SunDir=1 2 3 4 5;", "SunDir=;"):
+        assert "SunDir" not in smf.parse_smd(text), text
+    assert smf.parse_smd("SunDir =\n 1 2\t3 ;")["SunDir"] == [1.0, 2.0, 3.0]
+    assert smf.parse_smd("StartPosX=1-2; StartPosZ=3;")["StartPositions"] == []
+    assert len(smf.parse_smd("StartPosX=1; StartPosZ=2;" * 300)["StartPositions"]) == 256
+    with within(5):
+        assert "SunDir" not in smf.parse_smd("SunDir=" + " " * 400000 + "x")
+    assert mapdata._numbers([0, 1, 2, 1e9]) == [0.0, 1.0, 2.0, 1e9]  # sunDir of FrostyCove
+    assert mapdata._numbers([1e12]) == [1e12] and mapdata._numbers([1000000000001.0]) is None
+    flat = (4, 2, bytes(8))
+    resolve = lambda max_metal=1.0, radius=80.0, value="1": metal.resolve(
+        (64, 32), flat, max_metal, radius, None, layout(["{x = 1, z = 1, metal = %s}" % value]), "m.lua")
+    for good in (dict(max_metal=1e6), dict(radius=2000.0), dict(value="1000000")):
+        assert resolve(**good)["spots"], good
+    for bad in (dict(max_metal=1000001.0), dict(radius=2000.5), dict(radius=0.0), dict(radius=float("inf")),
+                dict(max_metal=float("nan")), dict(value="1000001")):
+        assert raises(ValueError, resolve, **bad), bad
+    outside = layout(["{x = 1e300, z = 1}"] * 100 + ["{x = 1, z = 1, metal = 1}"])
+    result = metal.resolve((64, 32), flat, 1.0, 80.0, None, outside, "m.lua")
+    assert len(result["spots"]) == 1 and len(result["notes"]) == metal.MAX_NOTES + 1
+    assert "100 spots outside" in result["notes"][-1] and all(len(n) < 200 for n in result["notes"])
+
+
+def test_height_limit():
+    with tempfile.TemporaryDirectory() as d:
+        high = lambda value: map_archive("return { smf = { minheight = 0, maxheight = %d } }" % value)
+        code, report, manifest, _ = run_maps(d, {"At": high(maps.MAX_HEIGHT), "Over": high(maps.MAX_HEIGHT + 1)})
+        assert code == 1 and list(manifest) == ["At"] and "heights" in report["Over"]["reason"], report
+
+
+def test_too_many_metal_areas():
+    old, metal.MAX_CLUSTERS = metal.MAX_CLUSTERS, len(BLOBS)
+    try:
+        assert len(metal.clusters(metal_map(64, 48, BLOBS), 40)[0]) == len(BLOBS)
+        metal.MAX_CLUSTERS -= 1
+        assert raises(ValueError, metal.clusters, metal_map(64, 48, BLOBS), 40)
+        result = metal.resolve(SIZE, metal_map(64, 48, BLOBS), 1.0, 40.0, None, None, None)
+        assert result["source"] == "none" and "separate metal areas" in result["notes"][-1]
+    finally:
+        metal.MAX_CLUSTERS = old
+
+
+def test_manifest_stays_readable_for_the_client():
+    gd = open(os.path.join(ROOT, "client", "view", "external_assets.gd")).read()
+    for name, value in (("MAX_MANIFEST", maps.MAX_MANIFEST), ("MAX_DDS", maps.MAX_DDS)):
+        factors = re.search(r"const %s := ([0-9 *]+)" % name, gd).group(1).split("*")
+        product = 1
+        for f in factors:
+            product *= int(f)
+        assert product == value, name
+    entry_ = lambda key, size=0, **extra: dict(dir="abgeleitet/terrain/%s/" % key, pad="x" * size, **extra)
+    with tempfile.TemporaryDirectory() as d:
+        assets = maps.Assets(d)
+        out = maps.convert.Out(d, False)
+        base = len(maps.encode(entry_("a")))
+        assets.add("A", out, entry_("a", maps.MAX_ENTRY - base))
+        kept = open(os.path.join(d, "manifest.json"), "rb").read()
+        os.makedirs(os.path.join(d, "abgeleitet/terrain/a"))
+        marker = os.path.join(d, "abgeleitet/terrain/a/marker")
+        open(marker, "w").close()
+        for bad in (entry_("a", maps.MAX_ENTRY - base + 1), entry_("a", light=float("inf")),
+                    entry_("a", light=[float("nan")])):
+            assert raises(ValueError, assets.add, "A", out, bad)
+        assert os.path.exists(marker) and open(os.path.join(d, "manifest.json"), "rb").read() == kept
+        # The whole file: filled up to the client's limit, the next map fails and nothing changes.
+        for count in range(1, 100):
+            try:
+                assets.add("M%d" % count, out, entry_("m%d" % count, 60000))
+            except ValueError as e:
+                assert "client reads at most" in str(e)
+                break
+        size = os.path.getsize(os.path.join(d, "manifest.json"))
+        assert maps.MAX_MANIFEST - 70000 < size <= maps.MAX_MANIFEST and "M%d" % count not in assets.manifest["maps"]
+        room = maps.MAX_MANIFEST - len(maps.encode(dict(assets.manifest, maps=dict(assets.manifest["maps"],
+                                                                                   Z=entry_("z")))))
+        assert raises(ValueError, assets.add, "Z", out, entry_("z", room + 1))
+        assets.add("Z", out, entry_("z", room))
+        assert os.path.getsize(os.path.join(d, "manifest.json")) == maps.MAX_MANIFEST
+
+
+def test_a_new_map_does_not_take_the_folder_of_an_older_one():
+    with tempfile.TemporaryDirectory() as d:
+        old = run_maps(d, {"a_b": map_archive()})[2]["a_b"]["dir"]
+        manifest = run_maps(d, {"A b": map_archive(), "a_b": map_archive()})[2]  # "A b" sorts first
+        assert manifest["a_b"]["dir"] == old != manifest["A b"]["dir"], manifest
+        for entry_ in manifest.values():
+            assert os.path.isfile(os.path.join(d, "assets", entry_["dir"], "color.dds"))
+
+
+def test_unusable_entry_of_an_earlier_run_is_rebuilt():
+    archives = {"Good Map": map_archive(), "Other Map": map_archive()}
+    with tempfile.TemporaryDirectory() as d:
+        assert run_maps(d, archives)[0] == 0
+        path = os.path.join(d, "assets", "manifest.json")
+        manifest = json.load(open(path))
+        manifest["maps"]["Other Map"]["light"]["SunDir"] = [float("inf")]
+        with open(path, "w") as f:
+            json.dump(manifest, f)
+        code, report, manifest, said = run_maps(d, archives, "--offline")
+        assert code == 0 and sorted(manifest) == ["Good Map", "Other Map"], said
+        assert said[0].startswith("drop  Other Map") and "keep  Good Map" in said
+        assert any(line.startswith("ok    Other Map") for line in said)
+
+
+def test_a_slow_map_fails_alone():
+    real = maps.convert_map
+
+    def slow(arc, name, *a):
+        end = time.monotonic() + 10  # without a working time limit the map succeeds and the test fails
+        while name == "Slow Map" and time.monotonic() < end:
+            try:
+                sum(range(1000))
+            except Exception:  # the time limit must pass handlers like this one
+                pass
+        return real(arc, name, *a)
+
+    maps.convert_map = slow
+    try:
+        with tempfile.TemporaryDirectory() as d, within(30):
+            code, report, manifest, _ = run_maps(d, {"Slow Map": map_archive(), "Good Map": map_archive()},
+                                                 "--map-seconds", "1")
+            assert code == 1 and list(manifest) == ["Good Map"]
+            assert "took longer than 1 s" in report["Slow Map"]["reason"], report["Slow Map"]
+        assert signal.getitimer(signal.ITIMER_REAL)[0] <= 30 and maps.MAP_SECONDS > 0
+    finally:
+        maps.convert_map = real
+
+
+def test_memory_of_the_command_is_capped():
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); import maps; maps.limit_memory(600 << 20)\n"
+            "try:\n    bytearray(900 << 20)\nexcept MemoryError:\n    sys.exit(7)")
+    done = subprocess.run([sys.executable, "-I", "-B", "-c", code, os.path.join(ROOT, "tools", "zk_assets")],
+                          timeout=60)
+    assert done.returncode == 7 or not sys.platform.startswith("linux"), done.returncode
+    source = open(os.path.join(ROOT, "tools", "zk_assets", "maps.py")).read()
+    assert "    limit_memory()\n    sys.exit(run(" in source
+
+
+def test_a_map_too_large_for_the_client():
+    # 22x22 maps fit, a 24x24 map exceeds the limit by a few bytes.
+    assert maps.dds_size(11264, 11264) <= maps.MAX_DDS < maps.dds_size(12288, 12288) == maps.MAX_DDS + 152
+    old, maps.MAX_DDS = maps.MAX_DDS, maps.dds_size(64, 32) - 1
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            code, report, manifest, _ = run_maps(d, {"Good Map": map_archive()})
+            assert code == 1 and manifest == {} and "too large for the client" in report["Good Map"]["reason"]
+    finally:
+        maps.MAX_DDS = old
+
+
+def test_shared_tables_are_converted_once():
+    text = "local a0 = { X = 1 }\n" + "".join("local a%d = { a%d, a%d }\n" % (i + 1, i, i) for i in range(30))
+    with within(5):
+        out = luadata.lower_keys(luadata.evaluate(text + "return a30"))
+    assert out[1] is out[2]
+    leaf = out
+    for _ in range(30):
+        leaf = leaf[1]
+    assert leaf == {"x": 1.0}
+    spots = text + "return { spots = { { x = 1, z = 1, metal = 1 } }, other = a30 }"
+    with within(5):
+        assert metal.parse_layout(spots)[0] == [(1.0, 1.0, 1.0)]
+    mapinfo = text + "local mapinfo = { name = 'N', teams = a30, smf = a30 }"
+    with within(5), tempfile.TemporaryDirectory() as d:
+        mapdata.settings(archive.Archive(zip_file(d, "a.sdz", {"mapinfo.lua": mapinfo.replace("local a", "a")})))
+    deep = "local a = {}\n" + "local a = { a }\n" * 200 + "return a"
+    assert raises(luadata.NotLiteral, lambda: luadata.lower_keys(luadata.evaluate(deep)))
+
+
+def test_numbers_do_not_grow_without_bound():
+    with within(5):
+        assert luadata.evaluate("local x = 0xffffffffffffffff\n" + "local x = x * x\n" * 5000 + "return x") \
+            == float("inf")
+        assert luadata.evaluate("local x = 10\n" + "x = x * x\n" * 40 + "return x") == float("inf")
+    assert luadata.evaluate("return 0x" + "f" * 16) == float(2 ** 64)
+    assert raises(luadata.NotLiteral, luadata.evaluate, "return 0x" + "f" * 17)
+
+
+def test_unclosed_long_brackets_are_rejected_at_once():
+    for opener in ("--[=[ x\n", "--[[ x\n", "[==[ x\n"):
+        with within(5):
+            assert raises(luadata.NotLiteral, luadata.tokenize, opener * (luadata.MAX_TEXT // len(opener))), opener
+    with within(5):
+        assert luadata.tokenize("--[=[ a ]] ]=]" * 50000 + "--[= line\n1") == [("num", 1.0)]
+    assert luadata.tokenize("[=[a]]b]=] --[[c]] 2") == [("str", "a]]b"), ("num", 2.0)]
+
+
+def test_cleaning_long_texts_is_quick():
+    with within(5):
+        for text in ("a" * 1000000, "a." * 500000, "a@" * 500000, "a@a." * 250000, "x " * 500000):
+            mapdata.clean(text)
+            mapdata.no_mail(text)  # linear without the cut as well
+    for text in ("a@b.co+c@d.de", "<first.last+x@sub.example.org>"):
+        assert "@" not in mapdata.clean(text), mapdata.clean(text)
+    assert mapdata.clean("v@2 and a @ b.c") == "v@2 and a @ b.c"
+    for before in range(mapdata.MAX_CLEAN - 14, mapdata.MAX_CLEAN + 2):  # no half address at the cut
+        text = "\x01" * (before - 1) + " someone@example.org tail"
+        assert "someone" not in mapdata.clean(text, 10 ** 6), before
+
+
+def test_only_a_few_note_files_are_extracted():
+    with tempfile.TemporaryDirectory() as d:
+        members = {"mapinfo.lua": "return { }", "LICENSE": "\n" * 60000 + "Free"}
+        members.update({"readme%02d.txt" % i: "licence %d" % i for i in range(40)})
+        a = archive.Archive(zip_file(d, "a.sdz", members))
+        found, read, real = mapdata.settings(a), [], a.read
+        a.read = lambda name, *x: read.append(name) or real(name, *x)
+        assert mapdata.credits(a, found, "")["license"] == "see file: Free"
+        assert read == ["LICENSE", "LICENSE"] + ["readme%02d.txt" % i for i in range(4)], read  # five notes
+        long = "m/" + "n" * (archive.MAX_NAME - 2)
+        assert archive.Archive(zip_file(d, "b.sdz", {long: "x"})).names() == [long]
+        assert raises(archive.ArchiveError, archive.Archive, zip_file(d, "c.sdz", {long + "n": "x"}))
+
+
+def test_no_mail_address_from_member_names():
+    mail = "someone@example.org"
+    with zipfile.ZipFile(io.BytesIO(map_archive())) as z:
+        tiles = z.read("maps/t.smt")
+    archive_ = map_archive(
+        'return { smf = { minheight = -20, maxheight = 80, smtFileName0 = "by_%s.smt" } }' % mail,
+        extra={"maps/by_%s.smt" % mail: tiles, "LuaRules/Gadgets/by_%s.lua" % mail: "Spring.SetHeightMap(1)",
+               "LICENSE_by_%s.txt" % mail: "Public domain", "readme_%s.txt" % mail: "Textures licence CC0"})
+    with tempfile.TemporaryDirectory() as d:
+        code, report, manifest, said = run_maps(d, {"Good Map": archive_})
+        assert code == 0, said
+        assert any("[mail removed]" in m for m in manifest["Good Map"]["missing"])
+        assert report["Good Map"]["license_source"] == "[mail removed]", report["Good Map"]
+        with open(os.path.join(d, "assets", "HERKUNFT.csv"), encoding="utf-8") as f:
+            assert "maps/[mail removed]" in f.read()
+        for name in ("report.json", "assets/manifest.json", "assets/HERKUNFT.csv", "list.json"):
+            with open(os.path.join(d, name), encoding="utf-8") as f:
+                assert mail not in f.read(), name
+    assert mapdata.scrub({"a": ["x@y.org", ("z", 1.5, None)]}) == {"a": ["[mail removed]", ["z", 1.5, None]]}
+
+
+def test_broken_links_and_slow_downloads():
+    assert fetch.allowed_archive("http://[x") is None
+    detail = fetch.DETAIL_URL % "A"
+    html = b'<a href="http://[x">a</a><a href="https://zero-k.info/content/maps/a.sd7">z</a>'
+    assert fetch.Site(FakeWeb({detail: html}), 0).archive_links("A") == ["https://zero-k.info/content/maps/a.sd7"]
+    url = "https://zero-k.info/content/maps/a.sd7"
+    old, fetch.MAX_SECONDS = fetch.MAX_SECONDS, -1
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            assert raises(fetch.FetchError, fetch.Site(FakeWeb({url: b"abc"}), 0).download, url, d, 0)
+            assert os.listdir(d) == []
+    finally:
+        fetch.MAX_SECONDS = old
 
 
 # --- load check ------------------------------------------------------------------------------------------------

@@ -4,7 +4,10 @@ import luadata, smf
 
 MAX_SETTINGS = 1024 * 1024
 UNRESOLVED = "unresolved"
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Mail addresses: whole runs of address characters are taken (one pass, linear) and then looked at.
+ADDRESS_RUN = re.compile(r"[\w.+@-]+")
+MAIL = re.compile(r"[\w.+-]@[\w-]+\.[\w-]")
+MAX_CLEAN = 64 * 1024  # characters of a foreign text that are looked at
 LICENSE_WORDS = re.compile(r"(?i)licen[cs]e|creative ?commons|\bCC[- ]BY|public domain|copyright|\(c\)")
 LICENSE_FILE = re.compile(r"(?i)^(licen[cs]e|copying)[^/]*$")  # at the root: it speaks for the whole archive
 PART_LICENSE = re.compile(r"(?i)/(licen[cs]e|copying)[^/]*$")
@@ -18,9 +21,30 @@ LIGHT = {"SunDir": ("lighting", "sundir"), "GroundAmbientColor": ("lighting", "g
          "FogStart": ("atmosphere", "fogstart"), "CloudColor": ("atmosphere", "cloudcolor")}
 
 
+def no_mail(text):
+    return ADDRESS_RUN.sub(lambda m: "[mail removed]" if MAIL.search(m.group()) else m.group(), text)
+
+
+def scrub(value):
+    """The same structure with mail addresses removed from every text (member names of an archive included)."""
+    if isinstance(value, str):
+        return no_mail(value)
+    if isinstance(value, dict):
+        return {scrub(k): scrub(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub(v) for v in value]
+    return value
+
+
 def clean(text, limit=200):
     """One printable line without mail addresses, for texts taken from foreign files."""
-    text = EMAIL.sub("[mail removed]", str(text))
+    text = str(text)
+    if len(text) > MAX_CLEAN:
+        end = MAX_CLEAN
+        while end and ADDRESS_RUN.match(text[end - 1]):  # no half of an address at the cut
+            end -= 1
+        text = text[:end]
+    text = no_mail(text)
     text = "".join(c if c.isprintable() else " " for c in text)
     return " ".join(text.split())[:limit].strip()
 
@@ -44,7 +68,7 @@ def _numbers(v):
     if not isinstance(v, list) or not 0 < len(v) <= 4:
         return None
     out = [_number(x) for x in v]
-    return None if None in out else out
+    return None if None in out or any(abs(x) > smf.MAX_VALUE for x in out) else out
 
 
 def _section(table, name):
@@ -97,8 +121,9 @@ def settings(archive):
         starts = []
         for key in sorted(k for k in teams if isinstance(k, (int, float))):
             pos = _section(teams[key] if isinstance(teams[key], dict) else {}, "startpos")
-            if _number(pos.get("x")) is not None and _number(pos.get("z")) is not None:
-                starts.append([_number(pos["x"]), _number(pos["z"])])
+            xz = _numbers([pos.get("x"), pos.get("z")])
+            if xz and len(starts) < smf.MAX_STARTS:
+                starts.append(xz)
         out["light"]["StartPositions"] = starts
         for key, field in (("author", "author"), ("name", "name"), ("license", "license"), ("licence", "license")):
             if isinstance(table.get(key), str) and clean(table[key]):
@@ -163,7 +188,7 @@ def features(smf_bytes):
     pos, names = pointer + 8, []
     for _ in range(ntypes):
         end = smf_bytes.index(b"\0", pos)
-        names.append(clean(smf_bytes[pos:end].decode("latin-1"), 60))
+        names.append(clean(smf_bytes[pos:min(end, pos + 256)].decode("latin-1"), 60))
         pos = end + 1
     if pos + 24 * count > len(smf_bytes):
         raise ValueError("SMF features out of range")
@@ -206,18 +231,18 @@ def credits(archive, found, site_author):
     if found["license"]:
         result.update(license=found["license"], license_source=found["source"] + ": license field")
     else:
-        for name in archive.names():
-            if LICENSE_FILE.search(name) and archive.entries[name.lower()][1] <= MAX_SETTINGS \
-                    and not name.lower().endswith(".lua"):
-                lines = [clean(x) for x in archive.read(name).decode("utf-8", "replace").splitlines()]
-                first = next((x for x in lines if x), "")
-                if first:
-                    result.update(license="see file: " + first, license_source=name)
-                    break
+        files = [n for n in archive.names() if LICENSE_FILE.search(n) and not n.lower().endswith(".lua")
+                 and archive.entries[n.lower()][1] <= MAX_SETTINGS]
+        for name in files[:5]:
+            lines = archive.read(name).decode("utf-8", "replace").splitlines()
+            first = next(filter(None, map(clean, lines)), "")
+            if first:
+                result.update(license="see file: " + first, license_source=name)
+                break
     # Mentions elsewhere are listed for a human to judge; they do not count as a licence.
     texts = [(found["source"], found["text"])]
-    texts += [(n, archive.read(n).decode("utf-8", "replace")) for n in archive.names()
-              if NOTE_FILE.search(n) and archive.entries[n.lower()][1] <= 64 * 1024][:5]
+    notes = [n for n in archive.names() if NOTE_FILE.search(n) and archive.entries[n.lower()][1] <= 64 * 1024]
+    texts += [(n, archive.read(n).decode("utf-8", "replace")) for n in notes[:5]]  # only these are extracted
     result["license_hints"] += ["%s: license file of a folder, not of the map" % clean(n, 120)
                                 for n in archive.names() if PART_LICENSE.search(n)][:3]
     for name, text in texts:

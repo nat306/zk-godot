@@ -31,11 +31,15 @@ One command fetches the current matchmaker list from zero-k.info, downloads the 
 
 ```
 python3 -I tools/zk_assets/maps.py --dir <data folder> --sevenzip <7zz> \
-    [--install <wd> --sdp <wd>/packages/<hash>.sdp] [--only <map>] [--max-new <n>] [--offline] [--dry-run]
+    [--install <wd> --sdp <wd>/packages/<hash>.sdp] [--out <asset folder>] [--only <map>] [--max-new <n>] \
+    [--offline] [--dry-run]
 ```
+
+`<data folder>/assets` holds maps only: with `--assets=<data folder>/assets` the client shows these maps without Zero-K models and build pictures. For both in one folder, copy a folder made by `convert.py` (such as this one) to a place outside Git, add the maps there with `--out <copy>` (its other entries are kept) and start the client with `--assets=<copy>`.
 
 - Output in `<data folder>`: `archives/` (reused), `assets/` (`manifest.json`, `HERKUNFT.csv`, one folder per map; pass it to the client with `--assets=`) and `report.json` (per map: status or reason, size, SHA-256 of the archive, settings file, metal source, author, licence, what is not shown). A second call keeps finished maps; exit 1 if a map failed or is open, 3 if less than 10 GB of disk space would stay free (`--reserve-gb`).
 - Archives are untrusted: only zero-k.info and the mirrors named there, no accounts, generic user agent; members are read into memory (nothing is unpacked), paths and links are rejected; Lua is parsed as data and never run.
+- Limits: a map fails on its own, with the reason in the report, if it takes longer than `--map-seconds` (900; needs SIGALRM) or 4 GiB of memory, has heights or metal values that are not finite or far out of range, would need more than 64 KiB of the manifest or push it over the 1 MiB the client reads, or needs a colour texture over 96 MiB (a 24x24 map is just over it). Long lists (start positions: 256) are cut and unusable light values left out.
 - Metal spots: spot list of the game (needs `--install` and `--sdp`), else of the map, else clustered from the metal map. Lists that need Lua to be computed are not used.
 - Author as stated by the archive or the site (mail addresses removed). The licence is only stated if `mapinfo.lua` has a licence field or the archive root has a licence file, else `unresolved`; other mentions are listed as hints. Nothing here clears a map for publication.
 - Not shown by the client: water, void holes, map objects, ground that gadgets create at game start; the report names these per map.

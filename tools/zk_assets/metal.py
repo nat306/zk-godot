@@ -14,6 +14,10 @@ EXTRACTION = 0.001   # income = sum of (pixel value * maxMetal) within the extra
 MERGE_LIMIT = 120.0  # clusters closer than this (or the extractor radius, if smaller) are one spot
 MIN_SPOTS = 6
 MAX_SPOTS = 512
+MAX_CLUSTERS = 4096  # merging compares clusters pairwise
+MAX_RADIUS = 2000.0  # elmos; the income of a spot is summed over this area
+MAX_VALUE = 1e6      # metal values; larger or non-finite ones make the map fail
+MAX_NOTES = 10       # dropped spots named one by one
 
 
 def parse_layout(text):
@@ -35,7 +39,7 @@ def parse_layout(text):
         # A list is only used as a whole: a partial list would look complete.
         if not (isinstance(e, dict) and _number(e.get("x")) and _number(e.get("z"))
                 and (e.get("metal") is None or _number(e.get("metal")))):
-            raise luadata.NotLiteral("spot %d is computed" % key)
+            raise luadata.NotLiteral("spot %r is computed" % key)
         spots.append((float(e["x"]), float(e["z"]), None if e.get("metal") is None else float(e["metal"])))
     if not spots:
         raise luadata.NotLiteral("spot list empty or computed")
@@ -68,7 +72,8 @@ def income(metal_map, x, z, radius, max_metal):
 def clusters(metal_map, radius):
     """Spot centres [(x, z)] from connected metal pixels; areas far wider than an extractor are no spots.
 
-    Returns (spots, share of all metal that lies in such wide areas).
+    Returns (spots, share of all metal that lies in such wide areas). Raises ValueError for more than
+    MAX_CLUSTERS separate areas.
     """
     w, h, px = metal_map
     todo = {i for i, v in enumerate(px) if v}
@@ -93,6 +98,8 @@ def clusters(metal_map, radius):
         if max(max(xs) - min(xs), max(ys) - min(ys)) * CELL + CELL > widest:
             wide += weight
             continue
+        if len(found) >= MAX_CLUSTERS:
+            raise ValueError("more than %d separate metal areas" % MAX_CLUSTERS)
         found.append((weight, sum((i % w + 0.5) * px[i] for i in group) / weight * CELL,
                       sum((i // w + 0.5) * px[i] for i in group) / weight * CELL))
     merged = []
@@ -110,6 +117,8 @@ def clusters(metal_map, radius):
 
 def resolve(size, metal_map, max_metal, radius, game_text=None, map_text=None, map_file=None):
     """Spots of a map: {"source", "spots": [[x, z, metal]], "notes": [...]}."""
+    if not (0 < radius <= MAX_RADIUS and abs(max_metal) <= MAX_VALUE):
+        raise ValueError("extractor radius %g or metal factor %g out of range" % (radius, max_metal))
     notes, parsed = [], {}
     for key, text in (("game", game_text), ("map", map_text)):
         if text is None:
@@ -129,20 +138,29 @@ def resolve(size, metal_map, max_metal, radius, game_text=None, map_text=None, m
         raw = [(x, z, game_override if game_override is not None else (m if m is not None else map_override))
                for x, z, m in map_spots]
     else:
-        centres, wide = clusters(metal_map, radius)
+        try:
+            centres, wide = clusters(metal_map, radius)
+        except ValueError as e:
+            return {"source": "none", "spots": [], "notes": notes + ["metal map has no discrete spots (%s)" % e]}
         if wide > 0.5 or len(centres) < MIN_SPOTS:
             notes.append("metal map has no discrete spots (%d clusters, %d%% of the metal in wide areas)"
                          % (len(centres), round(wide * 100)))
             return {"source": "none", "spots": [], "notes": notes}
         source, raw = "metal map", [(x, z, override) for x, z in centres]
-    spots = []
+    spots, outside = [], 0
     for x, z, value in raw:
         if not (0 <= x <= size[0] and 0 <= z <= size[1]):
-            notes.append("spot outside the map dropped: %.0f, %.0f" % (x, z))
+            outside += 1
+            if outside <= MAX_NOTES:
+                notes.append("spot outside the map dropped: %.6g, %.6g" % (x, z))
             continue
         if value is None:
             value = income(metal_map, x, z, radius, max_metal) or 2.0  # Zero-K default for an empty spot
+        if not abs(value) <= MAX_VALUE:  # false for inf and nan too
+            raise ValueError("metal value %g of a spot out of range" % value)
         spots.append([round(x, 1), round(z, 1), round(value, 3)])
+    if outside > MAX_NOTES:
+        notes.append("%d spots outside the map dropped in total" % outside)
     if len(spots) > MAX_SPOTS:
         notes.append("%d spots, only %d kept" % (len(spots), MAX_SPOTS))
     return {"source": source.strip(), "spots": sorted(spots[:MAX_SPOTS], key=lambda s: (s[1], s[0])), "notes": notes}

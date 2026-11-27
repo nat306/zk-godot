@@ -6,6 +6,7 @@ touch the file system. Archives with such entries are rejected anyway.
 import os, stat, subprocess, threading, zipfile
 
 MAX_ENTRIES = 20000
+MAX_NAME = 512  # characters of a member path
 MAX_MEMBER = 512 * 1024 * 1024
 MAX_TOTAL = 4 * 1024 * 1024 * 1024
 TIMEOUT = 300
@@ -16,6 +17,8 @@ class ArchiveError(ValueError):
 
 
 def check_name(name):
+    if len(name) > MAX_NAME:
+        raise ArchiveError("name in archive too long: %r" % name[:200])
     parts = name.split("/")
     if (not name or name.startswith("/") or "\\" in name or ":" in parts[0] or ".." in parts
             or any(ord(c) < 32 for c in name)):
