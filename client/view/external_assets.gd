@@ -5,6 +5,7 @@ extends RefCounted
 
 const MAX_MANIFEST := 1024 * 1024
 const MAX_HEIGHTS_SIDE := 4097
+const MAX_DDS := 96 * 1024 * 1024  # the colour texture of a 20x20 map has about 70 MB
 const MAX_GLTF := 4 * 1024 * 1024
 
 var root := ""
@@ -87,7 +88,7 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 		return textures[path]
 	var image: Image = null
 	if path.get_extension().to_lower() == "dds":
-		var bytes := _read_bytes(path, 64 * 1024 * 1024)
+		var bytes := _read_bytes(path, MAX_DDS)
 		if bytes.size() > 128:
 			image = Image.new()
 			if image.load_dds_from_buffer(bytes) != OK:

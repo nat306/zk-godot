@@ -50,6 +50,8 @@ def parse_smt(data):
     if data[:16] != b"spring tilefile\0":
         raise ValueError("keine SMT")
     version, ntiles, size, comp = struct.unpack_from("<4i", data, 16)
+    if ntiles == 0 and (len(data) - 32) % 680 == 0:
+        ntiles = (len(data) - 32) // 680  # some tile files leave the count empty; the engine uses the SMF's
     if (size, comp) != (32, 1) or not 0 < ntiles <= 1 << 20 or 32 + ntiles * 680 > len(data):
         raise ValueError("SMT nicht unterstuetzt")
     return {"version": version, "tiles": ntiles, "data": data, "start": 32}

@@ -7,7 +7,7 @@ extends Node3D
 const Decor := preload("res://view/decor.gd")
 const GroundDetail := preload("res://view/ground_detail.gd")
 const CHUNK := 64        # Felder je Block und Achse
-const MAX_SPOTS := 64    # wie terrain.gdshader
+const MAX_SPOTS := 128   # as in terrain.gdshader (matchmaker maps have up to 82 spots)
 # Profil der Felskante vom Kartenrand nach unten: [Versatz nach aussen, Tiefe, Zerklueftung] in Elmos.
 const RIM_PROFILE := [[0.0, 0.0, 0.0], [20.0, 4.0, 3.0], [46.0, 18.0, 8.0], [58.0, 52.0, 14.0], [96.0, 68.0, 18.0],
 	[108.0, 120.0, 22.0], [150.0, 140.0, 24.0], [156.0, 215.0, 34.0], [118.0, 262.0, 30.0], [126.0, 330.0, 36.0],
