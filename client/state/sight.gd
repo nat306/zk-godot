@@ -11,7 +11,8 @@ extends RefCounted
 # (zweites volles Raster einer Verbindung). Nach einem Wechsel nennt erst das naechste hello die Allianz, darum
 # verfaellt es auch mit der naechsten Verbindung.
 
-signal sight_changed  # Raster neu, geaendert oder nicht mehr bekannt (nicht je Ueberblendschritt)
+# Raster neu, geaendert, nicht mehr bekannt oder Nebel geschaltet (nicht je Ueberblendschritt)
+signal sight_changed
 
 const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 const MAX_CELLS := 128      # Vertrag: hoechstens so viele Zellen je Achse
@@ -27,8 +28,11 @@ var known := false          # volles Raster dieser Verbindung liegt vor
 var blend := 1.0
 var enabled := true:        # Schalter fuer den Nebel (ersetzt Ctrl+L)
 	set(value):
+		if value == enabled:
+			return
 		enabled = value
 		_publish_on()
+		sight_changed.emit()
 var image: Image = null       # jetzt
 var prev_image: Image = null  # vorher
 var texture := ImageTexture.new()

@@ -3,7 +3,7 @@ extends RefCounted
 # Kartenkoordinaten (x Ost, y Sued, Elmos). Das Kartenbild stammt aus dem lokalen Spiel und braucht
 # zusaetzlich das Recht "bilder" (ADR 0011 W4). Der Sichtstand ist Spielzustand: Recht "zustand" genuegt.
 
-signal sight_changed  # Sichtraster neu, geaendert oder nicht mehr bekannt
+signal sight_changed  # Sichtraster neu, geaendert oder nicht mehr bekannt, oder Nebel geschaltet
 
 var _state: RefCounted
 var _view: Node3D  # view/world_view.gd; im Host-Test ein blosser Knoten
@@ -26,6 +26,10 @@ func sight_texture() -> Texture2D:
 # Von der Sichttextur bedeckte Flaeche in Elmos ab der Nordwestecke (kann ueber die Karte hinausragen).
 func sight_area() -> Vector2:
 	return _state.sight.area() if _state.sight.known else Vector2.ZERO
+
+# Nebel insgesamt an (Ctrl+L); schalten: api.intents.show_fog().
+func fog_on() -> bool:
+	return _state.sight.enabled
 
 # Draufsicht der Karte (Norden oben) aus den fremden Assets, sonst (auch ohne "bilder") null.
 func picture() -> Texture2D:

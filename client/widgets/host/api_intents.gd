@@ -40,6 +40,10 @@ func choose_commander(id: String) -> bool:
 	var msg: Dictionary = _state.commander_message(id)
 	return not msg.is_empty() and _commands.send.is_valid() and _commands.send.call(msg)
 
+# Den (mit Ctrl+L) ausgeschalteten Nebel wieder zeigen.
+func show_fog() -> void:
+	_state.sight.enabled = true
+
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 
 # Kamera ueber den Kartenpunkt schieben; Abstand und Drehung bleiben.

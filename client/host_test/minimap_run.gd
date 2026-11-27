@@ -258,10 +258,23 @@ func _fog_checks(host: Host) -> void:
 	_check(host.settings.set_value("minimap", "nebel", true) == "" and _fogged(), "... und wieder an")
 	_check(widget.api.set_setting("nebel", "ja") != "" and widget.api.set_setting("fehlt", true) != "" and _fogged(),
 		"ungueltiger Wert oder Schluessel: Fehlertext, nichts geaendert")
-	world.sight.enabled = false
+	_check(widget.fog_shown(), "Auge an")
+	world.sight.enabled = false  # wie Ctrl+L
 	await _frames()
-	_check(widget.api.setting("nebel") == true, "global aus aendert die Einstellung nicht (Pixel: --render)")
-	world.sight.enabled = true
+	_check(widget.api.setting("nebel") == true and not widget.fog_shown(),
+		"global aus: Auge aus, Einstellung bleibt (Pixel: --render)")
+	await _switch_click()
+	_check(world.sight.enabled and widget.fog_shown() and widget.api.setting("nebel") == true,
+		"Klick auf das Auge bei global aus: Nebel wieder an")
+	await _switch_click()
+	world.sight.enabled = false
+	await _switch_click()
+	_check(world.sight.enabled and widget.fog_shown() and widget.api.setting("nebel") == true,
+		"Klick bei beidem aus: Einstellung und Nebel wieder an")
+	await _switch_click()
+	_check(world.sight.enabled and not widget.fog_shown() and widget.api.setting("nebel") == false,
+		"Ausschalten am Auge laesst den globalen Nebel an")
+	await _switch_click()
 	world.sight.disconnect_bridge()
 	await _frames()
 	_check(not _fogged() and not widget.fog_switch.visible, "getrennt: nichts verdunkelt, kein Knopf")
@@ -376,6 +389,16 @@ func _render() -> void:
 	world.sight.enabled = true
 	await _grab()
 	_check(_same(_pixel(2), unknown), "global wieder an: Nebel zurueck")
+	# Einstellungen des Nebels (view/fog_control.gd setzt diese Parameter)
+	RenderingServer.global_shader_parameter_set(&"zkg_fog_gain", 1.4)
+	await _grab()
+	_check(_lum(_pixel(2)) > _lum(unknown) + 0.05 and _lum(_pixel(1)) > _lum(explored) + 0.05 and _same(_pixel(0, 0.3), base),
+		"Helligkeit 1.4: Nebel heller, Sicht unveraendert: %s %s" % [_pixel(1), _pixel(2)])
+	RenderingServer.global_shader_parameter_set(&"zkg_fog_gain", 1.0)
+	RenderingServer.global_shader_parameter_set(&"zkg_fog_explored", false)
+	await _grab()
+	_check(_same(_pixel(1), _pixel(2)) and _same(_pixel(2), unknown), "ohne erkundet wie unbekannt: %s" % _pixel(1))
+	RenderingServer.global_shader_parameter_set(&"zkg_fog_explored", true)
 	await _switch_click()
 	widget.fog_switch.mouse_exited.emit()
 	await _grab()
