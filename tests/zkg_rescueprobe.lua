@@ -767,20 +767,106 @@ function widget:UnitCreated(id, udid, team)
 	created[#created + 1] = { id = id, udid = udid, team = team }
 end
 
--- The commander is upgraded (a morph) while it evades.
-function scenes.morph()
-	local w = rescueWidget()
-	if w then w.options.commandersOn.value = true end
+-- Paralyses a constructor with an enemy turret.
+local function stun(con)
+	local x, z = pos(con)
+	local turret = enemy("turretemp", x - 100, z + 280)
+	wait(30)
+	order(turret, CMD.FIRE_STATE, { 2 })
+	order(turret, CMD.ATTACK, { con })
+	local stunned = waitFor(30, function() return (Spring.GetUnitIsStunned(con)) end)
+	wait(15)
+	return stunned, turret
+end
+
+local function normalWait(id)
+	for _, c in ipairs(queue(id)) do
+		if c.id == CMD.WAIT and not c.options.internal then return true end
+	end
+	return false
+end
+
+-- The player's Wait for a stunned constructor which evades: it must apply to the player's queue and stay.
+function scenes.stunwait()
+	local con, foe = holder("stunwait", 1200, 900)
+	moveOrder(con, 1200, 300, CMD.OPT_SHIFT)
+	wait(15)
+	local stunned, turret = stun(con)
+	log("stunwait before the user wait full %s", fullQueue(con))
+	notify(con, CMD.WAIT, {})
+	wait(15)
+	local q = queue(con)
+	result("stunwait.applied", stunned and ownCount(con) == 0 and q[1] and q[1].id == CMD.WAIT, "full %s", fullQueue(con))
+	Spring.SendCommands("luarules destroyunit " .. turret)
+	moveOrder(foe, 2600, 1300)
+	local free = waitFor(60, function() return not Spring.GetUnitIsStunned(con) end)
+	local x, z = pos(con)
+	wait(20 * 30)
+	result("stunwait.user_wait_kept", free and normalWait(con) and ownCount(con) == 0 and distTo(con, x, z) < 40,
+		"moved after the stun=%.0f full %s", distTo(con, x, z), fullQueue(con))
+end
+
+-- An ordinary manual order for a stunned constructor which evades replaces the queue and is carried out.
+function scenes.stunmove()
+	local con, foe = holder("stunmove", 3900, 900)
+	local stunned, turret = stun(con)
+	local x, z = pos(con)
+	local gx, gz = x + 100, z - 500
+	notify(con, CMD_RAW_MOVE, point(gx, gz))
+	wait(15)
+	local q = queue(con)
+	result("stunmove.applied", stunned and #q == 1 and q[1].id == CMD_RAW_MOVE and not q[1].options.internal,
+		"full %s", fullQueue(con))
+	Spring.SendCommands("luarules destroyunit " .. turret)
+	moveOrder(foe, 5900, 1900)
+	local there = waitFor(60, function() return distTo(con, gx, gz) < 100 and #queue(con) == 0 end)
+	result("stunmove.done", there, "distance to the goal=%.0f full %s", distTo(con, gx, gz), fullQueue(con))
+end
+
+-- The player's Wait for a carried constructor which evades. The engine does not let the player select a carried
+-- unit, so the order comes through the call-in of widgets which order single units.
+function scenes.transportwait()
+	local con, foe = holder("transportwait", 1800, 2600)
+	moveOrder(con, 1800, 2000, CMD.OPT_SHIFT)
+	wait(15)
+	local x, z = pos(con)
+	local transport = spawn("gunshiptrans", 0, x - 200, z)
+	local loaded = loadInto(con, transport)
+	wait(15)
+	log("transportwait before the user wait full %s", fullQueue(con))
+	if not widgetHandler:UnitCommandNotify(con, CMD.WAIT, {}, { coded = 0 }) then
+		order(con, CMD.WAIT, {})
+	end
+	wait(15)
+	local q = queue(con)
+	result("transportwait.applied", loaded and Spring.GetUnitTransporter(con) ~= nil and ownCount(con) == 0
+		and #q == 2 and q[1].id == CMD.WAIT and q[2].id == CMD_RAW_MOVE, "full %s", fullQueue(con))
+	local dx, dz = 1400, 3300
+	moveOrder(foe, 3500, 1900)
+	order(transport, CMD.UNLOAD_UNITS, { dx, Spring.GetGroundHeight(dx, dz), dz, 120 })
+	local down = waitFor(60, function() return not Spring.GetUnitTransporter(con) end)
+	wait(30)
+	local ux, uz = pos(con)
+	order(transport, CMD_RAW_MOVE, point(ux - 900, uz))
+	wait(10 * 30)
+	-- As without the widget: the game ends the Wait of a unit when it is unloaded, and the unit goes on with the
+	-- player's remaining order.
+	q = queue(con)
+	result("transportwait.as_without_widget", down and #q == 1 and q[1].id == CMD_RAW_MOVE and distTo(con, ux, uz) > 200,
+		"moved since unloading=%.0f full %s", distTo(con, ux, uz), fullQueue(con))
+end
+
+local function commander()
 	local com
 	for _, id in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
 		if UnitDefs[Spring.GetUnitDefID(id)].customParams.dynamic_comm then com = id end
 	end
 	assert(com, "no commander")
-	local x, z = pos(com)
-	local side = x > Game.mapSizeX / 2 and -1 or 1
-	local foe = enemy("cloakraid", x + side * 330, z)
-	local held = waitFor(40, function() return holding(com) end)
-	result("morph.holding", held, "full %s", fullQueue(com))
+	return com
+end
+
+-- Starts the next upgrade of the commander.
+local function startUpgrade(name, com)
 	local _, chassisDefs = VFS.Include("LuaRules/Configs/dynamic_comm_defs.lua")
 	local level = Spring.GetUnitRulesParam(com, "comm_level")
 	local chassis = Spring.GetUnitRulesParam(com, "comm_chassis")
@@ -792,7 +878,12 @@ function scenes.morph()
 	local from = #created
 	order(com, 31207, params)
 	local started = waitFor(10, function() return Spring.GetUnitRulesParam(com, "morphing") == 1 end)
-	log("morph level=%d chassis=%d started=%s full %s", level, chassis, tostring(started), fullQueue(com))
+	log("%s level=%d chassis=%d started=%s full %s", name, level, chassis, tostring(started), fullQueue(com))
+	return started, from
+end
+
+-- Waits for the upgraded commander.
+local function upgraded(com, from)
 	local new
 	local done = waitFor(240, function()
 		if Spring.ValidUnitID(com) and not Spring.GetUnitIsDead(com) then return false end
@@ -802,14 +893,83 @@ function scenes.morph()
 		end
 		return new
 	end)
-	result("morph.finished", started and done, "old=%d new=%s", com, tostring(new))
-	assert(new, "no morphed unit")
+	assert(done and new, "no morphed unit")
 	claimed[new] = nil
+	return new
+end
+
+-- The commander is upgraded (a morph) while it evades.
+function scenes.morph()
+	local w = rescueWidget()
+	if w then w.options.commandersOn.value = true end
+	local com = commander()
+	local x, z = pos(com)
+	local side = x > Game.mapSizeX / 2 and -1 or 1
+	local foe = enemy("cloakraid", x + side * 330, z)
+	local held = waitFor(40, function() return holding(com) end)
+	result("morph.holding", held, "full %s", fullQueue(com))
+	local started, from = startUpgrade("morph", com)
+	local new = upgraded(com, from)
+	result("morph.finished", started, "old=%d new=%d", com, new)
 	wait(15)
 	log("morph new unit full %s", fullQueue(new))
 	moveOrder(foe, x + side * 2500, z)
 	wait(25 * 30)
 	result("morph.no_permanent_wait", not anyWait(new), "distance to origin=%.0f full %s", distTo(new, x, z), fullQueue(new))
+	if w then w.options.commandersOn.value = false end
+end
+
+-- The commander with an empty queue (or only an own Wait), evading a new enemy until it holds.
+local function evadingCommander(name, userWait)
+	local w = rescueWidget()
+	if w then w.options.commandersOn.value = false end
+	local com = commander()
+	notify(com, CMD.STOP, {})
+	wait(15)
+	if userWait then notify(com, CMD.WAIT, {}) end
+	wait(180) -- longer than the pause after a manual order
+	if w then w.options.commandersOn.value = true end
+	local x, z = pos(com)
+	local side = x > Game.mapSizeX / 2 and -1 or 1
+	local foe = enemy("cloakraid", x + side * 330, z)
+	local held = waitFor(40, function() return holding(com) end)
+	result(name .. ".holding", held, "full %s", fullQueue(com))
+	wait(60)
+	return com, foe, side, w
+end
+
+-- The player's Wait for an upgrading commander which evades.
+function scenes.morphwait()
+	local com, foe, side, w = evadingCommander("morphwait")
+	local started, from = startUpgrade("morphwait", com)
+	wait(15)
+	notify(com, CMD.WAIT, {})
+	wait(15)
+	local q = queue(com)
+	result("morphwait.applied", started and Spring.GetUnitRulesParam(com, "morphing") == 1 and ownCount(com) == 0
+		and q[1] and q[1].id == CMD.WAIT, "full %s", fullQueue(com))
+	local new = upgraded(com, from)
+	local x, z = pos(new)
+	moveOrder(foe, x + side * 2500, z)
+	wait(20 * 30)
+	result("morphwait.user_wait_kept", normalWait(new) and ownCount(new) == 0, "full %s", fullQueue(new))
+	if w then w.options.commandersOn.value = false end
+end
+
+-- Upgrade during an evasion with an own Wait. The game loses that Wait (see the README). A Wait given afterwards
+-- without the widgets seeing it (another widget, a player sharing the team) must not be replaced.
+function scenes.morphown()
+	local com, foe, side, w = evadingCommander("morphown", true)
+	local _, from = startUpgrade("morphown", com)
+	local new = upgraded(com, from)
+	local after = fullQueue(new)
+	if not normalWait(new) then order(new, CMD.WAIT, {}) end
+	wait(60)
+	result("morphown.later_wait_kept", normalWait(new), "after the upgrade %s, now full %s", after, fullQueue(new))
+	local x, z = pos(new)
+	moveOrder(foe, x + side * 2500, z)
+	wait(20 * 30)
+	result("morphown.later_wait_stays", normalWait(new) and ownCount(new) == 0, "full %s", fullQueue(new))
 	if w then w.options.commandersOn.value = false end
 end
 

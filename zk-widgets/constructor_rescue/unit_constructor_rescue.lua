@@ -588,7 +588,7 @@ local function Release(unitID, s, frame)
 end
 
 -- Take back everything we ordered, including orders which are still in flight. A blocked unit keeps them until
--- it can be ordered again, unless "force" is set.
+-- it can be ordered again, unless "force" is set (manual order, end of the game or of the widget).
 local function Cancel(unitID, frame, force)
 	local s = states[unitID]
 	if not s or s.phase == "cleanup" then
@@ -1059,7 +1059,7 @@ local function Inherit(oldID, newID)
 		if s.userWait then
 			s.userWait = nil -- Its command tag is gone as well.
 			s.seen, s.gameWait = false, nil
-			s.since = math.huge -- Never touch a normal wait of this unit.
+			s.since = -math.huge -- Any wait of the player counts as newer: never touch a normal wait of this unit.
 		end
 		if s.phase == "cleanup" then
 			s.inFlight, s.untilFrame = true, frame + CLEANUP_FRAMES
@@ -1169,9 +1169,10 @@ local function ManualOrder(unitID, cmdID, cmdParams, cmdOptions, frame)
 		userWaitAt[unitID] = frame
 	end
 	Pause(unitID, frame)
-	-- A queued wait order would switch off ours, so ours is taken back first.
+	-- A wait order would switch off ours, so ours is taken back first. This cannot be postponed for a blocked
+	-- unit: the player's order reaches it now.
 	if waitOrder or cmdID == CMD.INSERT or not cmdOptions.shift then
-		Cancel(unitID, frame)
+		Cancel(unitID, frame, true)
 	end
 end
 

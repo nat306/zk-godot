@@ -19,7 +19,8 @@ RUNS = {
              ' { "idlejump", "idleair" }, { "commander" }, { "chase" } } }'),
     "radar": '{ globallos = false, speed = 3, stages = { { "radar" } } }',
     "fix": ('{ globallos = true, speed = 3, stages = { { "calm", "formation", "extend" }, { "waitwait", "stray" },'
-            ' { "waituser", "stun" }, { "transport" }, { "fall" }, { "morph" } } }'),
+            ' { "waituser", "stun" }, { "transport" }, { "fall" }, { "morph" }, { "stunwait", "stunmove" },'
+            ' { "transportwait" }, { "morphwait" }, { "morphown" } } }'),
     "over": '{ globallos = true, speed = 3, stages = { { "over" } } }',
     "perf": '{ globallos = true, speed = 1, stages = { { "perf" } } }',
 }
@@ -66,7 +67,7 @@ def main():
     p.add_argument("--port", type=int, default=47936)
     p.add_argument("--widget", choices=("on", "off", "nohold"), default="on")
     p.add_argument("--source", default=WIDGET)
-    p.add_argument("--timeout", type=int, default=420)
+    p.add_argument("--timeout", type=int, default=600)
     p.add_argument("--memory-wait", type=int, default=420)
     a = p.parse_args()
     if a.port == 47800:
