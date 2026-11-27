@@ -29,7 +29,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 | `key_label(aktion)`, `modifiers()`, `enable_key(aktion, an)`, `menu_keys(offen)`, Signal `keys_changed` | immer | Taste zur Beschriftung (auch Kernaktionen), Zusatztasten des laufenden Tastendrucks, eigene Aktion ein- und ausschalten, Kontext `menue` für das eigene Menü |
 | `menu` | `zustand` | `tab`, `show_tab(name)`, Signal `tab_changed`: offener Reiter des Befehlsmenüs, den sich Widgets teilen (`""` Befehle) |
 | `state` | `zustand` | Signale und Lesezugriffe von `world_state.gd`; Werte sind Kopien; `marks()` als schlanke Liste aller Einheiten |
-| `map` | `zustand` | `frame()` Bildecken der Kamera in Kartenkoordinaten; `picture()` Draufsicht der Karte, nur mit zusätzlichem Recht `bilder`, sonst null |
+| `map` | `zustand` | `frame()` Bildecken der Kamera in Kartenkoordinaten; `picture()` Draufsicht der Karte, nur mit zusätzlichem Recht `bilder`, sonst null; `sight_texture()` Sichtraster (R Sicht, G Radar, B eigener Störsender, A erkundet; nur lesen), null solange unbekannt, `sight_area()` bedeckte Fläche in Elmos, Signal `sight_changed` |
 | `intents` | `absichten` | `select`, `start_order`, `start_build`, `factory`, `cancel`, für Karten `camera_to`, `map_command`, `map_target`, dazu `cmd` und `set_state` (Befehlskatalog) |
 | `world` | `welt` | eigenes `Node3D` in der Welt |
 | `pictures` | `bilder` | Einheitenbilder (`widgets/shared/portraits.gd`) |

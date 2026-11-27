@@ -11,7 +11,7 @@ Nur Loopback: Bridge und Client binden und verbinden ausschließlich 127.0.0.1. 
 
 ## Format
 
-Eine Nachricht ist ein JSON-Objekt je Zeile (UTF-8, Zeilenende `\n`). Jede Nachricht hat `protocol_version` (Zahl) und `msg` (Nachrichtenart). Unbekannte Felder werden ignoriert. Fehlt ein optionales Feld, ist der Wert unbekannt (nicht 0).
+Eine Nachricht ist ein JSON-Objekt je Zeile (UTF-8, Zeilenende `\n`). Jede Nachricht hat `protocol_version` (Zahl) und `msg` (Nachrichtenart). Unbekannte Felder werden ignoriert. Fehlt ein optionales Feld, ist der Wert unbekannt (nicht 0); Ausnahme ist das Einheitenfeld `sensors` bei eigenen und verbündeten Einheiten ([Laufzeit-Sensorwerte](#laufzeit-sensorwerte-sensors)).
 
 ## Versionierung
 
@@ -52,6 +52,7 @@ Die Bridge gibt nur weiter, was der Spieler im Zero-K-Fenster auch sähe. Sicht 
 | `hp` | ja | ja, außer der Einheitentyp verbirgt Schaden (dann fehlt das Feld) | nein | nie |
 | `build` | ja | ja | nein | nie |
 | `queue`, `producing` | nur eigene | nein | nein | nie |
+| Laufzeit-Sensorwerte (Einheit `sensors`) | ja, nur Abweichungen vom Katalog | nie | nie | nie |
 | Sichtraster (`snapshot.sight`) | Sicht, Radar und Störsender der eigenen Allianz | – | – | Gegnerabdeckung nie |
 | `economy` | nur eigenes Team | nein | – | – |
 | Mündungsfeuer | ja | wenn der Mündungsort in Sicht ist | nein | nie |
@@ -96,7 +97,7 @@ Statische Daten zu Einheiten- und Waffentypen. Erwartete Größe 50 bis 150 KB [
 | `build_options` | baubare `defid` |
 | `orders` | Befehle, die der Typ annimmt: `move`, `fight`, `patrol` bei `canMove` (auch Fabriken: Sammelpunkt); `attack` mit Waffen und `canAttack`; `repair` bei `canRepair` bzw. Bauer; `stop` immer |
 | `weapons` | Waffennamen |
-| `sensors` (opt.) | Reichweiten in Elmos laut Spieldaten: `los`, `radar`, `jammer`, `sonar`; Werte 0 entfallen, ohne jeden Wert fehlt das Feld. Es sind Typwerte: Änderungen an einer einzelnen Einheit meldet die Bridge nicht. Zero-K setzt manche erst im Spiel (gemessen: Commander `dyntrainer_strike_base` mit Radar 1800, laut Spieldaten 0) |
+| `sensors` (opt.) | Reichweiten in Elmos laut Spieldaten: `los`, `radar`, `jammer`, `sonar`; Werte 0 entfallen, ohne jeden Wert fehlt das Feld. Es sind Typwerte; Zero-K setzt manche erst im Spiel (gemessen: Commander `dyntrainer_strike_base` mit Radar 1800, laut Spieldaten 0). Abweichungen einzelner eigener und verbündeter Einheiten meldet das Einheitenfeld [`sensors`](#laufzeit-sensorwerte-sensors) |
 
 `weapons` (Schlüssel Waffenname): `type`, `aoe` (Wirkradius in Elmos), opt. `color` ([r,g,b]).
 
@@ -137,6 +138,19 @@ Einheit, Pflicht: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `all
 | `build` | Baufortschritt 0..1, nur solange im Bau |
 | `queue` | nur eigene Fabriken: `{def, count}` in Reihenfolge, gleiche Nachbarn zusammengefasst |
 | `producing` | nur eigene Fabriken mit laufendem Bau: `{def, build}` |
+| `sensors` | nur eigene und verbündete, nur bei Abweichung vom Katalog: [Laufzeit-Sensorwerte](#laufzeit-sensorwerte-sensors) |
+
+#### Laufzeit-Sensorwerte `sensors`
+
+```json
+{"protocol_version":2,"msg":"snapshot","frame":5412,"units":[{"id":101,"defid":"dyntrainer_strike_base","team":0,"pos":[898.0,52.1,3314.0],"dir":1.57,"visibility":"own","hp":0.82,"sensors":{"radar":1800}}]}
+```
+
+Reichweiten in Elmos, wie die Engine sie für diese Einheit gerade führt (`Spring.GetUnitSensorRadius`: `los`, `radar`, `radarJammer` als `jammer`, `sonar`). Verglichen wird mit `sensors` des Katalogeintrags zu `defid`; ein fehlender Eintrag oder Schlüssel zählt als 0, Unterschiede unter 1 Elmo zählen nicht. Das Feld enthält nur die abweichenden Schlüssel, mindestens einen; 0 heißt: zur Zeit kein Sensor dieser Art.
+
+Für den Client gilt je Sensor einer eigenen oder verbündeten Einheit: der Wert aus `sensors`, sonst der aus dem Katalog. Jeder Einheiteneintrag (`snapshot`, `unit_created`) ist vollständig und ersetzt den vorigen, nichts wird zusammengeführt. **Eine entfallene Abweichung erkennt der Client daran, dass der Schlüssel oder das ganze Feld im Eintrag fehlt**; ab diesem Eintrag gilt wieder der Katalogwert. Eine eigene Meldung dafür gibt es nicht. Bei `enemy` und `radar` kommt das Feld nie vor, auch nicht für Zuschauer; dort sagt sein Fehlen nichts über die Einheit.
+
+Die Bridge fragt jede Einheit höchstens einmal je Sekunde ab: Die nächste Runde über alle eigenen und verbündeten Einheiten beginnt frühestens 1 s nach dem Ende der vorigen, verteilt auf mehrere Updates (Anteil am Zeitbudget der Abtastung, `docs/measurements.md`). Änderungen kommen deshalb verzögert an (mindestens bis zur nächsten Runde, bei vielen Einheiten länger). Bis zur ersten Abfrage, also kurz nach Erscheinen einer Einheit und nach jedem Reconnect, fehlt das Feld auch bei abweichender Einheit; der Client nimmt so lange den Katalogwert.
 
 #### Sichtraster `sight`
 

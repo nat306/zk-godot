@@ -1,7 +1,9 @@
 extends RefCounted
 # Karte und Kamera fuer Widgets, nur lesend (Recht "zustand"): Kartenbild und Bildausschnitt in
 # Kartenkoordinaten (x Ost, y Sued, Elmos). Das Kartenbild stammt aus dem lokalen Spiel und braucht
-# zusaetzlich das Recht "bilder" (ADR 0011 W4).
+# zusaetzlich das Recht "bilder" (ADR 0011 W4). Der Sichtstand ist Spielzustand: Recht "zustand" genuegt.
+
+signal sight_changed  # Sichtraster neu, geaendert oder nicht mehr bekannt
 
 var _state: RefCounted
 var _view: Node3D  # view/world_view.gd; im Host-Test ein blosser Knoten
@@ -11,6 +13,19 @@ func _init(world: RefCounted, view: Node3D, pictures: bool) -> void:
 	_state = world
 	_view = view
 	_pictures = pictures
+	_state.sight.sight_changed.connect(_sight)
+
+func close() -> void:
+	_state.sight.sight_changed.disconnect(_sight)
+
+# Sichtraster der eigenen Allianz, nur zum Lesen (der Client beschreibt dieselbe Textur weiter): R Sicht, G Radar,
+# B eigener Stoersender, A schon erkundet, Zeile 0 im Norden. null, solange kein Raster bekannt ist.
+func sight_texture() -> Texture2D:
+	return _state.sight.texture if _state.sight.known else null
+
+# Von der Sichttextur bedeckte Flaeche in Elmos ab der Nordwestecke (kann ueber die Karte hinausragen).
+func sight_area() -> Vector2:
+	return _state.sight.area() if _state.sight.known else Vector2.ZERO
 
 # Draufsicht der Karte (Norden oben) aus den fremden Assets, sonst (auch ohne "bilder") null.
 func picture() -> Texture2D:
@@ -22,6 +37,10 @@ func picture() -> Texture2D:
 		return null
 	var found: Texture2D = assets.texture(map, "preview")
 	return found if found != null else assets.texture(map, "color")
+
+# Weiterleitung als Methode: eine Lambda hielte die api selbst am Leben.
+func _sight() -> void:
+	sight_changed.emit()
 
 # Die vier Bildecken (oben links, im Uhrzeigersinn) auf der Hoehe des Blickpunkts; leer ohne Kamera.
 # Eine Ebene statt des Gelaendes: je Bild billig und ohne Spruenge an Haengen.

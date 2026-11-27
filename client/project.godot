@@ -14,6 +14,29 @@ window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
+[shader_globals]
+
+zkg_sight={
+"type": "sampler2D",
+"value": ""
+}
+zkg_sight_prev={
+"type": "sampler2D",
+"value": ""
+}
+zkg_sight_blend={
+"type": "float",
+"value": 1.0
+}
+zkg_sight_cell={
+"type": "float",
+"value": 64.0
+}
+zkg_sight_on={
+"type": "bool",
+"value": false
+}
+
 [rendering]
 
 rendering_device/fallback_to_opengl3=true
