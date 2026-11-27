@@ -1,9 +1,13 @@
 #!/bin/bash -p
 # zkg-spiel: ein Spiel 1 gegen Bot auf Red Comet, per Doppelklick im eigenen Mac-Konto, ohne sudo (ZKG-57).
-# Liest: Zero-K.app und Zero-K-Datenordner (Engine, Spiel), root-eigener Baum von zkg-gui (nur Godot, Karte
-# und Modelle, ZKG-15) und den Ordner "programm" neben dieser Datei (3D-Fenster, Widget, Asset-Liste).
+# Liest: Zero-K.app (Grunddaten, Gegner-KI) und Zero-K-Datenordner (Spiel), root-eigener Baum von zkg-gui (nur
+# Godot, Karte und Modelle, ZKG-15) und neben dieser Datei die Ordner "programm" (3D-Fenster, Widget,
+# Asset-Liste) und "engine" (vom Team gebaute Zero-K-Engine ohne Fenster, ZKG-80/131).
+# Die Partie rechnet "engine/spring-headless" ohne Fenster. Die Datei daten/zk-fenster waehlt stattdessen wie
+# bisher die Engine aus Zero-K.app mit eigenem Fenster.
 # Schreibt: nur in den Ordner "daten" neben dieser Datei; Godot legt zusaetzlich seine
-# ueblichen Nutzerdaten unter ~/Library/Application Support/Godot an. Beendet nur selbst gestartete Prozesse.
+# ueblichen Nutzerdaten unter ~/Library/Application Support/Godot an. Beendet nur selbst gestartete Prozesse und
+# eine verwaiste eigene "engine/spring-headless" aus einem frueheren Lauf (sie hat kein Fenster zum Schliessen).
 # Einrichtung und Pruefsumme: launcher/macos/README.md. Muss mit bash 3.2 laufen.
 set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -14,16 +18,21 @@ umask 077
 
 # --- feste Orte und gebundener Stand ---
 # MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 7ade93731c6d9ef7cc395be5da07e3e1172bd030,
-# Protokoll v6), gebaut mit launcher/macos/paket.py.
+# Protokoll v6), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
+# ENGINE_VERSION: dessen Engine-Version; beide aus launcher/macos/paket.py.
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
 PAKET_SUM=7c2dba8abebc4ac2390bda7bd9b301b66e214885c3a655f18f7fb97c74fd273a
+ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
+ENGINE_VERSION=2026.07.04
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
 WARTE=90
 NACHLAUF=15
+# nach so vielen Sekunden ohne Verbindung ein Hinweis (ohne Fenster sieht man das Laden nicht)
+GEDULD=300
 
 SPRING=$APP/Contents/MacOS/spring
 DATA=$APP/Contents/Resources/data
@@ -38,6 +47,9 @@ BERICHT=nein
 rc=0
 grc=0
 verbunden=nein
+FENSTER=nein
+ENAME="die Zero-K-Simulation"
+selbst_beendet=nein
 
 # Fremde Namen und Logzeilen koennen Terminal-Steuerzeichen enthalten.
 sauber() { tr -c '[:print:]\n' '?'; }
@@ -100,7 +112,7 @@ $da"; fi
 aufraeumen() {
   trap '' HUP INT TERM QUIT
   trap - EXIT
-  beende "$EPID" "Zero-K"
+  beende "$EPID" "$ENAME"
   beende "$GPID" "das 3D-Fenster"
   berichten
   if [ -n "$LOCK" ]; then rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null; fi
@@ -118,6 +130,8 @@ HIER=$(cd "$(dirname "$0")" 2>/dev/null && pwd -P) || die "Ort dieser Datei nich
 SELBST=$HIER/$(basename "$0")
 OWN=$HIER/daten
 PROG=$HIER/programm
+ENGINE=$HIER/engine
+HEADLESS=$ENGINE/spring-headless
 CLIENT=$PROG/client
 WIDGET=$PROG/bridge/recoil/zkg_bridge.lua
 STAND=$OWN/stand/assets-extern
@@ -125,14 +139,14 @@ EINRICHTEN="Bitte den Einrichtungsschritt aus der Anleitung wiederholen."
 
 erlaubende_acl() { ls -lde "$@" 2>/dev/null | grep -Eq '^ *[0-9]+: .* allow '; }
 # Eigener, geschuetzter Ort: sonst koennte ein anderes Konto Datei oder Spielordner austauschen.
-for p in "$HIER" "$SELBST" "$OWN" "$PROG"; do
+for p in "$HIER" "$SELBST" "$OWN" "$PROG" "$ENGINE"; do
   [ -e "$p" ] && [ ! -L "$p" ] || die "$p fehlt oder ist eine Verknuepfung. $EINRICHTEN"
   [ "$(stat -f %u "$p")" = "$ICH" ] || die "$p gehoert nicht dir. $EINRICHTEN"
   [ $(( 8#$(stat -f %Lp "$p") & 8#022 )) -eq 0 ] || die "$p ist fuer andere schreibbar. $EINRICHTEN"
   ls -lde "$p" >/dev/null 2>&1 || die "Rechte nicht lesbar: $p"
   if erlaubende_acl "$p"; then die "$p hat Zusatzrechte fuer andere Konten. $EINRICHTEN"; fi
 done
-for p in "$HIER" "$SELBST" "$PROG"; do
+for p in "$HIER" "$SELBST" "$PROG" "$ENGINE"; do
   case ",$(stat -f %Sf "$p")," in *,uchg,*) ;; *) die "$p ist nicht gesperrt. $EINRICHTEN" ;; esac
 done
 # Einzige erlaubte Verknuepfungen (ZKG-75): fontconfig der Engine (belegt mit 2.18.3) legt in zk-write/fontcache
@@ -153,16 +167,46 @@ acls=$(find "$OWN" -acl -exec ls -lde {} + 2>/dev/null) || die "$OWN nicht volls
 if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
   die "Im Spielordner liegen Dateien mit Zusatzrechten fuer andere Konten."
 fi
-fremd=$(find "$PROG" \( ! -user "$ICH" -o \( ! -type f ! -type d \) -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null) \
-  || die "$PROG nicht vollstaendig pruefbar."
-[ -z "$fremd" ] || die "Im Programmordner liegen fremde oder unsichere Eintraege: $(printf '%s\n' "$fremd" | head -n 3)
+for p in "$PROG" "$ENGINE"; do
+  fremd=$(find "$p" \( ! -user "$ICH" -o \( ! -type f ! -type d \) -o -perm -g+w -o -perm -o+w \) -print 2>/dev/null) \
+    || die "$p nicht vollstaendig pruefbar."
+  [ -z "$fremd" ] || die "Im Ordner $p liegen fremde oder unsichere Eintraege: $(printf '%s\n' "$fremd" | head -n 3)
 $EINRICHTEN"
-acls=$(find "$PROG" -acl -exec ls -lde {} + 2>/dev/null) || die "$PROG nicht vollstaendig pruefbar."
-if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
-  die "Im Programmordner liegen Dateien mit Zusatzrechten fuer andere Konten. $EINRICHTEN"
+  acls=$(find "$p" -acl -exec ls -lde {} + 2>/dev/null) || die "$p nicht vollstaendig pruefbar."
+  if printf '%s\n' "$acls" | grep -Eq '^ *[0-9]+: .* allow '; then
+    die "Im Ordner $p liegen Dateien mit Zusatzrechten fuer andere Konten. $EINRICHTEN"
+  fi
+done
+if [ -e "$OWN/zk-fenster" ]; then FENSTER=ja; ENAME="Zero-K"; fi
+
+# Rest eines hart beendeten Laufs: die Simulation ohne Fenster rechnet dann weiter und niemand kann sie
+# schliessen. Beendet wird nur genau unsere Programmdatei, nur im eigenen Konto und nur ohne Elternprozess
+# (Elternprozess 1): die Simulation eines noch laufenden Starts haengt an dessen Startdatei.
+waisen() {
+  local liste pid eltern uid cmd
+  liste=$(ps -axww -o pid=,ppid=,uid=,comm=) || return 1
+  while read -r pid eltern uid cmd; do
+    if [ "$eltern" = 1 ] && [ "$uid" = "$ICH" ] && [ "$cmd" = "$HEADLESS" ]; then printf '%s\n' "$pid"; fi
+  done <<< "$liste"
+}
+rest=$(waisen) || die "Prozessliste nicht lesbar."
+if [ -n "$rest" ]; then
+  for p in $rest; do
+    say "Eine Simulation aus einem frueheren Lauf rechnet noch (Prozess $p). Sie wird beendet."
+    kill -TERM "$p" 2>/dev/null
+  done
+  i=0
+  while rest=$(waisen) && [ -n "$rest" ] && [ $i -lt $NACHLAUF ]; do sleep 1; i=$((i+1)); done
+  # frisch gelesen: nie ein Signal an eine inzwischen neu vergebene Prozessnummer
+  rest=$(waisen) || die "Prozessliste nicht lesbar."
+  for p in $rest; do
+    say "Prozess $p reagiert nicht, wird hart beendet."
+    kill -KILL "$p" 2>/dev/null
+  done
+  [ -z "$rest" ] || sleep 1
 fi
 
-# Laeuft schon etwas? Alle Konten. Es wird nichts beendet.
+# Laeuft schon etwas? Alle Konten. Hier wird nichts beendet.
 laeuft() {
   local liste pid user cmd
   # -ww: sonst kuerzt macOS den Programmpfad auf die Fensterbreite und Treffer fehlen.
@@ -233,6 +277,29 @@ for f in "$WIDGET" "$CLIENT/project.godot" "$PROG/daten.sha256" "$PROG/assets-ex
   [ -s "$f" ] || die "$KAPUTT ($f fehlt)"
 done
 
+# Engine ohne Fenster: wie der Programmordner an diese Startdatei gebunden (ausfuehrbarer Code).
+if [ $FENSTER = nein ]; then
+  AUSWEG="Ausweg mit Zero-K-Fenster: touch \"$OWN/zk-fenster\""
+  KAPUTT_E="Der Ordner $ENGINE fehlt oder ist veraendert. $EINRICHTEN"
+  [ -f "$ENGINE/engine.sha256" ] || die "$KAPUTT_E (Dateiliste fehlt)"
+  ist=$(shasum -a 256 < "$ENGINE/engine.sha256" | cut -d' ' -f1)
+  [ "$ist" = "$ENGINE_SUM" ] || die "$KAPUTT_E (anderer Stand als diese Startdatei)"
+  (cd "$ENGINE" && shasum -a 256 -c engine.sha256 >/dev/null 2>&1) || die "$KAPUTT_E (Pruefsummen weichen ab)"
+  soll=$(cut -c67- "$ENGINE/engine.sha256" | sort) || die "$KAPUTT_E"
+  ist=$(cd "$ENGINE" && find . -type f ! -name .DS_Store ! -path ./engine.sha256 | sed 's|^\./||' | sort) || die "$KAPUTT_E"
+  [ "$ist" = "$soll" ] || die "$KAPUTT_E (zusaetzliche oder fehlende Dateien)"
+  [ -x "$HEADLESS" ] || die "$KAPUTT_E (spring-headless nicht ausfuehrbar)"
+  # Grunddaten und Gegner-KI kommen aus Zero-K.app und muessen zur Version der Engine passen.
+  version=$(sed -n 's/.*"engine_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+    "$APP/Contents/Resources/port-build.json" 2>/dev/null | head -n 1)
+  if [ -z "$version" ]; then
+    say "Hinweis: Die Engine-Version von Zero-K.app ist nicht lesbar. Die Simulation hat Version $ENGINE_VERSION."
+  elif [ "$version" != "$ENGINE_VERSION" ]; then
+    die "Zero-K.app hat Engine $version, die mitgelieferte Simulation $ENGINE_VERSION. Bitte dem Team melden.
+$AUSWEG"
+  fi
+fi
+
 # --- ab hier wird geschrieben, nur unter $OWN ---
 # Bekannte Luecke: Starten zwei Laeufe fast gleichzeitig, kann der zweite die noch leere Sperre des ersten
 # fuer einen Rest halten und entfernen.
@@ -277,9 +344,18 @@ if ! grep -q 'Local Widgets Config' "$Z" 2>/dev/null; then
 fi
 # Sparsame Vorgaben nur beim ersten Start (Wirkung nicht gemessen); spaetere Aenderungen bleiben.
 # LogFlushLevel=0: Logzeilen sofort schreiben, sonst fehlen sie, wenn die Engine von aussen beendet wird.
-if [ ! -e "$W/springsettings.cfg" ]; then
-  printf '%s\n' 'Fullscreen = 0' 'XResolutionWindowed = 1280' 'YResolutionWindowed = 720' \
-    'MacRetinaMode = 0' 'GroundDecals = 0' 'LogFlushLevel = 0' > "$W/springsettings.cfg" || die "Einstellungen nicht schreibbar."
+# Die Simulation ohne Fenster hat eine eigene Datei, damit sie die Fenstereinstellungen nicht aendert.
+if [ $FENSTER = ja ]; then
+  CFG=$W/springsettings.cfg
+  if [ ! -e "$CFG" ]; then
+    printf '%s\n' 'Fullscreen = 0' 'XResolutionWindowed = 1280' 'YResolutionWindowed = 720' \
+      'MacRetinaMode = 0' 'GroundDecals = 0' 'LogFlushLevel = 0' > "$CFG" || die "Einstellungen nicht schreibbar."
+  fi
+else
+  CFG=$W/springsettings-headless.cfg
+  if [ ! -e "$CFG" ]; then
+    printf '%s\n' 'LogFlushLevel = 0' > "$CFG" || die "Einstellungen nicht schreibbar."
+  fi
 fi
 
 # Gegner: CircuitAI, wenn sie fuer Apple-Chips in Zero-K.app liegt, sonst die im Spiel enthaltene CAI.
@@ -379,22 +455,39 @@ da=$(grep -v "(Prozess $GPID, " <<< "$da") || true
 [ -z "$da" ] || die "Inzwischen laeuft Zero-K:
 $da"
 
-say "Starte Zero-K (das Laden kann einige Minuten dauern) ..."
+if [ $FENSTER = ja ]; then
+  say "Starte Zero-K mit eigenem Fenster (Datei zk-fenster; das Laden kann einige Minuten dauern) ..."
+  BIN=$SPRING
+else
+  say "Starte die Zero-K-Simulation ohne Fenster (das Laden kann einige Minuten dauern) ..."
+  BIN=$HEADLESS
+fi
 rm -f "$W/infolog.txt"
 # Kein SPRING_WRITEDIR: der Zero-K-Datenordner bleibt Lesequelle.
 ( cd "$W" && sauberer_start SPRING_DATADIR="$ZKDATA:$DATA" \
     FONTCONFIG_FILE="$APP/Contents/Resources/fontconfig.conf" XDG_CACHE_HOME="$W/cache" \
-    "$SPRING" --isolation-dir "$ZKDATA" --write-dir "$W" --config "$W/springsettings.cfg" "$OWN/script.txt" ) \
+    "$BIN" --isolation-dir "$ZKDATA" --write-dir "$W" --config "$CFG" "$OWN/script.txt" ) \
   > "$LOG/zero-k.log" 2>&1 < /dev/null &
 EPID=$!
 BERICHT=ja
 say ""
-say "Zum Beenden: Zero-K beenden, das 3D-Fenster schliessen oder hier Control-C druecken."
+if [ $FENSTER = ja ]; then
+  say "Zum Beenden: Zero-K beenden, das 3D-Fenster schliessen oder hier Control-C druecken."
+else
+  say "Zum Beenden: im Menue des 3D-Fensters beenden, das 3D-Fenster schliessen oder hier Control-C druecken."
+  say "Es gibt kein Zero-K-Fenster. Etwa 10 s nach Spielende beenden sich Simulation und 3D-Fenster von selbst."
+fi
+SECONDS=0
+geduld=nein
 while lebt "$EPID" && lebt "$GPID"; do
   if [ $verbunden = nein ] && grep -q 'ZKG Bridge: verbunden' "$W/infolog.txt" 2>/dev/null; then
     verbunden=ja
     say "Spiel und 3D-Fenster sind verbunden."
     say "Im 3D-Fenster: Commander waehlen, dann in die Startflaeche klicken. Ohne diesen Klick beginnt das Spiel nicht."
+  fi
+  if [ $verbunden = nein ] && [ $geduld = nein ] && [ $SECONDS -ge $GEDULD ]; then
+    geduld=ja
+    say "Noch keine Verbindung nach $GEDULD s. Warte weiter oder druecke Control-C und melde dem Team $LOG"
   fi
   sleep 2
 done
@@ -403,12 +496,21 @@ if lebt "$EPID"; then
   wait "$GPID" 2>/dev/null
   grc=$?
   [ "$grc" -ne 0 ] || say "Das 3D-Fenster wurde geschlossen."
-  beende "$EPID" "Zero-K"
+  beende "$EPID" "$ENAME"
   wait "$EPID" 2>/dev/null
 else
   wait "$EPID" 2>/dev/null
   rc=$?
-  say "Zero-K wurde beendet (Code $rc)."
+  if [ $FENSTER = ja ]; then
+    say "Zero-K wurde beendet (Code $rc)."
+  elif [ "$rc" -eq 0 ] && grep -q '<autoquit> Autoquit sending quit command' "$W/infolog.txt" 2>/dev/null; then
+    say "Das Spiel ist vorbei: Zero-K hat die Simulation wie vorgesehen kurz nach Spielende beendet."
+  else
+    # Ohne Fenster beendet sie niemand von Hand: jedes andere eigene Ende ist ein Fehler.
+    selbst_beendet=ja
+    say "FEHLER: Die Zero-K-Simulation hat sich selbst beendet (Code $rc). Bitte dem Team melden."
+    say "Gegner wechseln: Anleitung, Abschnitt Opponent. Ausweg mit Zero-K-Fenster: touch \"$OWN/zk-fenster\""
+  fi
   # Hat sich das 3D-Fenster selbst beendet, zaehlt sein Code; ein laufendes beenden wir gleich selbst.
   if ! lebt "$GPID"; then
     wait "$GPID" 2>/dev/null
@@ -419,5 +521,5 @@ EPID=
 beende "$GPID" "das 3D-Fenster"
 GPID=
 berichten
-[ "$rc" -eq 0 ] && [ "$grc" -eq 0 ] || exit 1
+[ "$rc" -eq 0 ] && [ "$grc" -eq 0 ] && [ $selbst_beendet = nein ] || exit 1
 exit 0

@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
 """Linux: baut das Auslieferungspaket fuer zkg-spiel.command (ZKG-57).
 
-Aufruf: paket.py <neuer Ausgabeordner> [--rev HEAD] [--installiert <Ordner branch/ aus zkg-bundle.sh>]
+Aufruf: paket.py <neuer Ausgabeordner> --engine <spring-headless-...-macos-arm64.tar.gz> [--rev HEAD]
+        [--installiert <Ordner branch/ aus zkg-bundle.sh>]
 
-Inhalt des Archivs: zkg-spiel.command (aus --rev) und programm/ (3D-Client, Widget, Asset-Liste und Icons aus dem
+Inhalt des Archivs: zkg-spiel.command (aus --rev), engine/ (Programm, Bibliotheken und engine.patch aus dem fest
+gebundenen Engine-Archiv ENGINE_ARCHIV, ZKG-80; Lizenz und Quellstand aus --rev; engine.sha256) und programm/ (3D-Client, Widget, Asset-Liste und Icons aus dem
 fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Grafikdaten sind nicht im Archiv:
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
+Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
+nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
 """
 import argparse
 import gzip
@@ -26,10 +30,17 @@ ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpic
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
             "assets-extern/README.md", "assets-extern/manifest.json") + ICONS
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
+# Headless engine built by the team (ZKG-80). The archive is bound by its checksum.
+ENGINE_ARCHIV = "89916d2cdaccca205452269e44952e40c9030d2fd428fbe2ad81c8573961c8cb"
+ENGINE_VERSION = "2026.07.04"
+ENGINE_ORDNER = "spring-headless-%s-macos-arm64" % ENGINE_VERSION
+ENGINE_PROGRAMM = "spring-headless"
+LIZENZ = ("launcher/macos/engine/COPYING", "launcher/macos/engine/SOURCE.txt")
 START = "launcher/macos/zkg-spiel.command"
 ANLEITUNG = "launcher/macos/README.md"
 ARCHIV = "zkg-spiel-paket.tar.gz"
 NAME = re.compile(r"[A-Za-z0-9._/-]+")
+ENGINE_NAME = re.compile(r"[A-Za-z0-9._+/-]+")  # libstdc++
 
 
 class Fehler(Exception):
@@ -70,8 +81,36 @@ def programm(repo):
     return files
 
 
-def archiv(entries):
-    """Reproduzierbares tar.gz aus {Pfad: Inhalt}."""
+def engine(repo, rev, pfad):
+    """Inhalt von engine/ samt Liste: Programm, lib/ und engine.patch aus dem gebundenen Archiv, Lizenz aus rev."""
+    with open(pfad, "rb") as f:
+        roh = f.read()
+    if sha(roh) != ENGINE_ARCHIV:
+        raise Fehler("Engine-Archiv hat nicht die gebundene Pruefsumme: " + sha(roh))
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(roh), mode="r:gz") as t:
+        for m in t:
+            teile = m.name.split("/")
+            if m.isdir() or teile[-1].startswith("._"):  # AppleDouble entries of the Mac's tar
+                continue
+            name = "/".join(teile[1:])
+            if teile[0] != ENGINE_ORDNER or not m.isfile() or not ENGINE_NAME.fullmatch(name) or ".." in teile:
+                raise Fehler("unzulaessiger Eintrag im Engine-Archiv: %r" % m.name)
+            if name in (ENGINE_PROGRAMM, "engine.patch") or re.fullmatch(r"lib/[^/]+\.dylib", name):
+                if name in files:
+                    raise Fehler("doppelter Eintrag im Engine-Archiv: " + name)
+                files[name] = t.extractfile(m).read()
+            elif name != "toolchain.txt" and not name.startswith("base/"):
+                raise Fehler("unbekannter Eintrag im Engine-Archiv: " + name)
+    if ENGINE_PROGRAMM not in files or "engine.patch" not in files or not any(n.startswith("lib/") for n in files):
+        raise Fehler("Engine-Archiv unvollstaendig")
+    files.update({os.path.basename(n): v for n, v in dateien(repo, rev, LIZENZ).items()})
+    files["engine.sha256"] = liste(files)
+    return files
+
+
+def archiv(entries, ausfuehrbar=()):
+    """Reproduzierbares tar.gz aus {Pfad: Inhalt}; die Pfade in ausfuehrbar bekommen Modus 0700."""
     ordner = set()
     for n in entries:
         teile = n.split("/")[:-1]
@@ -86,7 +125,7 @@ def archiv(entries):
                     i.type, i.mode = tarfile.DIRTYPE, 0o700
                     t.addfile(i)
                 else:
-                    i.size, i.mode = len(entries[n]), 0o600
+                    i.size, i.mode = len(entries[n]), 0o700 if n in ausfuehrbar else 0o600
                     t.addfile(i, io.BytesIO(entries[n]))
     return buf.getvalue()
 
@@ -124,21 +163,32 @@ def block(anleitung, start_sum, paket_sum):
     return text + "\n"
 
 
-def bauen(repo, rev, out, installiert=None):
+def paketarchiv(start, prog, eng):
+    entries = {"programm/" + n: v for n, v in prog.items()}
+    entries.update({"engine/" + n: v for n, v in eng.items()})
+    entries["zkg-spiel.command"] = start
+    return archiv(entries, ("engine/" + ENGINE_PROGRAMM,))
+
+
+def bauen(repo, rev, out, engine_archiv, installiert=None):
     prog = programm(repo)
     quelle = dateien(repo, rev, (START, ANLEITUNG))
     start = quelle[START]
     summe = sha(prog["paket.sha256"])
     if wert(start.decode(), "PAKET_SUM") != summe:
         raise Fehler("Startdatei bindet eine andere Dateiliste; PAKET_SUM=%s" % summe)
+    eng = engine(repo, rev, engine_archiv)
+    engine_summe = sha(eng["engine.sha256"])
+    if wert(start.decode(), "ENGINE_SUM") != engine_summe:
+        raise Fehler("Startdatei bindet eine andere Engine; ENGINE_SUM=%s" % engine_summe)
+    if wert(start.decode(), "ENGINE_VERSION") != ENGINE_VERSION:
+        raise Fehler("ENGINE_VERSION der Startdatei passt nicht zum Engine-Archiv")
     geprueft = pruefe_installiert(installiert, start.decode(), prog) if installiert else None
-    entries = {"programm/" + n: v for n, v in prog.items()}
-    entries["zkg-spiel.command"] = start
-    paket = archiv(entries)
+    paket = paketarchiv(start, prog, eng)
     nutzer = block(quelle[ANLEITUNG].decode(), sha(start), sha(paket)).encode()
     os.mkdir(out)
     ausgabe = {ARCHIV: paket, "zkg-spiel.command": start, "paket.sha256": prog["paket.sha256"],
-               "daten.sha256": prog["daten.sha256"], "nutzer-block.sh": nutzer, "ANLEITUNG.md": quelle[ANLEITUNG]}
+               "daten.sha256": prog["daten.sha256"], "engine.sha256": eng["engine.sha256"], "nutzer-block.sh": nutzer, "ANLEITUNG.md": quelle[ANLEITUNG]}
     ausgabe["SHA256SUMS"] = liste(ausgabe)
     for n, v in ausgabe.items():
         with open(os.path.join(out, n), "wb") as f:
@@ -146,20 +196,22 @@ def bauen(repo, rev, out, installiert=None):
         os.chmod(os.path.join(out, n), 0o644)
     return {"rev": git(repo, "rev-parse", rev + "^{commit}").decode().strip(), "PAKET_SUM": summe,
             "startdatei": sha(start), "paket": sha(paket), "bytes": len(paket), "programmdateien": len(prog),
+            "ENGINE_SUM": engine_summe, "enginedateien": len(eng),
             "daten_geprueft": geprueft}
 
 
 def main():
     a = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     a.add_argument("out")
+    a.add_argument("--engine", required=True)
     a.add_argument("--rev", default="HEAD")
     a.add_argument("--repo", default=REPO)
     a.add_argument("--installiert")
     o = a.parse_args()
     try:
-        for k, v in bauen(o.repo, o.rev, o.out, o.installiert).items():
+        for k, v in bauen(o.repo, o.rev, o.out, o.engine, o.installiert).items():
             print("%s=%s" % (k, v))
-    except (Fehler, OSError, subprocess.CalledProcessError) as e:
+    except (Fehler, OSError, tarfile.TarError, subprocess.CalledProcessError) as e:
         sys.exit("FEHLER: %s" % e)
 
 
