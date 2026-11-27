@@ -8,7 +8,8 @@ startpos, pause: tests/start_check.py (Startposition mit StartPosType=2 bzw. ohn
 sight: tests/sight_check.py mit dem Test-Widget zkg_sichtprobe.lua (Sichtraster, Spring.GetPositionLosState).
 afk: tests/afk_check.py mit dem Test-Widget zkg_afkprobe.lua und Modoption enablelagmonitor=on (Lebenszeichen).
 behaviour: tests/behaviour_check.py with the test widget zkg_behaviourprobe.lua against NullAI (do state and
-movement commands change what Zero-K does); --no-commands is its negative control.
+movement commands change what Zero-K does); --scene basic (default) or orders (stop, patrol, strafe switch, jump),
+--no-commands is its negative control.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
@@ -58,6 +59,7 @@ def main():
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
     p.add_argument("--no-commands", action="store_true", help="behaviour only: negative control")
+    p.add_argument("--scene", choices=("basic", "orders"), default="basic", help="behaviour only")
     a = p.parse_args()
     if a.mode == "behaviour":
         a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
@@ -90,7 +92,7 @@ def main():
         sys.dont_write_bytecode = True
         from behaviour_check import scene_lua
         with open(os.path.join(w, "zkg_scene.lua"), "w") as f:
-            f.write(scene_lua())
+            f.write(scene_lua(a.scene))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
@@ -124,7 +126,7 @@ def main():
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     elif a.mode == "behaviour":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "behaviour_check.py"),
-                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt"), "--scene", a.scene]
         test_cmd += ["--no-commands"] if a.no_commands else []
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
