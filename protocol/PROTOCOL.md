@@ -139,7 +139,7 @@ Before the match starts, `game` may carry `start`: what Zero-K shows in the midd
 
 | `start` field | Content |
 | --- | --- |
-| `stage` | required; `choose` (start positions are being chosen), `waiting` (players not all ready, no countdown yet), `starting` (everyone has chosen, the countdown has not begun), `countdown` |
+| `stage` | required; `choose` (start positions are being chosen), `waiting` (players not all ready, no countdown yet), `starting` (everyone has chosen, the countdown has not begun), `countdown`. As in the Zero-K text, `choose` also appears for a moment in a match without a start choice, until the own player counts as ready; a client asks for a position only while `startbox` is open |
 | `countdown` | exactly with `stage` = `countdown`: whole seconds as in the engine text `Starting in <n>`. The engine truncates, so the last value is `0`; it is not a promise of the exact start time, and the match starts only with `phase` = `running` |
 | `waiting` | optional, never empty; human players the game waits for, as `{"name", "state"}` with `state` `notready` (no position, not ready) or `missing` (not connected). Missing in a game with only one player. It can accompany every stage but `starting` |
 

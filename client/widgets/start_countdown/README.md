@@ -19,6 +19,7 @@ Start text of `LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3.
 ## Deviation
 
 - Own panel in the "Glas" style instead of the outlined text of the original.
-- "Pick a start position" is left out while the player's own choice is open and nobody else is listed: the hint of `start_position` already asks.
+- "Pick a start position" is shown only while the own choice is open (`startbox`) and others are listed: alone, the hint of `start_position` already asks.
+- `choose` without an open choice reads "Starting" or "Waiting for players" (the original shows its choose text for a moment there).
 - No hint "!force": the client has no chat.
 - All waiting players share one line.

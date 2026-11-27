@@ -149,6 +149,10 @@ func _start_phases() -> void:
 			message["start"] = start
 		state.handle(message)
 	var two := [{"name": "anna", "state": "notready"}, {"name": "bert", "state": "missing"}]
+	var choosing := func(open: bool):
+		state.start_box.read({"open": open, "boxes": [], "points": []})
+		state.startbox_changed.emit()
+	choosing.call(true)
 	feed.call("pregame", {"stage": "choose", "waiting": two})
 	await _frames()
 	_check(_shown() == [true, "Pick a start position", "", "Waiting for anna, bert (not connected)"],
@@ -192,13 +196,13 @@ func _start_phases() -> void:
 		width += ThemeDB.fallback_font.get_string_size(part["text"], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	_check(line.size() < 12 and line[-1]["text"] == ", +%d" % (12 - (line.size() - 2))
 		and width <= _countdown().card.size.x, "long list counted: %s" % [_shown()])
-	state.start_box.read({"open": true, "boxes": [], "points": []})
-	state.startbox_changed.emit()
 	feed.call("pregame", {"stage": "choose"})
 	_check(_shown() == [false], "own choice open and nobody else: no second hint")
-	state.start_box.read({"open": false, "boxes": [], "points": []})
-	state.startbox_changed.emit()
-	_check(_shown() == [true, "Pick a start position", "", ""], "without the hint the panel asks: %s" % [_shown()])
+	choosing.call(false)
+	_check(_shown() == [true, "Starting", "", ""], "nothing to choose, nothing asked: %s" % [_shown()])
+	feed.call("pregame", {"stage": "choose", "waiting": two})
+	_check(_shown() == [true, "Waiting for players", "", "Waiting for anna, bert (not connected)"],
+		"nothing to choose, players listed: %s" % [_shown()])
 	for bad in [null, "countdown", {}, {"stage": "soon"}, {"stage": "countdown"},
 			{"stage": "countdown", "countdown": -1}, {"stage": "countdown", "countdown": 1.5},
 			{"stage": "countdown", "countdown": "3"}]:

@@ -44,8 +44,9 @@ def start_phase(games, mode):
     if mode == "startpos":
         verdict("start: choose, then starting, then countdown", stages == ["choose", "starting", "countdown"], str(stages))
     else:
-        verdict("start: ends with the countdown, nothing to choose",
-                stages[-1:] == ["countdown"] and "choose" not in stages, str(stages))
+        # The engine says "Choose start pos" until the own player is ready, also without a choice.
+        verdict("start: ends with the countdown, choose at most at the beginning",
+                stages[-1:] == ["countdown"] and "choose" not in stages[1:], str(stages))
     verdict("alone: no list of players", all("waiting" not in s for _, s in seen if s), json.dumps(seen[:3]))
     if not verdict("countdown reports every second from 14 or 15 down to 0",
                    bool(values) and values[0] in (14, 15) and values == list(range(values[0], -1, -1)), str(values)):

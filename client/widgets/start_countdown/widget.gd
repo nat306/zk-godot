@@ -14,7 +14,9 @@ func start() -> void:
 
 func _refresh() -> void:
 	var data: Dictionary = api.state.start_phase
-	# Only the own choice is missing: the hint of the start position widget already asks for it.
-	if data.get("stage") == "choose" and data["waiting"].is_empty() and api.state.startbox()["open"]:
-		data = {}
+	if data.get("stage") == "choose":
+		if not api.state.startbox()["open"]:  # nothing to choose here: only the engine is not ready yet
+			data["stage"] = "starting" if data["waiting"].is_empty() else "waiting"
+		elif data["waiting"].is_empty():  # the hint of the start position widget already asks
+			data = {}
 	panel.show_phase(data)
