@@ -19,7 +19,7 @@ import sys
 import tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STAND = "9ab00cd"
+STAND = "2de7f42c4f73e8087fff3c16cb34b72de9b4a430"
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
             "assets-extern/README.md", "assets-extern/manifest.json")
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")

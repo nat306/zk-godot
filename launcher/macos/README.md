@@ -93,7 +93,7 @@ Oben links steht die Spielzeit, oben in der Mitte Metall und Energie.
 
 - Das Menue unten links ist **noch nicht das Menue von Zero-K**, sondern ein eigenes, einfaches.
 - Es gibt **keine Animationen aus Zero-K**. Laufende Einheiten zeigen nur ein einfaches, nachgebautes Gangbild, Windrad und Radar drehen sich.
-- Die neuen Funktionen dieser Fassung (Commander- und Startplatzwahl, Pause, Linien ziehen mit der Maus, zweiter Start) wurden noch nicht auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
+- Die neuen Funktionen dieser Fassung (Commander- und Startplatzwahl, Pause, Linien ziehen mit der Maus, Reichweitenringe, Wirtschaftswarnungen, neue Rechtsklick-Befehle, Abwesenheitsmeldung an Zero-K, zweiter Start) wurden noch nicht auf deinem Mac ausprobiert. Sag dem Team, was nicht geht, zu klein ist oder ruckelt (mit der Zahl hinter Taste B).
 
 ## Vor einem Start pruefen (wenn du sicher sein willst)
 

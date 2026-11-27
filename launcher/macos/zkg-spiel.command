@@ -13,12 +13,12 @@ export LC_ALL
 umask 077
 
 # --- feste Orte und gebundener Stand ---
-# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 9ab00cd,
-# Protokoll v4), gebaut mit launcher/macos/paket.py.
+# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 2de7f42c4f73e8087fff3c16cb34b72de9b4a430,
+# Protokoll v5), gebaut mit launcher/macos/paket.py.
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
-PAKET_SUM=499fec543b92470b4c67e93052d09a457f347accc0b5a9eabde056f971d8b6a3
+PAKET_SUM=53ac8150877003ee63d96698ca6724920aae0e5fb4d64ddaea892f2bb8706920
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
