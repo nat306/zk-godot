@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Gegenstelle fuer tests/couple_run.py sight: prueft das Sichtraster der echten Bridge und misst die Datenmenge.
 Prueft Form und Reihenfolge (hello mit sight_grid, erst volles Raster, dann nur geaenderte Zeilen, neu nach
-Reconnect) und die Obergrenze der Sichtregel: jedes gesetzte Bit liegt in Reichweite einer Einheit der eigenen
+Reconnect, genau einmal neu nach dem Wechsel des Zuschauers in die andere Allianz) und die Obergrenze der
+Sichtregel: jedes gesetzte Bit liegt in Reichweite einer Einheit der gerade eigenen
 Allianz (Katalog sensors oder der hoehere Laufzeitwert laut Sichtprobe, Spielraum MARGIN). Prueft ausserdem die
 Rueckgabewerte von Spring.GetPositionLosState aus dem infolog. Endet mit der Zeile "ZKGS fertig" der Sichtprobe."""
 import argparse, json, os, re, socket, statistics, sys, time
@@ -24,11 +25,13 @@ def infolog(path):
 
 class Check:
     def __init__(self):
-        self.failures, self.sensors, self.seen = [], {}, []  # seen: (Zeit, x, z, Typ)
+        self.failures, self.sensors, self.seen = [], {}, []  # seen: (Zeit, x, z, Typ, Allianz)
         self.open = []  # Bits ueber den Katalogwerten: (Name, Spalte, Zeile, x, z, eigene Einheiten)
         self.bits = {1: 0, 2: 0, 4: 0}
         self.messages = []  # (Zeit, Verbindung, full, Zeilen, Bytes des Felds, Bytes der Zeile)
         self.spectating = 0  # Rastermeldungen nach dem Wechsel zum Zuschauer
+        self.ally, self.teams = 0, {}  # Allianz des Rasters; Team -> Allianz laut hello
+        self.switches, self.new_bits = 0, {1: 0, 2: 0, 4: 0}  # volle Raster nach Allianzwechsel; Bits danach
 
     def fail(self, text):
         if len(self.failures) < 20: print("FAIL", text)
@@ -36,33 +39,37 @@ class Check:
 
     def rule(self, cells, rows, cell, now):
         self.seen = [s for s in self.seen if now - s[0] <= HISTORY]
+        own = [s for s in self.seen if s[4] == self.ally]
         for row in rows:
             z = (row + 0.5) * cell
             for name, bit in NAMES:
                 near = [(s[1], (self.sensors.get(s[3], {})[name] + MARGIN) ** 2 - (z - s[2]) ** 2)
-                        for s in self.seen if name in self.sensors.get(s[3], {})]
+                        for s in own if name in self.sensors.get(s[3], {})]
                 near = [n for n in near if n[1] >= 0]
                 for col, value in enumerate(cells[row]):
                     if not value & bit: continue
                     self.bits[bit] += 1
+                    if self.switches: self.new_bits[bit] += 1
                     x = (col + 0.5) * cell
                     if not any((x - ux) ** 2 <= left for ux, left in near):
-                        self.open.append((name, col, row, x, z, self.seen))
+                        self.open.append((name, col, row, x, z, own))
 
     def runtime(self, text):
         """Nachpruefung der offenen Bits mit den Laufzeitwerten der Sichtprobe."""
         values, higher = {}, []
-        for typ, *found in re.findall(r"ZKGS sensor typ=(\w+) los=(\d+) radar=(\d+) jammer=(\d+)", text):
+        for ally, typ, *found in re.findall(
+                r"ZKGS sensor ally=(\d+) typ=(\w+) los=(\d+) radar=(\d+) jammer=(\d+)", text):
             for (name, _), value in zip(NAMES, map(int, found)):
-                values[typ, name] = max(value, values.get((typ, name), 0))
-        for (typ, name), value in sorted(values.items()):
+                key = int(ally), typ, name
+                values[key] = max(value, values.get(key, 0))
+        for (ally, typ, name), value in sorted(values.items()):
             data = self.sensors.get(typ, {}).get(name, 0)
-            if value > data: higher.append("%s %s Katalog %d, Laufzeit %d" % (typ, name, data, value))
+            if value > data: higher.append("ally %d %s %s Katalog %d, Laufzeit %d" % (ally, typ, name, data, value))
         print("Laufzeit ueber Katalog:", "; ".join(higher) or "nichts")
         explained = 0
         for name, col, row, x, z, seen in self.open:
-            if any((x - s[1]) ** 2 + (z - s[2]) ** 2 <= (values.get((s[3], name), 0) + MARGIN) ** 2
-                   for s in seen if values.get((s[3], name))):
+            if any((x - s[1]) ** 2 + (z - s[2]) ** 2 <= (values.get((s[4], s[3], name), 0) + MARGIN) ** 2
+                   for s in seen if values.get((s[4], s[3], name))):
                 explained += 1
             else:
                 self.fail("Bit %s ohne eigene Quelle: Zelle %d,%d (x=%d z=%d)" % (name, col, row, x, z))
@@ -128,6 +135,7 @@ def run(port, log, timeout):
                     if m["msg"] == "hello":
                         grid = m.get("sight_grid")
                         print("hello sight_grid", grid, "map_size", m["map_size"])
+                        c.teams = {t["id"]: t["ally_team"] for t in m["teams"]}
                         if not grid: c.fail("hello ohne sight_grid")
                     elif m["msg"] == "catalog":
                         c.sensors = {k: v.get("sensors", {}) for k, v in m["units"].items()}
@@ -142,14 +150,18 @@ def run(port, log, timeout):
                         snapshots += 1
                         for u in m["units"]:
                             if u["visibility"] in ("own", "ally"):
-                                c.seen.append((now, u["pos"][0], u["pos"][2], u["defid"]))
+                                c.seen.append((now, u["pos"][0], u["pos"][2], u["defid"], c.teams.get(u["team"])))
                         sight = m.get("sight")
                         if not sight: continue
                         if first is None:
                             first = now
                             if not sight["full"]: c.fail("erstes Raster nicht voll")
                         elif sight["full"]:
-                            c.fail("zweites volles Raster in Verbindung %d" % connection)
+                            if not c.switches and "ZKGS allianzwechsel" in infolog(log):
+                                c.switches, c.ally = 1, 1
+                                print("volles Raster nach Allianzwechsel in Verbindung %d" % connection)
+                            else:
+                                c.fail("weiteres volles Raster in Verbindung %d" % connection)
                         before = {k: list(v) for k, v in cells.items()}
                         try:
                             tp.apply_sight(cells, sight, grid["size"])
@@ -176,6 +188,12 @@ def run(port, log, timeout):
     if not done: c.fail("Sichtprobe nicht fertig")
     c.runtime(text)
     c.engine(text)
+    if not re.search(r"ZKGS wechsel zustand spectator=true fullview=true myAllyTeam=1\b", text):
+        c.fail("Zuschauer ist nicht mit Vollsicht in Allianz 1")
+    print("volle Raster nach Allianzwechsel:", c.switches)
+    if c.switches != 1: c.fail("Allianzwechsel: %d statt 1 volles Raster" % c.switches)
+    if not all(c.new_bits.values()): c.fail("nach dem Allianzwechsel kam ein Bit nie vor: %s" % c.new_bits)
+    print("gesetzte Bits nach dem Allianzwechsel", c.new_bits)
     print("Rastermeldungen als Zuschauer mit Vollsicht:", c.spectating)
     if not c.spectating: c.fail("kein Raster als Zuschauer geprueft")
     if connection < 2: c.fail("kein Reconnect geprueft")

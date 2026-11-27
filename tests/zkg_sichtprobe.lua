@@ -5,6 +5,7 @@ end
 
 -- Stellt eigene und gegnerische Radartuerme und Stoersender auf, protokolliert Spring.GetPositionLosState an
 -- festen Punkten (erst als Spieler, dann als Zuschauer mit Vollsicht) und misst einen ganzen Durchgang.
+-- Zuletzt wechselt der Zuschauer auf das gegnerische Team (andere Allianz).
 -- Schreibt ZKGS-Zeilen ins infolog. Nie in einer Spielinstallation verwenden.
 local ALLY_OWN, ALLY_ENEMY = 0, 1
 local W, H = Game.mapSizeX, Game.mapSizeZ
@@ -46,18 +47,23 @@ local function report(who)
   end
 end
 
--- Laufzeitwerte je eigenem Typ: Zero-K setzt Reichweiten einzelner Einheiten abweichend von den Spieldaten.
+-- Laufzeitwerte je Typ beider Allianzen: Zero-K setzt Reichweiten einzelner Einheiten abweichend von den Spieldaten.
 local reported = {}
 local function sensors()
-  for _, id in ipairs(Spring.GetTeamUnits(0)) do
-    local ud = UnitDefs[Spring.GetUnitDefID(id)]
-    local line = string.format("typ=%s los=%d radar=%d jammer=%d", ud.name,
-      Spring.GetUnitSensorRadius(id, "los") or 0, Spring.GetUnitSensorRadius(id, "radar") or 0,
-      Spring.GetUnitSensorRadius(id, "radarJammer") or 0)
-    if not reported[line] then
-      reported[line] = true
-      Spring.Echo(string.format("ZKGS sensor %s daten_los=%d daten_radar=%d daten_jammer=%d", line,
-        ud.sightDistance or 0, ud.radarDistance or 0, ud.radarDistanceJam or 0))
+  for team = ALLY_OWN, ALLY_ENEMY do -- je Allianz ein Team gleicher Nummer
+    for _, id in ipairs(Spring.GetTeamUnits(team) or {}) do
+      local defID = Spring.GetUnitDefID(id) -- als Spieler beim Gegner nicht immer bekannt
+      local ud = defID and UnitDefs[defID]
+      if ud then
+        local line = string.format("ally=%d typ=%s los=%d radar=%d jammer=%d", team, ud.name,
+          Spring.GetUnitSensorRadius(id, "los") or 0, Spring.GetUnitSensorRadius(id, "radar") or 0,
+          Spring.GetUnitSensorRadius(id, "radarJammer") or 0)
+        if not reported[line] then
+          reported[line] = true
+          Spring.Echo(string.format("ZKGS sensor %s daten_los=%d daten_radar=%d daten_jammer=%d", line,
+            ud.sightDistance or 0, ud.radarDistance or 0, ud.radarDistanceJam or 0))
+        end
+      end
     end
   end
 end
@@ -85,7 +91,7 @@ local function march(x, z)
 end
 
 function widget:GameFrame(frame)
-  if frame % 30 == 0 and step < 4 then sensors() end
+  if frame % 30 == 0 and step < 7 then sensors() end
   if step == 0 and frame >= 90 then
     local com
     for _, id in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
@@ -136,7 +142,14 @@ function widget:GameFrame(frame)
     report("zuschauer")
     step = 5
   elseif step == 5 and frame >= 1800 then
-    Spring.Echo("ZKGS fertig")
+    Spring.Echo("ZKGS allianzwechsel") -- vor dem Befehl: sight_check liest die Zeile beim neuen vollen Raster
+    Spring.SendCommands("specteam " .. ALLY_ENEMY)
     step = 6
+  elseif step == 6 and frame >= 2100 then
+    local spec, full = Spring.GetSpectatingState()
+    Spring.Echo(string.format("ZKGS wechsel zustand spectator=%s fullview=%s myAllyTeam=%d", tostring(spec),
+      tostring(full), Spring.GetMyAllyTeamID()))
+    Spring.Echo("ZKGS fertig")
+    step = 7
   end
 end
