@@ -12,7 +12,7 @@ Auswahlfenster unten: was gewählt ist, und bei einer Einheit ihre Werte und War
 
 Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Chili Selections & CursorTip v2».
 
-Sichtbar, solange etwas gewählt ist; rechts neben dem Befehlsmenü, ohne Befehlsmenü (Zuschauer, Spielende) am linken Rand. Die Fläche fängt die Maus ab.
+Visible while something is selected; right of the command menu, or at the left edge without it (spectator, end of game). The panel catches the mouse. If the minimap occupies the bottom right corner, the panel shrinks so far that it stays left of it.
 
 - Mehrere Einheiten: je Typ eine Kachel mit Bild (ohne Grafik Kürzel), Anzahl, mittlerem Leben (unbekannt zählt als voll) und Namen als Hinweis, höchstens 10 Typen. Linksklick wählt nur diesen Typ, Shift+Linksklick wählt ihn ab.
 - Eine Einheit: Bild, Name, Lebensbalken mit Punkten, Bauzustand und bis zu 7 Einträge der Warteschlange mit Anzahl; der erste zeigt den Baufortschritt.

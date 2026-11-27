@@ -12,12 +12,12 @@ Das Ergebnis der Partie zeigen.
 
 Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Nachtrag ZKG-77 m12», Zeilen «Chili EndGame Window», «EndGame Stats» und «Chili Inactivity Win».
 
-Bei Phase `over` dunkelt das Bild ab und eine Karte nennt Sieg, Niederlage, Unentschieden oder Spielende mit Zeichen; sie blendet in gut einer halben Sekunde ein. Die Maus geht durch, die Kamera bleibt bedienbar. Das Bild liegt mit `z_index` 1 über der übrigen Oberfläche. Rechte: `zustand`. Keine Tasten, keine Einstellungen.
+In phase `over` the screen darkens and a card names victory, defeat, draw or end of game with a symbol; it fades in within a good half second. Outside the button the mouse passes through and the camera stays usable. The button with the door (tooltip "Quit") quits the Godot client without confirmation (`api.intents.quit`; source "Exit to Lobby", lines 498 to 512). The screen lies above the rest of the interface with `z_index` 1. Rights: `zustand`, `absichten`. No keys, no settings.
 
 ## Abweichung
 
 Es fehlen gegenüber der Vorlage:
 
-- Knopf zum Verlassen (Beenden, zurück zur Lobby).
+- Return to the lobby (here the button quits the client).
 - Auszeichnungen, Statistikverlauf (`gui_chili_endgraph.lua`) und APM.
 - Sieg durch Untätigkeit (`gui_chili_inactivity_win.lua`).

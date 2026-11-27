@@ -54,10 +54,16 @@ func reset() -> void:
 	signature = ""
 	drawn = ""
 
-# Unten, rechts neben dem Befehlsmenue, solange es offen ist.
-func place(beside_menu: bool) -> void:
+# At the bottom, right of the command menu while it is open. If the room up to the occupied corner on the
+# right (width corner) is too small, the panel shrinks.
+func place(beside_menu: bool, corner := 0.0) -> void:
 	var left := UiTheme.EDGE_GAP + (UiTheme.MENU_WIDTH + UiTheme.EDGE_GAP if beside_menu else 0.0)
-	position = Vector2(left, get_viewport_rect().size.y - size.y - UiTheme.EDGE_GAP)
+	var view := get_viewport_rect().size
+	var fit := 1.0
+	if corner > 0.0 and size.x > 0.0:
+		fit = clampf((view.x - left - corner - UiTheme.EDGE_GAP) / size.x, 0.1, 1.0)
+	scale = Vector2(fit, fit)
+	position = Vector2(left, view.y - size.y * fit - UiTheme.EDGE_GAP)
 
 # Modellbilder entstehen verzoegert; texture(defid) liefert null, solange es keines gibt.
 func show_pictures(texture: Callable) -> void:
