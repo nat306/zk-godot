@@ -3,7 +3,8 @@ function widget:GetInfo()
     layer = 0, enabled = true }
 end
 
--- Stellt eigene und gegnerische Radartuerme und Stoersender auf, protokolliert Spring.GetPositionLosState an
+-- Stellt eigene und gegnerische Radartuerme und Stoersender sowie einen Gegner-Commander in eigener Sicht
+-- (abweichende Sensorwerte, die nie gemeldet werden duerfen) auf, protokolliert Spring.GetPositionLosState an
 -- festen Punkten (erst als Spieler, dann als Zuschauer mit Vollsicht) und misst einen ganzen Durchgang.
 -- Zuletzt wechselt der Zuschauer auf das gegnerische Team (andere Allianz).
 -- Schreibt ZKGS-Zeilen ins infolog. Nie in einer Spielinstallation verwenden.
@@ -55,9 +56,9 @@ local function sensors()
       local defID = Spring.GetUnitDefID(id) -- als Spieler beim Gegner nicht immer bekannt
       local ud = defID and UnitDefs[defID]
       if ud then
-        local line = string.format("ally=%d typ=%s los=%d radar=%d jammer=%d", team, ud.name,
+        local line = string.format("ally=%d typ=%s los=%d radar=%d jammer=%d sonar=%d", team, ud.name,
           Spring.GetUnitSensorRadius(id, "los") or 0, Spring.GetUnitSensorRadius(id, "radar") or 0,
-          Spring.GetUnitSensorRadius(id, "radarJammer") or 0)
+          Spring.GetUnitSensorRadius(id, "radarJammer") or 0, Spring.GetUnitSensorRadius(id, "sonar") or 0)
         if not reported[line] then
           reported[line] = true
           Spring.Echo(string.format("ZKGS sensor %s daten_los=%d daten_radar=%d daten_jammer=%d", line,
@@ -83,6 +84,22 @@ local function measure()
   local s = Spring.DiffTimers(timer(), started, false, Spring.GetTimerMicros and true or false)
   Spring.Echo(string.format("ZKGS messung aufrufe_je_durchgang=%d durchgaenge=%d ms_je_durchgang=%.3f micros=%s",
     calls / passes, passes, 1000 * s / passes, tostring(Spring.GetTimerMicros ~= nil)))
+end
+
+-- Kosten der vier Abfragen je Einheit, die die Bridge fuer Laufzeit-Sensorwerte stellt.
+local function measureSensors()
+  local units, passes = Spring.GetTeamUnits(0), 500
+  local timer = Spring.GetTimerMicros or Spring.GetTimer
+  local started = timer()
+  for _ = 1, passes do
+    for _, id in ipairs(units) do
+      local ud = UnitDefs[Spring.GetUnitDefID(id)]
+      for _, name in ipairs({ "los", "radar", "radarJammer", "sonar" }) do Spring.GetUnitSensorRadius(id, name) end
+    end
+  end
+  local s = Spring.DiffTimers(timer(), started, false, Spring.GetTimerMicros and true or false)
+  Spring.Echo(string.format("ZKGS sensormessung einheiten=%d durchgaenge=%d us_je_einheit=%.3f",
+    #units, passes, 1000000 * s / passes / #units))
 end
 
 local function march(x, z)
@@ -119,6 +136,7 @@ function widget:GameFrame(frame)
     give("staticradar", 1, W - 700, H - 900)
     give("staticjammer", 1, W - 900, H - 1900)
     give("staticjammer", 1, 2000, 2400)  -- Gegner-Stoersender im Radius des eigenen Radars
+    give("dyntrainer_strike_base", 1, 200, 1500) -- in Sicht des eigenen Turms, ausser Waffenreichweite
     for _, u in ipairs(placed) do
       Spring.Echo(string.format("ZKGS gesetzt %s team=%d x=%d z=%d", u.name, u.team, u.x, u.z))
     end
@@ -128,6 +146,7 @@ function widget:GameFrame(frame)
   elseif step == 2 and frame >= 450 then
     report("spieler")
     measure()
+    measureSensors()
     for _, id in ipairs(Spring.GetTeamUnits(0)) do
       if UnitDefs[Spring.GetUnitDefID(id)].name == "cloakraid" then raiders[#raiders + 1] = id end
     end
