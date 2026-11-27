@@ -1,1 +1,1 @@
-Bridge-Vertrag (PROTOCOL.md) und Beispielnachrichten (examples/).
+Bridge contract (PROTOCOL.md) and example messages (examples/).

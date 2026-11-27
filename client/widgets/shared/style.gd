@@ -207,6 +207,25 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 		"state":
 			canvas.draw_arc(at, r * 0.66, 0.0, TAU, 28, color, w, true)
 			canvas.draw_circle(at, r * 0.26, color)
+		"menu":
+			for y in [-0.6, 0.0, 0.6]:
+				line.call([-0.75, y, 0.75, y])
+		"play":
+			poly.call([-0.5, -0.8, 0.8, 0.0, -0.5, 0.8])
+		"exit":  # door with an arrow leaving
+			line.call([0.05, -0.8, -0.8, -0.8, -0.8, 0.8, 0.05, 0.8])
+			line.call([-0.3, 0.0, 0.6, 0.0])
+			poly.call([0.4, -0.45, 0.95, 0.0, 0.4, 0.45])
+		"grab":  # mouse pointer inside the corners of a window
+			for x in [-0.9, 0.9]:
+				for y in [-0.9, 0.9]:
+					line.call([x, y * 0.5, x, y, x * 0.5, y])
+			poly.call([-0.3, -0.45, 0.45, 0.12, 0.08, 0.17, 0.28, 0.55, 0.04, 0.62, -0.12, 0.25, -0.3, 0.45])
+		"swap":  # arrows to the left and right
+			line.call([-0.5, -0.4, 0.8, -0.4])
+			line.call([-0.8, 0.4, 0.5, 0.4])
+			poly.call([-0.9, -0.4, -0.45, -0.75, -0.45, -0.05])
+			poly.call([0.9, 0.4, 0.45, 0.05, 0.45, 0.75])
 		"won":
 			line.call([-0.8, 0.0, -0.25, 0.55, 0.85, -0.6])
 		"lost":

@@ -22,7 +22,7 @@ func _process(_delta: float) -> void:
 		_refresh()
 	if not panel.visible:
 		return
-	panel.place(api.state.can_command())
+	panel.place(api.state.can_command(), 0.0 if api.menu == null else api.menu.corner)
 	if api.pictures != null and api.pictures.has_method("texture"):
 		panel.show_pictures(api.pictures.texture)
 

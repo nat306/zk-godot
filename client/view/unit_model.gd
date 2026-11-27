@@ -228,6 +228,13 @@ class Rig:
 			(legs[i] as Node3D).rotation.x = sin(phase + PI * i) * 0.5 * stride
 		if body != null:
 			body.position = body_rest + Vector3(0, absf(sin(phase)) * 1.2 * stride, 0)
+		_float(clock)
+
+	# A standing unit whose pose is already applied: only what the clock drives.
+	func idle(clock: float) -> void:
+		_float(clock)
+
+	func _float(clock: float) -> void:
 		if float_node != null:
 			float_node.position.y = 18.0 + sin(clock * 3.0) * 2.0
 			float_node.rotation.y = clock
@@ -314,11 +321,23 @@ class PieceRig extends Rig:
 	func animate(stride: float, phase: float, clock: float) -> void:
 		_apply(stride, phase, clock)
 
-	func _apply(stride: float, phase: float, clock: float) -> void:
+	func idle(clock: float) -> void:
+		_turn(clock)
+		_look_around(clock, 0.0)
+
+	func _turn(clock: float) -> void:
 		for s in spinners:
 			(s[0] as Node3D).basis = Basis(s[1], clock * s[2])
 		if pump != null:
 			pump.position = pump_rest + Vector3(0, 30.0 + 10.0 * sin(clock * 2.2), 0)
+
+	# A standing walker slowly looks around.
+	func _look_around(clock: float, stride: float) -> void:
+		if head != null and not thighs.is_empty():
+			head.rotation.y = sin(clock * 0.45) * 0.45 * (1.0 - stride)
+
+	func _apply(stride: float, phase: float, clock: float) -> void:
+		_turn(clock)
 		var swing := deg_to_rad(float(pose.get("swing", 26.0))) * stride
 		var lift := deg_to_rad(float(pose.get("lift", 24.0))) * stride
 		for t in thighs:
@@ -330,6 +349,4 @@ class PieceRig extends Rig:
 		if base != null:
 			base.position = base_rest + Vector3(0, absf(sin(phase)) * float(pose.get("bob", 1.2)) * stride, 0)
 			base.rotation.z = sin(phase) * deg_to_rad(float(pose.get("roll", 3.0))) * stride
-		if head != null and not thighs.is_empty():
-			# Im Stand sieht sich der Kopf langsam um.
-			head.rotation.y = sin(clock * 0.45) * 0.45 * (1.0 - stride)
+		_look_around(clock, stride)

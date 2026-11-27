@@ -37,8 +37,9 @@ func _init() -> void:
 func place() -> void:
 	position = Vector2(UiTheme.EDGE_GAP, get_viewport_rect().size.y - size.y - UiTheme.EDGE_GAP)
 
-# entries: Befehle {"name", "slot", "icon", "short", "key", "tip", "active", "disabled"};
-# values: Zustaende {"name", "icon", "key", "tip", "value", "states", "mixed", "disabled"}.
+# entries: commands {"name", "slot", "icon", "glyph", "short", "key", "tip", "active", "disabled"};
+# values: states {"name", "icon", "glyph", "key", "tip", "value", "states", "mixed", "disabled"}.
+# glyph: original icon or null (then icon or short applies).
 func show_menu(open: bool, orders_tab: bool, entries: Array, values: Array) -> void:
 	visible = open
 	commands.visible = orders_tab
@@ -48,13 +49,13 @@ func show_menu(open: bool, orders_tab: bool, entries: Array, values: Array) -> v
 		_rebuild(entries, values)
 	for entry in entries:
 		var tile: Control = tiles[entry["name"]]
-		for field in ["icon", "short", "key", "active", "disabled"]:
+		for field in ["icon", "glyph", "short", "key", "active", "disabled"]:
 			_show(tile, field, entry[field])
 		tile.tint = TINT.get(entry["name"], Style.TEXT)
 		tile.tooltip_text = entry["tip"]
 	for entry in values:
 		var tile: Control = state_tiles[entry["name"]]
-		for field in ["icon", "key", "value", "states", "mixed", "disabled"]:
+		for field in ["icon", "glyph", "key", "value", "states", "mixed", "disabled"]:
 			_show(tile, field, entry[field])
 		tile.tooltip_text = entry["tip"]
 

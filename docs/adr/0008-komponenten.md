@@ -1,75 +1,75 @@
-# ADR 0008: Komponentenschnitt und austauschbare Anzeige
+# ADR 0008: Component split and replaceable display
 
-Status: vorgeschlagen (ZKG-27, Entwurf; Basis zk-godot c73f755, ADR 0001 bis 0005, Nutzervorgabe 26.11.2026 in ZKG-3)
+Status: proposed (ZKG-27, draft; base zk-godot c73f755, ADR 0001 to 0005, user specification 26.11.2026 in ZKG-3)
 
-## Kontext
+## Context
 
-Nutzer (26.11.2026, ZKG-3): Komponenten modular und wiederverwendbar bauen, einzeln austauschbar, etwa ein späterer Wechsel von Godot auf Unreal. Ziel bleibt ein Prototyp (eine Karte, eine Einheit, kompatibel mit Lobby und anderen Clients).
+User (26.11.2026, ZKG-3): build components modular and reusable, individually replaceable, for example a later change of Godot to Unreal. The goal remains a prototype (one map, one unit, compatible with the lobby and other clients).
 
-Stand c73f755:
+State at c73f755:
 
-- `bridge/recoil/zkg_bridge.lua`: LuaUI-Widget in Recoil, liest Zustand, nimmt `move` an, validiert (ADR 0001). Kennt keine Anzeige-Engine.
-- `protocol/PROTOCOL.md` und `protocol/examples/`: Vertrag v0, JSON je Zeile über TCP 127.0.0.1:47800 (ADR 0005). Enthält keine Godot-Begriffe.
-- `client/main.gd` (325 Zeilen): ein Skript für Verbindung, Zeilenpuffer, Nachrichtenauswertung, Einheitenzustand, Szene, Auswahl/Klick und Testmodus `--test-move`.
-- `tests/`: `mock_bridge.py`, `test_protocol.py`, `e2e_driver.py` in Python, ohne Godot-Abhängigkeit (Godot nur optional über `GODOT=`).
+- `bridge/recoil/zkg_bridge.lua`: LuaUI widget in Recoil, reads state, accepts `move`, validates (ADR 0001). Knows no display engine.
+- `protocol/PROTOCOL.md` and `protocol/examples/`: contract v0, JSON per line over TCP 127.0.0.1:47800 (ADR 0005). Contains no Godot terms.
+- `client/main.gd` (325 lines): one script for connection, line buffer, message evaluation, unit state, scene, selection/click and test mode `--test-move`.
+- `tests/`: `mock_bridge.py`, `test_protocol.py`, `e2e_driver.py` in Python, without Godot dependency (Godot only optionally via `GODOT=`).
 
-ZKG-24 trennt in `client/` gerade Verbindung, Zustand, Darstellung und Eingabe. Dieses ADR legt fest, wo die Grenzen liegen und was davon bei einem Engine-Wechsel bleibt.
+ZKG-24 is currently separating connection, state, display and input in `client/`. This ADR defines where the boundaries lie and what of it remains with an engine change.
 
-Lobby-Kompatibilität entsteht nicht im Anzeigeclient: Recoil bleibt der Spielclient, der mit Lobby und Mitspielern spricht und synchron simuliert. Die Anzeige ist ein lokaler Zusatzprozess. Ein Engine-Wechsel der Anzeige berührt Lobby und Mehrspieler daher nicht.
+Lobby compatibility does not arise in the display client: Recoil remains the game client that speaks with the lobby and fellow players and simulates synchronously. The display is a local additional process. An engine change of the display therefore does not touch the lobby and multiplayer.
 
-## Komponenten
+## Components
 
-| Komponente | Ort | Verantwortung | Abhängig von |
+| Component | Location | Responsibility | Depends on |
 | --- | --- | --- | --- |
-| Bridge | `bridge/recoil/` | Zustand aus Recoil lesen, Befehle validieren und einreichen | Recoil-LuaUI, Vertrag |
-| Vertrag | `protocol/` | Nachrichten, Felder, Einheiten, Koordinaten, Fehlercodes, Version | nichts |
-| Verbindung | `client/` (Engine-Code) | TCP lauschen, Zeilen rahmen, 4096-Byte-Grenze für ausgehende Zeilen, Trennung erkennen | Vertrag |
-| Zustand | `client/` (Engine-Code, ohne Szenenzugriff) | Nachrichten in ein Modell übertragen: Einheiten nach `id`, Frame, Karte, offene Befehle (`id` → Antwort); erzeugt `command` | Vertrag |
-| Darstellung | `client/` | Modell zeichnen: Gelände, Einheiten nach `defid`/`visibility`, Kamera, Licht, Interpolation zwischen Snapshots | Zustand (nur lesend) |
-| Eingabe | `client/` | Klicks in Auswahl und Zielpunkt umsetzen, Befehl über Zustand anfordern | Zustand, Darstellung (Picking) |
-| Testwerkzeuge | `tests/` | Mock-Bridge als Referenzgegenstelle, Vertragsprüfung, E2E gegen echte Bridge | Vertrag |
+| Bridge | `bridge/recoil/` | read state from Recoil, validate commands and submit them | Recoil LuaUI, contract |
+| Contract | `protocol/` | messages, fields, units, coordinates, error codes, version | nothing |
+| Connection | `client/` (engine code) | listen on TCP, frame lines, 4096-byte limit for outgoing lines, detect disconnect | contract |
+| State | `client/` (engine code, without scene access) | transfer messages into a model: units by `id`, frame, map, open commands (`id` → answer); generates `command` | contract |
+| Display | `client/` | draw the model: terrain, units by `defid`/`visibility`, camera, light, interpolation between snapshots | state (read-only) |
+| Input | `client/` | turn clicks into selection and target point, request a command via the state | state, display (picking) |
+| Test tools | `tests/` | mock bridge as reference counterpart, contract check, E2E against the real bridge | contract |
 
-Regeln für den Schnitt:
+Rules for the split:
 
-- Abhängigkeiten zeigen nur nach oben in der Tabelle; die Darstellung schreibt nie in den Zustand, Verbindung und Zustand kennen keine Szene.
-- Der Zustand ist der einzige Ort, der Nachrichten deutet. Darstellung und Eingabe sehen nur das Modell und wenige Signale (`unit_added`, `unit_changed`, `unit_removed`, `command_answered`).
-- Koordinaten im Vertrag sind Recoil-Weltkoordinaten (Elmos, y oben, x Ost, z Süd, `dir` = `atan2(x, z)`). Die Umrechnung in Engine-Koordinaten macht nur die Darstellung; Godot übernimmt sie 1:1, Unreal bräuchte Achsentausch (z oben, linkshändig) und Skalierung. Dieser Abschnitt fehlt heute in `PROTOCOL.md`.
-- Testmodus `--test-move` gehört zur Eingabe-Seite, nicht zur Darstellung: er nutzt nur Zustand und Verbindung und muss ohne Fenster (`--headless`) laufen.
+- Dependencies point only upward in the table; the display never writes into the state, connection and state know no scene.
+- The state is the only place that interprets messages. Display and input see only the model and a few signals (`unit_added`, `unit_changed`, `unit_removed`, `command_answered`).
+- Coordinates in the contract are Recoil world coordinates (elmos, y up, x east, z south, `dir` = `atan2(x, z)`). Only the display converts them into engine coordinates; Godot takes them 1:1, Unreal would need an axis swap (z up, left-handed) and scaling. This section is missing in `PROTOCOL.md` today.
+- Test mode `--test-move` belongs to the input side, not to the display: it uses only state and connection and must run without a window (`--headless`).
 
-## Optionen
+## Options
 
-A. **Ein Skript wie bisher.** Kein Aufwand; ein Engine-Wechsel schreibt alles neu, und Optik-Änderungen (ZKG-24) laufen durch Protokollcode. Erfüllt die Nutzervorgabe nicht.
+A. **One script as before.** No effort; an engine change rewrites everything, and display changes (ZKG-24) run through protocol code. Does not fulfill the user's specification.
 
-B. **Logische Schichten im Engine-Client, Vertrag und Tests engine-neutral (Empfehlung).** Die vier Client-Teile sind getrennte Godot-Skripte mit der obigen Abhängigkeitsrichtung. Engine-neutral und wiederverwendbar sind Bridge, Vertrag und Testwerkzeuge; der Client wird bei einem Wechsel neu geschrieben, aber nach demselben Schnitt und gegen dieselbe Mock-Bridge geprüft. Verbindung und Zustand sind zusammen unter 200 Zeilen; sie in C++ oder Blueprint nachzubauen ist billiger als jede gemeinsame Laufzeitschicht.
+B. **Logical layers in the engine client, contract and tests engine-neutral (recommendation).** The four client parts are separate Godot scripts with the dependency direction above. Bridge, contract and test tools are engine-neutral and reusable; the client is rewritten on a change, but according to the same split and checked against the same mock bridge. Connection and state together are under 200 lines; rebuilding them in C++ or Blueprint is cheaper than any shared runtime layer.
 
-C. **Gemeinsamer Client-Kern als eigener Prozess oder Bibliothek** (etwa Python- oder Rust-Prozess, der Zustand hält und der Anzeige nur fertige Zeichenlisten schickt; oder eine C-Bibliothek für GDExtension und Unreal). Maximale Wiederverwendung des Zustands, aber ein dritter Prozess oder eine native Bibliothek je Plattform (ADR 0003: Mac und Windows), zusätzlicher Starter, zweite Schnittstelle. Für einen Prototyp mit einem Befehl überbaut; erst sinnvoll, wenn der Zustand eigene Logik bekommt (Vorhersage, Pfadanzeige, viele Befehle), was ADR 0001 gerade ausschließt.
+C. **Shared client core as its own process or library** (for example a Python or Rust process that holds the state and sends only finished drawing lists to the display; or a C library for GDExtension and Unreal). Maximum reuse of the state, but a third process or a native library per platform (ADR 0003: Mac and Windows), an additional starter, a second interface. Over-built for a prototype with one command; only sensible once the state gets its own logic (prediction, path display, many commands), which ADR 0001 currently rules out.
 
-## Entscheidung (Vorschlag)
+## Decision (proposal)
 
 Option B.
 
-- Bleibt unverändert: Bridge, Transport (ADR 0005), Vertrag v0, Mock-Bridge, `test_protocol.py`, `e2e_driver.py`.
-- Neu: `PROTOCOL.md` bekommt einen Abschnitt Koordinaten und einen Abschnitt Versionierung; `client/` wird nach dem obigen Schnitt geteilt (läuft in ZKG-24); die Mock-Bridge wird zur Referenzgegenstelle für jede Anzeige: ein Anzeigeclient gilt als vertragskonform, wenn er mit `--test-move` gegen die Mock-Bridge mit Exit 0 endet.
-- Versionierung: `protocol_version` bleibt eine ganze Zahl. Neue optionale Felder sind ohne Versionssprung erlaubt (Empfänger ignorieren unbekannte Felder schon heute); neue Nachrichtenarten, neue Befehlstypen, geänderte oder neue Pflichtfelder und geänderte Bedeutung erhöhen die Version (präzisiert ADR 0002). Das Feld `protocol` in `hello` ist doppelt zu `protocol_version`; es bleibt in v0 und entfällt in v1.
-- Kein gemeinsamer Laufzeitkern, keine Plug-in-Schnittstelle, keine Unreal-Vorbereitung im Code. Der Wechsel wird erst konkret geplant, wenn er ansteht.
+- Remains unchanged: bridge, transport (ADR 0005), contract v0, mock bridge, `test_protocol.py`, `e2e_driver.py`.
+- New: `PROTOCOL.md` gets a section on coordinates and a section on versioning; `client/` is split according to the split above (runs in ZKG-24); the mock bridge becomes the reference counterpart for every display: a display client counts as contract-conform if it ends with exit 0 with `--test-move` against the mock bridge.
+- Versioning: `protocol_version` stays an integer. New optional fields are allowed without a version jump (receivers already ignore unknown fields today); new message types, new command types, changed or new required fields and changed meaning raise the version (refines ADR 0002). The field `protocol` in `hello` duplicates `protocol_version`; it remains in v0 and is dropped in v1.
+- No shared runtime core, no plug-in interface, no Unreal preparation in the code. The change is planned concretely only when it is due.
 
-## Assets, Koordinaten, Lizenz
+## Assets, coordinates, license
 
-- Darstellung wählt das Aussehen über `defid` aus einer Zuordnungstabelle in `client/` (Godot-Ressource), mit Rückfallkörper für unbekannte `defid` und `radar`. Die Tabelle ist engine-spezifisch und wird bei einem Wechsel neu angelegt; die Schlüssel (`defid`) sind engine-neutral.
-- Nur eigene Assets im Repo (ADR 0004). Zero-K-Modelle, Texturen, Karten bleiben außerhalb; ob und wie sie zur Laufzeit lokal geladen werden dürfen, hängt von deren Lizenzen ab und ist offen (eigene Task, wenn Bedarf).
-- Kartengröße kommt aus `hello.map_size`; Geländehöhe liefert der Vertrag heute nicht (nur `pos.y` der Einheiten). Eine Höhenkarte wäre eine neue Nachricht, also v1.
+- The display chooses the appearance via `defid` from a mapping table in `client/` (Godot resource), with a fallback body for unknown `defid` and `radar`. The table is engine-specific and is newly created on a change; the keys (`defid`) are engine-neutral.
+- Only own assets in the repo (ADR 0004). Zero-K models, textures and maps stay outside; whether and how they may be loaded locally at runtime depends on their licenses and is open (own task if needed).
+- Map size comes from `hello.map_size`; the contract does not provide terrain height today (only `pos.y` of the units). A height map would be a new message, hence v1.
 
-## Risiken
+## Risks
 
-- ZKG-24 legt den Schnitt parallel fest; weicht er ab (etwa Darstellung deutet Nachrichten), wird es nachträglich teurer. Abgleich beim Review von ZKG-24 gegen die Regeln oben.
-- Die Mock-Bridge prüft nur, was sie nachbildet; Abweichungen der echten Bridge fängt nur `e2e_driver.py` im laufenden Match.
-- Unreal-Wechsel bleibt trotz Schnitt ein Neubau des Clients (Schätzung: Verbindung, Zustand, Eingabe klein; Darstellung und Assets der Hauptaufwand). Der Schnitt senkt das Risiko, nicht den Darstellungsaufwand.
-- Pre-Mortem (Niveau leicht, kurz): In einem Monat gescheitert, weil eine Abstraktionsschicht für mehrere Engines gebaut wurde, die nie gebraucht wurde; oder weil der Vertrag Godot-Annahmen (Achsen, Einheiten) stillschweigend übernommen hat. Gegenmittel: Option B und der Koordinatenabschnitt.
+- ZKG-24 fixes the split in parallel; if it deviates (for example the display interprets messages), it becomes more expensive later. Comparison during the review of ZKG-24 against the rules above.
+- The mock bridge checks only what it replicates; deviations of the real bridge are caught only by `e2e_driver.py` in a running match.
+- An Unreal change remains a rebuild of the client despite the split (estimate: connection, state, input small; display and assets the main effort). The split lowers the risk, not the display effort.
+- Pre-mortem (level light, short): failed within a month because an abstraction layer was built for several engines that were never needed; or because the contract silently adopted Godot assumptions (axes, units). Countermeasures: option B and the coordinates section.
 
-## Folgetasks
+## Follow-up tasks
 
-1. Vertrag ergänzen: Abschnitte Koordinaten und Versionierung in `protocol/PROTOCOL.md`, Hinweis auf entfallendes `hello.protocol` in v1 (Backend oder Architekt, klein, ohne Codeänderung).
-2. Review von ZKG-24 gegen den Schnitt dieses ADR (Abhängigkeitsrichtung, Zustand ohne Szene, `--test-move` headless).
-3. Konformitätsprüfung festschreiben: `tests/README.md` und `test_protocol.py` nennen `--test-move` gegen die Mock-Bridge als Abnahme für jeden Anzeigeclient; Client-Pfad und Binary über Umgebung, nicht Godot-fest (Backend, klein).
+1. Extend the contract: sections on coordinates and versioning in `protocol/PROTOCOL.md`, note on the `hello.protocol` field dropped in v1 (backend or architect, small, without code change).
+2. Review of ZKG-24 against the split of this ADR (dependency direction, state without scene, `--test-move` headless).
+3. Fix the conformance check in writing: `tests/README.md` and `test_protocol.py` name `--test-move` against the mock bridge as the acceptance test for every display client; client path and binary via environment, not fixed to Godot (backend, small).
 
-Nicht als Task: Unreal-Client, gemeinsamer Kern, Asset-Import aus Zero-K.
+Not a task: Unreal client, shared core, asset import from Zero-K.

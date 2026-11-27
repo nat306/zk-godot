@@ -111,6 +111,8 @@ func animate(clock: float, builder_selected: bool) -> void:
 		var taken: bool = world.state.unit_at_site("staticmex", Vector3(s.x, s.y, s.z)) >= 0
 		var node: Node3D = entry[0]
 		node.visible = not taken
+		if taken:
+			continue
 		node.rotation.y = clock * 0.6
 		var scale_now := (1.25 + 0.08 * sin(clock * 4.0)) if placing_extractor else 0.8
 		node.scale = Vector3(scale_now, 1.0, scale_now)

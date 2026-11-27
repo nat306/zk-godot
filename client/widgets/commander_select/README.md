@@ -1,23 +1,23 @@
-# Commanderwahl (`commander_select`)
+# Commander choice (`commander_select`)
 
-## Zweck
+## Purpose
 
-Vor Spielbeginn den eigenen Commander wählen. Ohne Wahl stellt Zero-K den Strike-Trainer auf.
+Choose your own commander before the match starts. Without a choice, Zero-K sets the Strike trainer.
 
-## Vorlage
+## Template
 
-`LuaUI/Widgets/init_startup_info_selector.lua` mit `LuaUI/Configs/startup_info_selector.lua`, Zero-K v1.14.10.3.
+`LuaUI/Widgets/init_startup_info_selector.lua` with `LuaUI/Configs/startup_info_selector.lua`, Zero-K v1.14.10.3.
 
-## Funktion
+## Function
 
-- Sichtbar, solange die Bridge `commanders` mit `open` = true meldet (Spieler, vor Spielbeginn, kein fester Commander, keine Mission); mit Spielbeginn verschwindet es.
-- Eine Kachel je Möglichkeit: Modellbild, Rollenzeichen, Name. Der blasse Haken zeigt die Vorgabe, der grüne die von den Spielregeln bestätigte Wahl.
-- Klick auf eine Kachel wählt (`api.intents.choose_commander`) und klappt das Fenster ein. Das Kreuz klappt ohne Wahl ein. Die Kachel am rechten Rand öffnet es wieder; neu wählen ist bis Spielbeginn möglich.
-- Ohne Grafik (headless) zeigt die Kachel das Rollenzeichen statt des Modellbilds.
+- Visible as long as the bridge reports `commanders` with `open` = true (player, before the match starts, no fixed commander, no mission); it disappears when the match starts.
+- One tile per option: picture, role sign, name. The faint tick shows the default, the green one the choice confirmed by the game rules.
+- Clicking a tile chooses (`api.intents.choose_commander`) and folds the window. The cross folds it without a choice. The tile at the right edge opens it again; choosing again is possible until the match starts.
+- Without graphics (headless), the tile shows the role sign instead of the picture, unless the foreign assets provide a build picture.
 
-## Abweichung
+## Deviation
 
-- Modellbilder des Clients statt der Chassis-Bilder von Zero-K (W9).
-- Keine Modul-Tooltips (`showModules`, im Original aus) und kein Ausblenden der Trainer ab fünf Möglichkeiten (`hideTrainers`, im Original aus).
-- Keine Kamerafahrt zum Startplatz beim Schließen, keine Aktionstaste.
-- Das Zeitfenster vor Spielbeginn bestimmt das Startskript (`GameStartDelay`), nicht das Widget.
+- Zero-K chassis pictures only from the converted foreign assets (the widget in the repository holds no picture, W9), otherwise model pictures of the client.
+- No module tooltips (`showModules`, off in the original) and no hiding of the trainers from five options (`hideTrainers`, off in the original).
+- No camera move to the start position on closing, no action key.
+- The time window before the match starts is set by the start script (`GameStartDelay`), not by the widget.

@@ -1,78 +1,78 @@
-# ADR 0006: GUI-Start auf dem Mac über einen eng begrenzten sudoers-Eintrag
+# ADR 0006: GUI start on the Mac via a narrowly limited sudoers entry
 
-Status: vorgeschlagen (ZKG-15, Korrekturen ZKG-18 nach Review ZKG-16, ACL-Entscheid ZKG-21, Nachreview offen; Weg C vom Nutzer gewählt, Installation und Test offen)
+Status: proposed (ZKG-15, corrections ZKG-18 after review ZKG-16, ACL decision ZKG-21, follow-up review open; path C chosen by the user, installation and test open)
 
-## Kontext
+## Context
 
-Die Engine braucht den WindowServer; per ssh als `teambuild` (uid 503, kein Admin) startet sie nicht (ZKG-14). Die GUI-Sitzung gehört `stefafn` (uid 501, Admin).
+The engine needs the WindowServer; started via ssh as `teambuild` (uid 503, no admin) it does not start (ZKG-14). The GUI session belongs to `stefafn` (uid 501, admin).
 
-## Akzeptiertes Risiko: die enge sudoers-Grenze begrenzt `teambuild` nicht
+## Accepted risk: the narrow sudoers limit does not restrict `teambuild`
 
-Nutzer am 26.11.2026: Die ACL für `teambuild` bleibt; die Freigabe auf `Zero-K.app` stammt von ihm.
+User on 26.11.2026: the ACL for `teambuild` stays; the release for `Zero-K.app` comes from him.
 
-Befund (26.11.2026, 13:29, mit `ls -lde` gelesen, nicht ausprobiert; weitere Pfade nicht vollständig geprüft): `user:teambuild allow list,add_file,search,add_subdirectory,delete_child,…,file_inherit,directory_inherit` auf `/Users/stefafn`, `/Users/stefafn/Library` und `/Applications/Zero-K.app/Contents/Resources/data/{AI,base,fonts}`.
+Finding (26.11.2026, 13:29, read with `ls -lde`, not tried; further paths not fully checked): `user:teambuild allow list,add_file,search,add_subdirectory,delete_child,…,file_inherit,directory_inherit` on `/Users/stefafn`, `/Users/stefafn/Library` and `/Applications/Zero-K.app/Contents/Resources/data/{AI,base,fonts}`.
 
-Folge: `teambuild` darf in `/Users/stefafn` schreiben und kann damit Code ablegen, der als `stefafn` (Admin) läuft, etwa Shell-Startdateien, LaunchAgents, Widgets oder KI-Bibliotheken der Engine, ganz ohne diesen sudoers-Eintrag. Über das Admin-Konto ist mittelbar auch root erreichbar (etwa durch eine untergeschobene Passwortabfrage). Wer `teambuild` oder seinen SSH-Schlüssel kontrolliert, ist deshalb wie `stefafn` selbst zu behandeln. Wrapper und sudoers-Regel verhindern Fehlbedienung, sie sind keine Sicherheitsgrenze gegen `teambuild`.
+Consequence: `teambuild` may write in `/Users/stefafn` and can thus place code that runs as `stefafn` (admin), for example shell start files, LaunchAgents, widgets or AI libraries of the engine, entirely without this sudoers entry. Via the admin account, root is also indirectly reachable (for example through a planted password prompt). Whoever controls `teambuild` or its SSH key must therefore be treated like `stefafn` itself. The wrapper and the sudoers rule prevent operating errors; they are not a security boundary against `teambuild`.
 
-## Entscheidung
+## Decision
 
-- `/usr/local/libexec/zkg-gui` (root:wheel 0755) kennt nur `start-zk`, `start-godot`, `stop`, `status`.
-- `/private/etc/sudoers.d/zkg-gui` (0440) erlaubt `teambuild` genau diese vier Aufrufe als root ohne Passwort, mit `env_reset, !env_keep, !env_check` für den Wrapper (die Listen aus der macOS-sudoers gelten dort nicht).
-- Gestartet wird mit `launchctl bootstrap gui/501` aus root-eigenen plist-Dateien (feste Labels `local.zkg.zk`, `local.zkg.godot`). Der Prozess läuft als `stefafn` in dessen GUI-Sitzung; `stop` entlädt nur diese Jobs. Nach dem Start prüft der Wrapper reale und effektive uid des Prozesses; ohne PID oder bei anderer uid als 501 entlädt er den Job sofort. Zwischen Start und Prüfung liegt etwa eine Sekunde; dass die Jobs als 501 laufen, ist erst durch den Test belegt. Statt `launchctl asuser 501`, weil `asuser` allein die Benutzer-ID nicht wechselt (Prozess liefe als root) und eine eigene PID-Verwaltung bräuchte.
-- Aller ausgeführte Code (Godot.app, Client, Widget, Startskript, plist) liegt root-eigen unter `/usr/local/share/zkg-gui` bzw. wird von dort kopiert. Quellen werden einmalig bei der Installation aus dem Ordner von `teambuild` gelesen und gegen feste SHA-256 geprüft.
-- Spieldaten kommen aus dem Zero-K-Datenordner von `stefafn` (`--isolation-dir`, als Lesezugriff gedacht), nicht aus der Kopie von `teambuild`. Ob die Engine dort trotzdem schreibt (Cache, Lock), ist offen; Testschritt: `find` mit Zeitmarke als `stefafn` vor und nach einem Lauf.
-- Vor dem ersten Schreibschritt prüft der Installer `Zero-K.app` und den Datenordner: Eigentümer nur root oder `stefafn`, nichts gruppen- oder weltschreibbar, keine ACL mit `allow` für ein anderes Konto als `teambuild`, Symlinks nur innerhalb dieser beiden Bäume; in der Elternkette ist Gruppenschreibrecht nur für `wheel`/`admin` zulässig. Sonst bricht er ab. `allow`-Einträge für genau `user:teambuild` führen nur zu einer Warnung. Von `teambuild` selbst angelegte Dateien in diesen Bäumen haben einen fremden Eigentümer und führen weiterhin zum Abbruch.
-- Die root-eigenen Pfade (Wrapper, `share`, `var`, sudoers-Datei), ihre Elternordner und `/private/var/root` dürfen keine `allow`-ACL tragen, auch nicht für `teambuild`; der Installer prüft das vor dem Schreiben und vor beziehungsweise direkt nach der Rechtevergabe.
+- `/usr/local/libexec/zkg-gui` (root:wheel 0755) knows only `start-zk`, `start-godot`, `stop`, `status`.
+- `/private/etc/sudoers.d/zkg-gui` (0440) allows `teambuild` exactly these four calls as root without a password, with `env_reset, !env_keep, !env_check` for the wrapper (the lists from the macOS sudoers do not apply there).
+- Started with `launchctl bootstrap gui/501` from root-owned plist files (fixed labels `local.zkg.zk`, `local.zkg.godot`). The process runs as `stefafn` in its GUI session; `stop` only unloads these jobs. After the start the wrapper checks the real and effective uid of the process; without a PID or with a uid other than 501 it unloads the job immediately. Between start and check lies about one second; that the jobs run as 501 is proven only by the test. Instead of `launchctl asuser 501`, because `asuser` alone does not change the user ID (the process would run as root) and would need its own PID management.
+- All executed code (Godot.app, client, widget, start script, plist) lies root-owned under `/usr/local/share/zkg-gui` or is copied from there. Sources are read once during installation from the folder of `teambuild` and checked against fixed SHA-256 values.
+- Game data comes from the Zero-K data folder of `stefafn` (`--isolation-dir`, intended as read access), not from the copy of `teambuild`. Whether the engine still writes there (cache, lock) is open; test step: `find` with timestamps as `stefafn` before and after a run.
+- Before the first writing step, the installer checks `Zero-K.app` and the data folder: owner only root or `stefafn`, nothing group- or world-writable, no ACL with `allow` for an account other than `teambuild`, symlinks only within these two trees; in the parent chain, group write permission is allowed only for `wheel`/`admin`. Otherwise it aborts. `allow` entries for exactly `user:teambuild` lead only to a warning. Files created by `teambuild` itself in these trees have a foreign owner and still lead to an abort.
+- The root-owned paths (wrapper, `share`, `var`, sudoers file), their parent folders and `/private/var/root` may not carry an `allow` ACL, not even for `teambuild`; the installer checks this before writing and before, respectively directly after, the rights are assigned.
 
-## Dateirechte
+## File rights
 
-| Pfad | Eigentümer, Modus | stefafn-Prozess | teambuild |
+| Path | Owner, mode | stefafn process | teambuild |
 | --- | --- | --- | --- |
-| `/usr/local/libexec/zkg-gui`, `/usr/local/share/zkg-gui` | root:wheel, 0755/0644 | liest, führt aus | liest |
-| `/usr/local/var/zkg-gui` | root:wheel 0755 | liest | liest |
-| darunter `zk-write/`, `logs/` | stefafn:staff 0755, Umask 022 | schreibt | liest |
+| `/usr/local/libexec/zkg-gui`, `/usr/local/share/zkg-gui` | root:wheel, 0755/0644 | reads, executes | reads |
+| `/usr/local/var/zkg-gui` | root:wheel 0755 | reads | reads |
+| below it `zk-write/`, `logs/` | stefafn:staff 0755, umask 022 | writes | reads |
 
-`teambuild` soll das Write-Dir nicht beschreiben (der Datenordner ist ihm laut ACL ohnehin offen): Dort geladene KI-Bibliotheken und Widgets wären Code im Konto `stefafn`. Der Ordner ist für alle lokalen Konten lesbar. Jede Neuinstallation löscht `/usr/local/var/zkg-gui` samt Logs und legt ihn neu an.
+`teambuild` should not write to the write dir (the data folder is open to it per ACL anyway): KI libraries and widgets loaded there would be code in the account `stefafn`. The folder is readable for all local accounts. Every new installation deletes `/usr/local/var/zkg-gui` including the logs and creates it anew.
 
-## Risiko des Eintrags selbst
+## Risk of the entry itself
 
-Die folgende Liste beschreibt nur, was der sudoers-Eintrag hinzufügt. Was `teambuild` insgesamt kann, steht oben beim akzeptierten Risiko.
+The following list describes only what the sudoers entry adds. What `teambuild` can do overall is described above under the accepted risk.
 
-Kann:
-- Die zwei festen Programme jederzeit starten und beenden, solange `stefafn` an der Konsole angemeldet ist: Fenster oder Vollbild erscheinen, Fokus und Ton werden gestört, CPU und RAM belegt (8 GiB, parallel zu einem laufenden Spiel).
-- Logs und Write-Dir lesen; sie können Pfade, Widgetnamen und Spieldaten aus dem Konto `stefafn` enthalten.
-- Als beliebiger lokaler Prozess mit den laufenden Programmen sprechen: Port 47800 (Godot lauscht ohne Authentisierung; wer den Port vorher belegt, erhält die Daten des Widgets) und Spielserver 127.0.0.1:8452.
-- Die einzige Verbindung des Godot-Clients zuerst belegen: das Widget aussperren, `hello` und Status fälschen und Daten ohne Zeilenende senden. Seit c73f755 trennt der Client, wenn eine unvollständige Zeile 4 MiB übersteigt. `hello` im Test beweist deshalb nichts gegenüber `teambuild` selbst. Ein Weg zur Codeausführung ist nicht bekannt (nur `JSON.parse_string`, laut Review ZKG-16).
+Can:
+- Start and stop the two fixed programs at any time, as long as `stefafn` is logged in at the console: windows or full screen appear, focus and sound are disturbed, CPU and RAM are used (8 GiB, in parallel to a running game).
+- Read the logs and the write dir; they may contain paths, widget names and game data from the account `stefafn`.
+- Speak, as any local process, with the running programs: port 47800 (Godot listens without authentication; whoever occupies the port beforehand receives the data of the widget) and the game server 127.0.0.1:8452.
+- Occupy the only connection of the Godot client first: lock out the widget, forge `hello` and status and send data without a line end. Since c73f755 the client disconnects when an incomplete line exceeds 4 MiB. `hello` in the test therefore proves nothing against `teambuild` itself. A path to code execution is not known (only `JSON.parse_string`, per review ZKG-16).
 
-Über Wrapper und sudoers nicht möglich (Entwurfsziel, durch Test zu belegen): eigene Argumente, Dateien oder Umgebungsvariablen an Wrapper oder Jobs übergeben; andere Befehle als root oder `stefafn` ausführen; andere Prozesse beenden.
+Not possible via wrapper and sudoers (design goal, to be proven by test): pass own arguments, files or environment variables to the wrapper or jobs; run other commands as root or `stefafn`; end other processes.
 
-Restrisiken:
-- Der Wrapper läuft als root. Ein Fehler darin trifft das ganze System; jede Änderung braucht ein Review.
-- Seit c73f755 nimmt das Widget `command` (nur `move` für eigene Einheiten, mit Prüfung) vom Socket an. Jeder lokale Prozess, der Port 47800 zuerst belegt, kann so die Einheiten des Testgefechts bewegen und den Sichtstand lesen.
-- Das Spiel lädt Inhalte und lokale Widgets aus dem Datenordner von `stefafn`; Zero-K.app gehört `stefafn`. `teambuild` kann laut ACL Teile davon ändern (siehe oben). Die übrigen Rechte prüft der Installer nur zum Zeitpunkt der Installation; der Wrapper erkennt spätere Änderungen nicht.
-- `launchd` öffnet die Logdateien in einem Ordner, den `stefafn` beschreibt; ob als root, ist offen. Ein Prozess von `stefafn` (Admin) könnte dort einen Link setzen, also mittelbar auch `teambuild` (siehe oben).
-- Die Prüfsummen binden den Stand vom 26.11.2026, sie belegen keine Herkunft. Godot ist zusätzlich gegen die offizielle SHA512-Liste (Mac-Datei gleich) und bei der Installation gegen die Signatur-Team-ID geprüft; die Karte hat keinen Herkunftsnachweis.
-- Wer den Installer vor dem Aufruf ändern kann, wird root. Deshalb nie aus einem Pfad ausführen, den `teambuild` beschreiben kann (sein Ordner, `/Users/stefafn`), sondern nur die root-eigene Kopie nach Prüfsummenvergleich.
+Residual risks:
+- The wrapper runs as root. An error in it affects the whole system; every change needs a review.
+- Since c73f755 the widget accepts `command` (only `move` for own units, with a check) from the socket. Any local process that occupies port 47800 first can thus move the units of the test battle and read the sight state.
+- The game loads content and local widgets from the data folder of `stefafn`; Zero-K.app belongs to `stefafn`. According to the ACL, `teambuild` can change parts of it (see above). The installer checks the other rights only at the time of installation; the wrapper does not detect later changes.
+- `launchd` opens the log files in a folder that `stefafn` writes to; whether this is done as root is open. A process of `stefafn` (admin) could set a link there, and thus indirectly also `teambuild` (see above).
+- The checksums bind the state of 26.11.2026, they prove no origin. Godot is additionally checked against the official SHA512 list (Mac file equal) and at installation against the signature team ID; the map has no proof of origin.
+- Whoever can change the installer before it is called becomes root. Therefore never run it from a path that `teambuild` can write (its folder, `/Users/stefafn`), but only the root-owned copy after a checksum comparison.
 
-## Ablauf für den Nutzer
+## Procedure for the user
 
-Voraussetzung: Installer und Stand c73f755 (`branch/`) liegen unter `/Users/teambuild/zk-godot-test/`. Im Terminal als `stefafn`:
+Prerequisite: installer and state c73f755 (`branch/`) lie under `/Users/teambuild/zk-godot-test/`. In the terminal as `stefafn`:
 
 1. `/usr/bin/sudo /usr/bin/install -o root -g wheel -m 700 /Users/teambuild/zk-godot-test/zkg-gui-install.sh /private/var/root/zkg-gui-install.sh`
-2. `/usr/bin/sudo /usr/bin/shasum -a 256 /private/var/root/zkg-gui-install.sh` und mit dem Sollwert aus der Meldung des Teams vergleichen (nicht mit einer Datei auf dem Mac).
-3. Nur bei Gleichheit: `/usr/bin/sudo /bin/bash /private/var/root/zkg-gui-install.sh`
+2. `/usr/bin/sudo /usr/bin/shasum -a 256 /private/var/root/zkg-gui-install.sh` and compare with the target value from the team's message (not with a file on the Mac).
+3. Only if equal: `/usr/bin/sudo /bin/bash /private/var/root/zkg-gui-install.sh`
 
-Grenze: Weil `teambuild` die Shell-Umgebung von `stefafn` verändern kann, schützt dieser Ablauf vor Verwechslung und Austausch der Datei, nicht vor einem bereits böswilligen `teambuild`.
+Limit: because `teambuild` can change the shell environment of `stefafn`, this procedure protects against mix-ups and exchange of the file, not against a `teambuild` that is already malicious.
 
-## Bildschirmaufnahme
+## Screen recording
 
-Dieser Eintrag erteilt keine macOS-Freigabe „Bildschirmaufnahme“. Screenshots des Fensters per ssh wären ein eigener Entscheid (TCC-Freigabe durch den Nutzer) und sind nicht Teil dieses ADR.
+This entry does not grant the macOS permission "Screen recording". Screenshots of the window via ssh would be a separate decision (TCC approval by the user) and are not part of this ADR.
 
-## Alternative (nur Vergleich)
+## Alternative (comparison only)
 
-SSH-Schlüssel direkt für `stefafn`: weniger Bauteile, aber `teambuild`-Nutzer erhielten eine volle Shell im Admin-Konto mit allen Daten; den GUI-Start müsste man trotzdem über `launchctl` lösen. Verworfen. Wegen der ACL ist der Sicherheitsabstand zu dieser Alternative gering.
+SSH key directly for `stefafn`: fewer components, but `teambuild` users would get a full shell in the admin account with all data; the GUI start would still have to be solved via `launchctl`. Discarded. Because of the ACL, the security gap to this alternative is small.
 
-## Folgen
+## Consequences
 
-- Neue Stände von Client, Widget, Karte oder Godot brauchen neue Prüfsummen und einen erneuten Root-Schritt des Nutzers. Das ist Absicht.
-- Rückbau: `sudo /bin/bash /private/var/root/zkg-gui-install.sh --remove` (entfernt Recht, Jobs, Wrapper, `share` und `var`; Godot-Nutzerdaten im Konto `stefafn` bleiben).
+- New states of client, widget, map or Godot need new checksums and a new root step by the user. This is intended.
+- Rollback: `sudo /bin/bash /private/var/root/zkg-gui-install.sh --remove` (removes the right, the jobs, the wrapper, `share` and `var`; Godot user data in the account `stefafn` remain).

@@ -1,7 +1,9 @@
 extends Node
-# Modellbilder je Einheitentyp: das Modell einmal in einem eigenen kleinen Viewport gerendert.
-# Ohne Grafik (headless) gibt es keine Bilder; die Kacheln zeigen dann Kuerzel.
+# Pictures for tiles. Per unit type the build picture from the foreign assets, else the model rendered once in
+# its own small viewport (not without graphics, headless: then the tiles show short names).
+# Command icons only come from the foreign assets, else the widget draws its own.
 
+const CommandPictures := preload("res://widgets/shared/command_pictures.gd")
 const UnitCatalog := preload("res://view/unit_catalog.gd")
 const UnitModel := preload("res://view/unit_model.gd")
 const SIZE := 128
@@ -11,11 +13,21 @@ var state: RefCounted = null  # world_state.gd
 var cache := {}  # defid -> SubViewport
 
 func texture(def: String) -> Texture2D:
-	if def == "" or DisplayServer.get_name() == "headless":
+	if def == "":
+		return null
+	var original: Texture2D = assets.icon("builds", def) if assets != null else null
+	if original != null:
+		return original
+	if DisplayServer.get_name() == "headless":
 		return null
 	if not cache.has(def):
 		cache[def] = _render(def)
 	return cache[def].get_texture()
+
+# Icon of a command; for a state the one of value out of count values. null without mapping or file.
+func command_icon(action: String, value := -1, count := 0) -> Texture2D:
+	var name: String = CommandPictures.picture(action, value, count)
+	return assets.icon("commands", name) if assets != null and name != "" else null
 
 func clear() -> void:
 	for view in cache.values():

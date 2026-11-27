@@ -8,6 +8,7 @@ const Health := preload("res://widgets/shared/health.gd")
 
 var icon := ""
 var picture: Texture2D = null
+var glyph: Texture2D = null  # original icon, replaces icon
 var short := ""      # Kuerzel ohne Bild
 var key := ""        # Tastenkuerzel
 var tint := Style.TEXT
@@ -24,6 +25,7 @@ func _init(size_px := Vector2(52, 52)) -> void:
 	size = size_px
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	mouse_entered.connect(func(): _hovered(true))
 	mouse_exited.connect(func(): _hovered(false))
 
@@ -43,12 +45,16 @@ func _draw() -> void:
 	var fill := Style.TILE_ACTIVE if active else (Style.TILE_HOVER if lit else Style.TILE)
 	var edge := Color(Style.ACCENT, 0.55) if lit else Color(Style.EDGE, Style.EDGE.a * 0.55)
 	Style.box(self, all, fill, Style.TILE_RADIUS, edge)
-	if icon != "":
+	var shade := Style.OFF if disabled else (Color(1.18, 1.18, 1.18) if lit else Color.WHITE)
+	if glyph != null:
+		# With a key slightly smaller and towards the lower right, so the key stays readable.
+		var inner := all.grow(-3.0) if key == "" else Rect2(7, 8, size.x - 10, size.y - 10)
+		draw_texture_rect(glyph, fit(glyph, inner), false, shade)
+	elif icon != "":
 		var middle := size / 2.0 + (Vector2(2, 2) if key != "" else Vector2.ZERO)  # Platz fuer die Taste
 		Style.icon(self, icon, middle, minf(size.x, size.y) * 0.28, Style.DIM if disabled else tint)
 	elif picture != null:
-		draw_texture_rect(picture, all.grow(-2.0), false,
-			Style.OFF if disabled else (Color(1.18, 1.18, 1.18) if lit else Color.WHITE))
+		draw_texture_rect(picture, fit(picture, all.grow(-2.0)), false, shade)
 	elif short != "":
 		Style.text(self, Vector2(0, size.y * 0.58), short, int(size.y * 0.28), Style.DIM, HORIZONTAL_ALIGNMENT_CENTER,
 			size.x, true)
@@ -78,3 +84,9 @@ func _draw() -> void:
 		var wide := maxf(14.0, Style.text_width(key, 10, true) + 7.0)
 		Style.box(self, Rect2(2, 2, wide, 14), Style.BADGE, 4)
 		Style.text(self, Vector2(2, 12.5), key, 10, Style.KEY, HORIZONTAL_ALIGNMENT_CENTER, wide, true)
+
+# Largest rectangle with the aspect of the texture, centred in area.
+static func fit(texture: Texture2D, area: Rect2) -> Rect2:
+	var full := texture.get_size()
+	var wide := full * minf(area.size.x / full.x, area.size.y / full.y)
+	return Rect2(area.position + (area.size - wide) / 2.0, wide)

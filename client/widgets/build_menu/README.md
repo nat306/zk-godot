@@ -1,38 +1,38 @@
 # build_menu
 
-## Zweck
+## Purpose
 
-Oberer Teil des Befehlsmenüs unten links: Reiterleiste, Bauraster mit Bautasten, Fabrikaufträge und Bauschlange. Befehle und Zustände zeigt [orders](../orders/README.md) im selben Fenster.
+Upper part of the command menu at the bottom left: tab bar, build grid with build buttons, factory orders and build queue. Commands and states are shown by [orders](../orders/README.md) in the same window.
 
-## Vorlage
+## Template
 
 `LuaUI/Widgets/gui_chili_integral_menu.lua`, `LuaUI/Configs/zk_keys.lua` (Zero-K v1.14.10.3).
 
-## Funktion
+## Function
 
-Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-3-bau-befehlsmenue.md`, Abschnitt «Chili Integral Menu».
+Inventory (in the team's archive, not in the repo): `docs/inventur/gruppe-3-bau-befehlsmenue.md`, section «Chili Integral Menu».
 
-- Reiter als Symbole in fester Reihenfolge: Befehle, Wirtschaft, Verteidigung, Spezial, Fabriken, Mobile Bauten, Einheiten. Nur Reiter mit Inhalt; die Leiste erst ab zwei Reitern. Name und Taste stehen im Hinweis.
-- Enthält die Auswahl neu eine Fabrik (vorher war keine dabei), öffnet sich «Einheiten», sonst bleibt der offene Reiter, solange es ihn gibt.
-- Reitertasten X, C, V, B, N (N: mobile Bauten, ohne solche die Einheiten der Fabrik; nochmals N zurück zu den Befehlen).
-- Raster 6 x 3 mit den Plätzen der Bridge, Bild, Metallkosten und Taste. Rastertasten QWERTY / ASDFGH / ZXCVBN nach der Lage der Taste, die Beschriftung folgt dem Tastaturlayout.
-- Baureiter: Die Rastertasten gehen allen anderen vor (auch X, C, V, B, N: dort die untere Reihe). Rastertaste ohne Knopf und Escape führen zu den Befehlen; Escape verwirft dabei auch eine laufende Befehlslinie, Zielwahl oder Platzierung. Nach dem Bauen oder Abbrechen zeigt das Menü wieder die Befehle; während der Platzierung ruhen die Rastertasten. Reiterwechsel bricht die Platzierung nicht ab. Rechtsklick auf einen Knopf bricht sie ab.
-- Fabrik: zwei Reihen Einheiten. Klick bzw. Taste +1, Shift +5, Ctrl/Cmd +20 und Shift+Ctrl +100 (nur Maus), Alt direkt hinter den laufenden Bau (`behind`; nur die erste gewählte Fabrik, mit Dauerauftrag vorn in alle), Rechtsklick entfernt und beachtet Alt nicht. Die Plätze ohne Knopf lassen ihre Taste in Ruhe, A bleibt Kampfmarsch. Escape gehört im Fabrikreiter dem Kern (Zielwahl abbrechen, sonst Auswahl aufheben).
-- Fabrik, dritte Reihe: Bauschlange aller gewählten Fabriken je Typ mit Anzahl, der laufende Bau zuerst mit Fortschritt; ab sieben Typen nennt «...» im Hinweis den Rest.
+- Tabs as symbols in fixed order: commands, economy, defense, special, factories, mobile buildings, units. Only tabs with content; the bar appears only from two tabs. Name and key are shown in the hint.
+- If the selection newly contains a factory (before there was none), «Einheiten» (units) opens; otherwise the open tab stays as long as it exists.
+- Tab keys X, C, V, B, N (N: mobile buildings, without such the units of the factory; N again returns to the commands).
+- Grid 6 x 3 with the slots of the bridge, picture, metal cost and key. Grid keys QWERTY / ASDFGH / ZXCVBN by the position of the key; the label follows the keyboard layout.
+- Build tab: the grid keys take precedence over all others (including X, C, V, B, N: there the bottom row). A grid key without a button and Escape lead back to the commands; Escape also discards a running command line, target selection or placement (Shift+Escape and Ctrl+Shift+Escape belong to the [menu](../menu/README.md); Shift+Escape cancels as well but does not close the tab by itself). After building or cancelling, the menu shows the commands again; during placement the grid keys are inactive. Switching tabs does not cancel the placement. Right-clicking a button cancels it.
+- Factory: two rows of units. Click or key +1, Shift +5, Ctrl/Cmd +20 and Shift+Ctrl +100 (mouse only), Alt directly behind the running build (`behind`; only the first selected factory, with a repeat order at the front in all); right-click removes and ignores Alt. Slots without a button leave their key alone; A stays attack-move. In the factory tab, Escape belongs to the core (cancel target selection, otherwise clear the selection).
+- Factory, third row: build queue of all selected factories per type with the count, the running build first with its progress; from seven types on, «...» in the hint names the rest.
 
-Rechte: `zustand` (Auswahl, Katalog, Schlange), `absichten` (Bauen, Fabrikauftrag, Abbruch), `bilder` (Einheitenbilder). Tasten siehe `widget.json`; die Rastertasten stehen im Kontext `menue` und gehen allen anderen vor, solange ein Baureiter offen ist. Keine Einstellungen.
+Rights: `zustand` (selection, catalog, queue), `absichten` (build, factory order, cancel), `bilder` (unit pictures: the Zero-K build picture if the foreign assets provide one, else the picture from the model; headless the short name). Keys: see `widget.json`; the grid keys live in context `menue` and take precedence over all others while a build tab is open. No settings.
 
-## Abweichung
+## Deviation
 
-- Reiter und Knöpfe ohne Beschriftung (Symbole, eigener Stil).
-- Alt in der Fabrik folgt Zero-K in der Werkseinstellung ("Alt Inserts Behind"); die Option zum Abschalten gibt es nicht. Welche Fabrik die erste ist, bestimmt die Auswahlreihenfolge des Clients, und anders als Zero-K gibt die Bridge das Einfügen zuerst an `CommandNotify` (ADR 0011 W12).
-- Raster höchstens drei Zeilen (Fabrik zwei): Einträge darunter rücken in freie Plätze, was nicht passt, wird nicht angezeigt.
+- Tabs and buttons without labels (own tab symbols, own style).
+- Alt in the factory follows Zero-K in the default setting ("Alt Inserts Behind"); there is no option to switch it off. Which factory is the first is determined by the selection order of the client, and unlike Zero-K the bridge passes the insertion first to `CommandNotify` (ADR 0011 W12).
+- Grid at most three rows (factory: two): entries below move into free slots; what does not fit is not shown.
 
-Es fehlen gegenüber der Vorlage:
+Compared with the template, these are missing:
 
-- Klicks auf die Bauschlange (in Block einfügen, entfernen, nach vorn ziehen, verschieben; braucht `queue_edit` im Protokoll).
-- Einzige freie Bauoption eines Bauers im Befehlsreiter.
-- Terraform-Knöpfe und Build Plate (die Bridge liefert sie nicht), Alt beim Gebäude (Rechteck ebnen).
-- Gesperrte Reiter durch Modoptionen, gesperrte Bauknöpfe, Radar-Icons, Spezialwaffen-Fortschritt.
-- Weitere Tastaturlayouts des Rasters zur Wahl, eigene Rasterbelegung je Reiter (jede Rastertaste ist einzeln umlegbar, aber noch ohne Menü).
-- Meta+Klick zu Einstellungen, Tasten oder Werteblatt; alle Optionen des Menüs.
+- Clicks on the build queue (insert into block, remove, drag to the front, move; needs `queue_edit` in the protocol).
+- The only free build option of a builder in the command tab.
+- Terraform buttons and Build Plate (the bridge does not supply them), Alt on buildings (level rectangle).
+- Tabs locked by mod options, locked build buttons, radar icons, special weapon progress.
+- Further keyboard layouts for the grid to choose from, own grid assignment per tab (each grid key can be reassigned individually, but still without a menu).
+- Meta+click to settings, keys or the value sheet; all options of the menu.
