@@ -1,10 +1,12 @@
 extends "res://widgets/host/api_widget.gd"
 # Minimap oben links: Karte (Norden oben), Einheiten in Teamfarbe, Radarkontakte, Kamerarahmen. Links oder
 # Mitte ziehen bewegt die Kamera; Rechtsklick befiehlt; bei Zielwahl oder Platzierung gilt der Linksklick
-# dem Befehl. Gezeichnet wird nur, was sich geaendert hat.
+# dem Befehl. Gezeichnet wird nur, was sich geaendert hat. Nebel (fog.gdshader): Material der Kartenschicht,
+# solange ein Sichtraster vorliegt und die Einstellung "nebel" an ist; der Knopf neben der Karte schaltet sie.
 
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
+const Fog := preload("res://widgets/minimap/fog.gdshader")
 
 const MARGIN := 8.0
 const PAD := 6.0
@@ -13,6 +15,8 @@ const DOT := 4.0
 const COMMANDER_DOT := 6.0
 const RADAR_RADIUS := 2.6
 const PICK := 5.0                 # Fangradius eines Klicks auf eine Einheit
+const SWITCH := 24.0              # Kantenlaenge des Nebelknopfs
+const SWITCH_GAP := 4.0
 const REDRAW := 0.1               # Sekunden zwischen zwei Zeichnungen der Einheiten, mindestens
 const REDRAW_PER_UNIT := 0.00005  # bei vielen Einheiten seltener (ab 2000; 5000: 0,25 s) ...
 const REDRAW_SLOWEST := 1.0       # ... aber spaetestens nach so vielen Sekunden
@@ -20,7 +24,8 @@ const REDRAW_SLOWEST := 1.0       # ... aber spaetestens nach so vielen Sekunden
 var panel := Control.new()  # Klickflaeche samt Rand
 var map := Control.new()    # Kartenflaeche, schneidet den Kamerarahmen ab
 var ground := Control.new()
-# Hierher kommt die Verdeckung durch Sicht und Radar (ZKG-92): zwischen Karte und Einheiten.
+var fog := ShaderMaterial.new()
+var fog_switch := Control.new()  # Nebelknopf, nur mit Sichtraster sichtbar
 var units := Control.new()
 var view := Control.new()   # Kamerarahmen
 var picture: Texture2D = null
@@ -29,6 +34,7 @@ var dirty := true
 var waited := 0.0
 var pause := REDRAW         # Abstand zur naechsten Zeichnung, nach der Einheitenzahl der letzten
 var held := 0               # Maustaste, die gerade die Kamera zieht
+var hover := false          # Maus ueber dem Nebelknopf
 
 func start() -> void:
 	panel.position = Vector2(MARGIN, MARGIN)
@@ -41,6 +47,17 @@ func start() -> void:
 	for layer in [ground, units, view]:
 		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		map.add_child(layer)
+	fog.shader = Fog
+	fog_switch.size = Vector2(SWITCH, SWITCH)
+	fog_switch.mouse_filter = Control.MOUSE_FILTER_STOP
+	fog_switch.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	panel.add_child(fog_switch)
+	fog_switch.draw.connect(_draw_switch)
+	fog_switch.gui_input.connect(_on_switch)
+	fog_switch.mouse_entered.connect(_on_hover.bind(true))
+	fog_switch.mouse_exited.connect(_on_hover.bind(false))
+	api.map.sight_changed.connect(_on_sight)
+	api.setting_changed.connect(func(_key): _on_sight())
 	panel.draw.connect(_draw_panel)
 	panel.gui_input.connect(_on_input)
 	ground.draw.connect(_draw_ground)
@@ -82,12 +99,14 @@ func _on_map() -> void:
 	for layer in [ground, units, view]:
 		layer.size = area
 	panel.size = area + Vector2(PAD, PAD) * 2.0
+	fog_switch.position = Vector2(panel.size.x + SWITCH_GAP, 0)
 	picture = api.map.picture()
 	held = 0
 	dirty = true
 	panel.queue_redraw()
 	ground.queue_redraw()
 	view.queue_redraw()
+	_on_sight()
 
 # Ohne Spiel (nicht verbunden) bleibt die Karte weg.
 func _on_game() -> void:
@@ -102,6 +121,35 @@ func _on_unit(_id: int) -> void:
 func _on_selection() -> void:
 	dirty = true
 	waited = pause  # Auswahl sofort zeigen
+
+# ---- Nebel
+
+func fog_wanted() -> bool:
+	return api.setting("nebel") != false
+
+# Ohne Sichtraster wird nichts verdunkelt. Ob der Nebel global aus ist, prueft der Shader.
+func _on_sight() -> void:
+	var texture: Texture2D = api.map.sight_texture()
+	fog_switch.visible = texture != null
+	fog_switch.queue_redraw()
+	if texture == null or not fog_wanted():
+		ground.material = null
+		return
+	fog.set_shader_parameter("sight", texture)
+	fog.set_shader_parameter("map_px", map.size)
+	fog.set_shader_parameter("covered", api.state.map_size / api.map.sight_area())
+	ground.material = fog
+
+func _on_switch(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		fog_switch.accept_event()
+		var problem: String = api.set_setting("nebel", not fog_wanted())
+		if problem != "":
+			push_warning(problem)
+
+func _on_hover(on: bool) -> void:
+	hover = on
+	fog_switch.queue_redraw()
 
 # Kartenkoordinaten (x, z) -> Punkt auf der Kartenflaeche.
 func to_map(at: Vector2) -> Vector2:
@@ -160,6 +208,27 @@ func _press(event: InputEventMouseButton) -> void:
 func _draw_panel() -> void:
 	Style.panel(panel, Rect2(Vector2.ZERO, panel.size))
 	panel.draw_rect(Rect2(map.position, map.size).grow(1.0), Style.EDGE, false, 1.0)
+
+# Auge: an in Akzentfarbe, aus blass und durchgestrichen.
+func _draw_switch() -> void:
+	var all := Rect2(Vector2.ZERO, fog_switch.size)
+	Style.panel(fog_switch, all)
+	if hover:
+		Style.box(fog_switch, all.grow(-2.0), Style.TILE_HOVER)
+	var on := fog_wanted()
+	var color := Style.ACCENT if on else Style.DIM
+	var middle := all.size / 2.0
+	var upper := PackedVector2Array()
+	var lower := PackedVector2Array()
+	for i in 13:
+		var t := i / 6.0 - 1.0
+		upper.append(middle + Vector2(t * 8.0, -(1.0 - t * t) * 5.0))
+		lower.append(middle + Vector2(t * 8.0, (1.0 - t * t) * 5.0))
+	fog_switch.draw_polyline(upper, color, 1.4, true)
+	fog_switch.draw_polyline(lower, color, 1.4, true)
+	fog_switch.draw_circle(middle, 2.3, color, true, -1.0, true)
+	if not on:
+		fog_switch.draw_line(middle + Vector2(-6.5, 6.5), middle + Vector2(6.5, -6.5), Style.TEXT, 1.6, true)
 
 func _draw_ground() -> void:
 	var area := Rect2(Vector2.ZERO, ground.size)

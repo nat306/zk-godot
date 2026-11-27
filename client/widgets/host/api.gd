@@ -27,6 +27,10 @@ func mode() -> Dictionary:
 func setting(key: String):
 	return null if _settings == null else _settings.value(id, key)
 
+# Eigene Einstellung speichern (Schalter im Widget selbst); Fehlertext oder "".
+func set_setting(key: String, value) -> String:
+	return "Kein Einstellungsspeicher" if _settings == null else _settings.set_value(id, key, value)
+
 # Aktion aus dem Manifest an eine Funktion binden; der Host ruft sie beim Tastendruck.
 func bind(action: String, callable: Callable) -> bool:
 	if not _actions.has(action):
