@@ -4,7 +4,7 @@
 	"platz": "orders",
 	"ebene": 11,
 	"default": true,
-	"rechte": ["zustand", "absichten"],
+	"rechte": ["zustand", "absichten", "bilder"],
 	"tasten": [
 		{"aktion": "orders.state_wantcloak", "taste": "K", "kontext": "global"},
 		{"aktion": "orders.state_movestate", "taste": "H", "kontext": "global"},

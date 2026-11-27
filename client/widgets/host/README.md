@@ -32,7 +32,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 | `map` | `zustand` | `frame()` Bildecken der Kamera in Kartenkoordinaten; `picture()` Draufsicht der Karte, nur mit zusätzlichem Recht `bilder`, sonst null; `sight_texture()` Sichtraster (R Sicht, G Radar, B eigener Störsender, A erkundet; nur lesen), null solange unbekannt, `sight_area()` bedeckte Fläche in Elmos, `fog_on()` Nebel insgesamt an (Ctrl+L), Signal `sight_changed`; `ground(Vector2)` Geländepunkt über einer Kartenstelle |
 | `intents` | `absichten` | `select`, `start_order`, `start_build`, `factory`, `cancel`, für Karten `camera_to`, `map_command`, `map_target`, `choose_commander`, `set_paused`, `choose_start`, dazu `cmd` und `set_state` (Befehlskatalog), `show_fog` (ausgeschalteten Nebel wieder zeigen) |
 | `world` | `welt` | eigenes `Node3D` in der Welt |
-| `pictures` | `bilder` | Einheitenbilder (`widgets/shared/portraits.gd`) |
+| `pictures` | `bilder` | unit and command pictures (`widgets/shared/portraits.gd`): `texture(defid)`, `command_icon(action, value, count)`; null without a picture |
 
 `stop()` gibt frei, was das Widget selbst angelegt hat; Fläche, Welt-Ebene, Tasten und Signale der api räumt der Host weg. Knoten gehören unter `screen`, `world` oder den Widget-Knoten. Die api ist eine Absprache, keine Sperre: GDScript hindert ein Widget nicht, sie zu umgehen (das prüft `tests/test_widget_rules.py`).
 

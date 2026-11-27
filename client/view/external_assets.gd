@@ -1,16 +1,20 @@
 extends RefCounted
-# Fremde Assets aus assets-extern/ (Konverter tools/zk_assets): Manifest, Gelaende, glTF-Modelle.
+# Fremde Assets aus assets-extern/ (Konverter tools/zk_assets): Manifest, Gelaende, glTF-Modelle; icons (PNG).
 # Liegt der Ordner nicht vor oder ist er fehlerhaft, liefern alle Abfragen leer (Platzhalter greifen).
 # Inhalte gelten als fremde Daten: Typen, Groessen und Pfade werden geprueft, Pfade bleiben im Ordner.
 
 const MAX_MANIFEST := 1024 * 1024
 const MAX_HEIGHTS_SIDE := 4097
 const MAX_GLTF := 4 * 1024 * 1024
+const MAX_ICON := 512 * 1024  # same limit as tools/zk_assets/icons.py
+const MAX_ICON_SIDE := 512
+const PNG_MAGIC: PackedByteArray = [137, 80, 78, 71, 13, 10, 26, 10]
 
 var root := ""
 var manifest := {}
 var scenes := {}    # defid -> Node3D (Vorlage, wird dupliziert)
 var textures := {}  # Pfad -> Texture2D
+var icons := {}     # [group, name] -> Texture2D or null (failures too: tiles ask every frame)
 
 # Die Modellvorlagen sind Knoten ausserhalb des Baums: ohne free() blieben sie samt Netzen im Speicher.
 func _notification(what: int) -> void:
@@ -20,6 +24,7 @@ func _notification(what: int) -> void:
 				template.free()
 		scenes.clear()
 		textures.clear()
+		icons.clear()
 
 static func open(path: String, disabled: bool) -> RefCounted:
 	var a = load("res://view/external_assets.gd").new()
@@ -102,6 +107,38 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 	var tex := ImageTexture.create_from_image(image)
 	textures[path] = tex
 	return tex
+
+# Build picture (group "builds", name = defid) or command icon ("commands", path without suffix); else null.
+func icon(group: String, name: String) -> Texture2D:
+	var key := [group, name]
+	if not icons.has(key):
+		icons[key] = _load_icon(group, name)
+	return icons[key]
+
+func _load_icon(group: String, name: String) -> Texture2D:
+	var m = manifest.get("icons")
+	if not m is Dictionary or not m.get(group) is Dictionary:
+		return null
+	var file = m[group].get(name)
+	if not file is String or not (file as String).to_lower().ends_with(".png"):
+		return null
+	var path := _path(m, file)
+	if path == "":
+		return null
+	# Dimensions are in the header: check before decoding, else a small PNG can claim any amount of memory.
+	var bytes := _read_bytes(path, MAX_ICON)
+	var image := Image.new()
+	if bytes.size() < 33 or bytes.slice(0, 8) != PNG_MAGIC or bytes.slice(12, 16).get_string_from_ascii() != "IHDR" \
+			or not _side(bytes, 16) or not _side(bytes, 20) or image.load_png_from_buffer(bytes) != OK or image.is_empty():
+		push_warning("Assets: icon missing or rejected: " + path)
+		return null
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
+
+# Side length in the PNG header (32 bit, big endian).
+static func _side(bytes: PackedByteArray, at: int) -> bool:
+	var v := bytes[at] << 24 | bytes[at + 1] << 16 | bytes[at + 2] << 8 | bytes[at + 3]
+	return v >= 1 and v <= MAX_ICON_SIDE
 
 func model_info(defid: String) -> Dictionary:
 	var m = models().get(defid)
