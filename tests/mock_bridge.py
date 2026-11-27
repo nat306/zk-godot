@@ -24,6 +24,7 @@ CMD_FLAGS = ("queue", "alt", "ctrl", "meta", "right")
 RIGHT_TYPES = ("move", "fight", "patrol", "attack", "repair")
 UNIT_TARGET_TYPES = ("icon_unit", "icon_unit_or_map", "icon_unit_or_area", "icon_unit_feature_or_area",
                      "icon_unit_or_rectangle")
+CMD_REPEAT = 115       # Dauerauftrag; Wert in states, im Katalog des Mocks nicht gefuehrt
 MAX_UNIT_ID = 32000    # Parameter darunter bezeichnen in Einheitenbefehlen eine Einheit
 
 # Trainer der Commanderwahl (gamedata/modularcomms/dyncomms_predefined.lua), nach id sortiert.
@@ -354,12 +355,14 @@ class Bridge:
             return error("bad_def", cid)
         wanted = m.get("cmd")
         if kind == "cmd" and not (is_integer(wanted) and 0 <= wanted < 2 ** 31): return error("bad_cmd", cid)
-        flags = (("queue", "remove", "front") if kind == "factory" else CMD_FLAGS if kind == "cmd"
+        flags = (("queue", "remove", "front", "behind") if kind == "factory" else CMD_FLAGS if kind == "cmd"
                  else ("queue", "right") if kind in RIGHT_TYPES else ("queue",))
         if any(f in m and not isinstance(m[f], bool) for f in flags): return error("bad_param", cid)
         facing, count = m.get("facing", 0), m.get("count", 1)
         if kind == "build" and not (is_integer(facing) and 0 <= facing <= 3): return error("bad_param", cid)
         if kind == "factory" and not (is_integer(count) and 1 <= count <= 100): return error("bad_param", cid)
+        if kind == "factory" and m.get("behind") and (m.get("remove") or m.get("front")):
+            return error("bad_param", cid)
         params = m.get("params", [])
         if kind == "cmd" and not (isinstance(params, list) and len(params) <= MAX_PARAMS
                                   and all(map(is_number, params))):
@@ -376,6 +379,12 @@ class Bridge:
         else:
             able = [i for i in own if self.capable(self.units[i], kind, name)]
         if not able: return error("not_capable" if own else "not_own_unit", cid)
+        # ZK "Alt Inserts Behind": ohne Dauerauftrag nur die erste Fabrik, mit Dauerauftrag Alt (vorn) fuer alle.
+        if kind == "factory" and m.get("behind"):
+            if self.states.get((able[0], CMD_REPEAT)) == 1:
+                m = {**m, "behind": False, "front": True}
+            else:
+                able = able[:1]
         if desc and desc["states"]:
             if not (len(params) == 1 and is_integer(params[0]) and 0 <= params[0] < len(desc["states"])) \
                     or any(m.get(f) for f in ("alt", "ctrl", "meta", "right")):
@@ -437,7 +446,7 @@ class Bridge:
         if kind == "factory":
             for i in able:
                 self.factory(self.units[i], m["def"], int(m.get("count", 1)), m.get("remove", False),
-                             m.get("front", False))
+                             m.get("front", False), m.get("behind", False))
             return
         append = m.get("queue", False)
         if kind == "build":
@@ -453,7 +462,7 @@ class Bridge:
             if kind == "patrol": order["back"] = list(self.units[i]["pos"])
             self.orders.setdefault(i, []).append(order)
 
-    def factory(self, u, name, count, remove, front):
+    def factory(self, u, name, count, remove, front, behind=False):
         queue = u.setdefault("queue", [])
         first = queue[0]["def"] if queue else None
         if remove:  # von hinten, mit front von vorn
@@ -463,6 +472,10 @@ class Bridge:
                     n = min(count, queue[k]["count"])
                     queue[k]["count"] -= n
                     count -= n
+        elif behind and queue:  # hinter dem laufenden Stueck, auch mitten im ersten Block
+            head = queue[0]
+            queue[:1] = [{"def": head["def"], "count": 1}, {"def": name, "count": count},
+                         {"def": head["def"], "count": head["count"] - 1}]
         else:
             queue.insert(0 if front else len(queue), {"def": name, "count": count})
         merged = []

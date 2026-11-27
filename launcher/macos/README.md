@@ -77,7 +77,7 @@ Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beend
 | Befehle | Knoepfe unten links oder Tasten M (bewegen), F (Kampfbewegung), P (Patrouille), T (angreifen), R (reparieren), X (halt) |
 | Bauen | Bauer waehlen, Gebaeude im Menue anklicken, auf die Karte linksklicken; Umschalt = mehrere; `[` `]` oder R dreht; Rechtsklick oder Esc bricht ab |
 | Mehrere in einer Reihe bauen | im Baumodus mit gedrueckter linker Taste ziehen: gruene Plaetze werden gebaut, rote (belegt) ausgelassen; mit Umschalt beim Loslassen anhaengen und weiterbauen. Rechtsklick oder Esc verwirft die Reihe. Metallextraktoren nur einzeln |
-| Fabrik | Einheit im Menue anklicken: +1, mit Umschalt +5, mit Control oder Command +20, mit Alt nach vorn; Rechtsklick nimmt heraus |
+| Fabrik | Einheit im Menue anklicken: +1, mit Umschalt +5, mit Control oder Command +20, mit Alt direkt hinter den laufenden Bau; Rechtsklick nimmt heraus |
 | Kamera | mit mittlerer Maustaste ziehen, zwei Finger auf dem Trackpad, W A S D oder Pfeile; Q und E drehen; Rad oder Zwei-Finger-Zoom; Leertaste zeigt die Auswahl |
 | Bildrate anzeigen | Taste **B** (oben links; nochmal B blendet aus) |
 | Abbrechen | Esc |

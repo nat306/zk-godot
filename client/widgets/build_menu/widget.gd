@@ -1,6 +1,6 @@
 extends "res://widgets/host/api_widget.gd"
 # Baumenue nach dem Chili-Integral-Menue: Reiter, Raster mit Bautasten, Fabrikauftraege und Bauschlange.
-# Fabrik: Klick +1, Shift +5, Ctrl/Cmd +20, Ctrl+Shift +100, Alt vorn einreihen, Rechtsklick entfernt.
+# Fabrik: Klick +1, Shift +5, Ctrl/Cmd +20, Ctrl+Shift +100, Alt hinter den laufenden Bau, Rechtsklick entfernt.
 
 const View := preload("res://widgets/build_menu/panel.gd")
 const Layout := preload("res://widgets/build_menu/layout.gd")

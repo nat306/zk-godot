@@ -131,12 +131,14 @@ func build(def: String, point: Vector3, facing: int, queue := false) -> String:
 	return _send("build", builders(def, false), {"def": def, "target": _list(point), "facing": facing}, queue,
 		{"target": point, "def": def, "facing": facing})
 
-func factory(def: String, count: int, remove := false, front := false) -> String:
+# Fabrikauftrag. behind (Alt wie ZK): hinter den laufenden Bau; die Bridge entscheidet nach dem
+# Dauerauftrag. Entfernen geht Alt vor (ZK).
+func factory(def: String, count: int, remove := false, behind := false) -> String:
 	var extra := {"def": def, "count": clampi(count, 1, 100)}
 	if remove:
 		extra["remove"] = true
-	if front:
-		extra["front"] = true
+	elif behind:
+		extra["behind"] = true
 	return _send("factory", builders(def, true), extra, false, {})
 
 # Befehl je Einheit aus einer gezogenen Linie: pairs [[id, Ziel], ...]. Weitere Ziele derselben Einheit

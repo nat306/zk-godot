@@ -498,7 +498,10 @@ func _run() -> void:
 	_check(_last().get("count") == 20 and _last().get("remove") == true, "Rechtsklick entfernt")
 	await _until(func(): return _queued("shieldriot") == 6 and menu.build_tiles["shieldriot"].count == 6, "Warteschlange zeigt 6")
 	await _tile(menu.build_tiles, "shieldcon", MOUSE_BUTTON_LEFT, {"alt": true})
-	_check(_last().get("front") == true, "Alt reiht vorn ein")
+	_check(_last().get("behind") == true and not _last().has("front"), "Alt reiht hinter dem laufenden Bau ein: %s" % [_last()])
+	# Hoechstens an zweiter Stelle (oder schon im Bau) und vor dem Rest der Schlange, nicht am Ende.
+	await _until(func(): return _queue_index("shieldcon") in [0, 1] \
+		and _queue_index("shieldcon") < state.units[FACTORY]["queue"].size() - 1, "Warteschlange: Con vor dem Rest")
 	await _until(func(): return state.units[FACTORY].get("producing", {}).get("def") == "shieldcon" \
 		and menu.build_tiles["shieldcon"].progress > 0.0, "Fortschritt aus producing")
 	await _frames()
@@ -800,12 +803,15 @@ func _factory_keys() -> void:
 		and panel.state_tiles["autoassist"].icon == "assist", "Zustaende der Fabrik: %s" % [panel.state_tiles.keys()])
 	await _key(KEY_W)
 	_check(_last().get("type") == "factory" and _last().get("def") == "shieldraid" and _last().get("count") == 1 \
-		and not _last().has("front"), "W: +1 Raider: %s" % [_last()])
+		and not _last().has("behind"), "W: +1 Raider: %s" % [_last()])
 	await _key(KEY_E, {"shift": true})
 	_check(_last().get("def") == "shieldriot" and _last().get("count") == 5, "Shift+E: +5: %s" % [_last()])
 	await _key(KEY_Q, {"alt": true})
-	_check(_last().get("def") == "shieldcon" and _last().get("count") == 1 and _last().get("front") == true,
-		"Alt+Q: vorn: %s" % [_last()])
+	_check(_last().get("def") == "shieldcon" and _last().get("count") == 1 and _last().get("behind") == true,
+		"Alt+Q: hinter den laufenden Bau: %s" % [_last()])
+	await _tile(menu.build_tiles, "shieldcon", MOUSE_BUTTON_RIGHT, {"alt": true})
+	_check(_last().get("remove") == true and not _last().has("behind") and not _last().has("front"),
+		"Alt+Rechtsklick entfernt nur (ZK): %s" % [_last()])
 	var before := sent.size()
 	await _key(KEY_Y)  # freier Platz der Fabrik
 	_check(sent.size() == before and tabs.tab == "units_factory", "freier Platz ohne Wirkung")
@@ -1050,6 +1056,13 @@ func _perf_apart(perf: Control) -> void:
 
 func _click_aim(point: Vector3) -> void:
 	await _click(_screen_of(point))
+
+func _queue_index(def: String) -> int:
+	var queue: Array = state.units[FACTORY].get("queue", [])
+	for i in queue.size():
+		if queue[i]["def"] == def:
+			return i
+	return -1
 
 func _queued(def: String) -> int:
 	var total := 0

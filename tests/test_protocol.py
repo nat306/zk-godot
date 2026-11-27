@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vertragstests v3: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
-import json, os, re, socket, subprocess, sys
+import copy, json, os, re, socket, subprocess, sys
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -468,6 +468,9 @@ def test_error_codes():
         ("bad_param", "factory", [140], {"def": "shieldraid", "count": 101}),
         ("bad_param", "factory", [140], {"def": "shieldraid", "remove": "ja"}),
         ("bad_param", "factory", [140], {"def": "shieldraid", "front": 1}),
+        ("bad_param", "factory", [140], {"def": "shieldraid", "behind": 1}),
+        ("bad_param", "factory", [140], {"def": "shieldraid", "behind": True, "front": True}),
+        ("bad_param", "factory", [140], {"def": "shieldraid", "behind": True, "remove": True}),
         ("not_own_unit", "stop", [205], {}),
         ("not_own_unit", "stop", [233, 999], {}),
         ("not_capable", "attack", [110, 205], {"target_unit": 205}),
@@ -723,6 +726,49 @@ def test_factory():
     assert queue() == [("shieldcon", 2), ("shieldraid", 1), ("shieldcon", 1)]
     send(**{"def": "shieldcon", "remove": True, "front": True})  # von vorn
     assert queue() == [("shieldcon", 1), ("shieldraid", 1), ("shieldcon", 1)]
+
+def test_factory_behind():
+    s = Session()
+    queue = lambda uid=140: [(e["def"], e["count"]) for e in s.unit(uid).get("queue", [])]
+    def send(units=(140,), **kw):
+        reply = s.ok("factory", list(units), **kw)
+        s.tick()
+        return reply
+    s.tick(5)
+    before = s.unit(140)["producing"]["build"]
+    assert queue() == [("shieldcon", 1), ("shieldraid", 4)] and before > 0
+    # hinter den laufenden Bau, nicht ans Ende und nicht davor; der Baufortschritt bleibt
+    send(**{"def": "shieldriot", "count": 2, "behind": True})
+    s.tick(1)
+    assert queue() == [("shieldcon", 1), ("shieldriot", 2), ("shieldraid", 4)]
+    assert s.unit(140)["producing"]["def"] == "shieldcon" and s.unit(140)["producing"]["build"] > before
+    send(**{"def": "shieldcon", "behind": True})  # gleich wie der laufende: ein Block
+    assert queue() == [("shieldcon", 2), ("shieldriot", 2), ("shieldraid", 4)]
+    send(**{"def": "shieldraid", "behind": True})  # mitten in den ersten Block
+    assert queue() == [("shieldcon", 1), ("shieldraid", 1), ("shieldcon", 1), ("shieldriot", 2), ("shieldraid", 4)]
+    send(**{"def": "shieldraid", "count": 100, "remove": True})
+    send(**{"def": "shieldcon", "count": 100, "remove": True})
+    send(**{"def": "shieldriot", "count": 100, "remove": True})
+    assert queue() == []
+    send(**{"def": "shieldriot", "behind": True})  # leere Schlange: einfach einreihen
+    assert queue() == [("shieldriot", 1)] and s.unit(140)["producing"]["def"] == "shieldriot"
+    # Mehrere Fabriken: nur die erste aus units, die anderen in skipped
+    s.b.units[141] = {**copy.deepcopy(s.b.units[140]), "id": 141, "queue": [{"def": "shieldcon", "count": 1}]}
+    s.tick(1)
+    for first, other in ((141, 140), (140, 141)):
+        untouched = queue(other)
+        count = dict(queue(first)).get("shieldraid", 0)
+        reply = send((101, first, other), **{"def": "shieldraid", "behind": True})
+        assert (reply["units"], sorted(reply["skipped"])) == (1, sorted([101, other])), reply
+        assert queue(other) == untouched and dict(queue(first))["shieldraid"] == count + 1
+    # Dauerauftrag an der ersten Fabrik: Engine-Alt (vorn) fuer alle
+    s.b.states[(140, mb.CMD_REPEAT)] = 1
+    reply = send((140, 141), **{"def": "shieldraid", "count": 3, "behind": True})
+    assert reply["units"] == 2 and "skipped" not in reply, reply
+    assert queue(140)[0] == ("shieldraid", 3) and queue(141)[0] == ("shieldraid", 3)
+    # Dauerauftrag nur an einer spaeteren Fabrik zaehlt nicht (ZK fragt die erste)
+    reply = send((141, 140), **{"def": "shieldriot", "behind": True})
+    assert (reply["units"], reply["skipped"]) == (1, [140]) and queue(141)[1] == ("shieldriot", 1), (reply, queue(141))
 
 def test_attack_destroys():
     s = Session()
