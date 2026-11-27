@@ -305,6 +305,7 @@ cat > "$OWN/script.txt" <<S || die "Startskript nicht schreibbar."
   HostPort=$HOSTPORT;
   MyPlayerName=Spieler;
   StartPosType=3;
+  GameStartDelay=15;
   NumPlayers=1;
   NumTeams=2;
   NumAllyTeams=2;

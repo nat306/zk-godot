@@ -606,14 +606,14 @@ func _set_health(id: int, value: float) -> void:
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
-	state.handle({"protocol_version": 2, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
+	state.handle({"protocol_version": 3, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
 		"team": 0, "pos": [1000.0, 0.0, 3240.0], "dir": 0.0, "visibility": "own", "hp": 0.5}})
 	state.select([900001])
 	await _frames()
 	_check(view.views.has(900001) and panel.visible and _selection().visible \
 		and panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"] and panel.build_tiles.is_empty(),
 		"unbekannter Typ als Platzhalter bedienbar")
-	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
+	state.handle({"protocol_version": 3, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
 	await _frames()
 	_check(not state.units.has(900001) and not panel.visible, "Platzhalter wieder weg")
 	main.set_process(true)

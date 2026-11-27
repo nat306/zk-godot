@@ -4,7 +4,9 @@ Prueft Form und Reihenfolge (hello mit sight_grid, erst volles Raster, dann nur 
 Reconnect, genau einmal neu nach dem Wechsel des Zuschauers in die andere Allianz) und die Obergrenze der
 Sichtregel: jedes gesetzte Bit liegt in Reichweite einer Einheit der gerade eigenen
 Allianz (Katalog sensors oder der hoehere Laufzeitwert laut Sichtprobe, Spielraum MARGIN). Prueft ausserdem die
-Rueckgabewerte von Spring.GetPositionLosState aus dem infolog. Endet mit der Zeile "ZKGS fertig" der Sichtprobe."""
+Rueckgabewerte von Spring.GetPositionLosState aus dem infolog. Prueft das Einheitenfeld sensors (nie fuer Gegner,
+nur Abweichungen vom Katalog, Werte wie in der Sichtprobe, beim Commander spaetestens nach SENSOR_WAIT) und
+misst seine Bytes. Endet mit der Zeile "ZKGS fertig" der Sichtprobe."""
 import argparse, json, os, re, socket, statistics, sys, time
 
 sys.dont_write_bytecode = True
@@ -15,6 +17,8 @@ MARGIN = 128       # Elmos: Zellraster der Engine, halbe Zelle, Bewegung
 HISTORY = 2.0      # Sekunden, in denen eine Einheit ein Bit noch erklaert (Alter eines Durchgangs)
 RECONNECT = 15.0   # Sekunden nach dem ersten vollen Raster wird einmal getrennt
 NAMES = (("los", 1), ("radar", 2), ("jammer", 4))
+SENSOR_NAMES = ("los", "radar", "jammer", "sonar")
+SENSOR_WAIT = 3.0  # Sekunden, nach denen eine eigene Einheit abgefragt sein muss
 
 def infolog(path):
     try:
@@ -32,6 +36,63 @@ class Check:
         self.spectating = 0  # Rastermeldungen nach dem Wechsel zum Zuschauer
         self.ally, self.teams = 0, {}  # Allianz des Rasters; Team -> Allianz laut hello
         self.switches, self.new_bits = 0, {1: 0, 2: 0, 4: 0}  # volle Raster nach Allianzwechsel; Bits danach
+        self.first = {}       # (Verbindung, Einheit, Allianz) -> erstmals als eigene Allianz gesehen
+        self.reported = {}    # (Allianz, Typ, Feld) -> Eintraege mit diesem Feld
+        self.commanders = []  # (Allianz, Typ, sensors) eigener Commander nach SENSOR_WAIT
+        self.enemies = {}     # (Allianz, Typ) -> Eintraege gegnerischer Einheiten in Sicht
+        self.field_bytes = []      # (Felder, Bytes der Felder, Bytes der Snapshotzeile)
+
+    def unit(self, u, connection, now):
+        """Einheitenfeld sensors; dass Gegner es nie tragen, prueft zusaetzlich tp.check je Meldung."""
+        name, values = u["defid"], u.get("sensors")
+        if u["visibility"] not in ("own", "ally"):
+            if values is not None: self.fail("sensors beim Gegner: %s" % u)
+            if u["visibility"] == "enemy":
+                key = self.teams.get(u["team"]), name
+                self.enemies[key] = self.enemies.get(key, 0) + 1
+            return
+        ally = self.teams.get(u["team"])
+        first = self.first.setdefault((connection, u["id"], ally), now)
+        if name.startswith("dyn") and now - first > SENSOR_WAIT: self.commanders.append((ally, name, values))
+        for key, value in (values or {}).items():
+            if abs(value - self.sensors.get(name, {}).get(key, 0)) < 1:
+                self.fail("sensors %s ohne Abweichung: %s=%s" % (name, key, value))
+        if values:
+            entry = ally, name, tuple(sorted(values.items()))
+            self.reported[entry] = self.reported.get(entry, 0) + 1
+
+    def sensor_report(self, text):
+        """Gemeldete Felder gegen die Abweichungen, die sich aus den Zeilen der Sichtprobe selbst ergeben."""
+        possible = {}  # (Allianz, Typ) -> je Probenzeile das Feld, das dazu gehoert (leer: keine Abweichung)
+        for ally, typ, *found in re.findall(
+                r"ZKGS sensor ally=(\d+) typ=(\w+) los=(\d+) radar=(\d+) jammer=(\d+) sonar=(\d+)", text):
+            data = self.sensors.get(typ, {})
+            possible.setdefault((int(ally), typ), []).append(
+                {k: v for k, v in zip(SENSOR_NAMES, map(int, found)) if abs(v - data.get(k, 0)) >= 1})
+        for (ally, typ, field), count in sorted(self.reported.items()):
+            print("gemeldet: ally %d %s %s (Katalog %s) in %d Eintraegen" % (
+                ally, typ, dict(field), self.sensors.get(typ), count))
+            if dict(field) not in possible.get((ally, typ), []):
+                self.fail("Feld passt zu keiner Zeile der Sichtprobe: ally %d %s %s (%s)" % (
+                    ally, typ, dict(field), possible.get((ally, typ))))
+        for ally, typ, values in self.commanders:
+            if (values or {}) not in possible.get((ally, typ), []):
+                self.fail("Commander %s ally %d: sensors %s statt %s" % (typ, ally, values, possible.get((ally, typ))))
+        deviating = sorted({ally for ally, _, values in self.commanders if values})
+        if deviating != [0, 1]: self.fail("abweichender Commander nicht in beiden Allianzen gemeldet: %s" % deviating)
+        allies = sorted({entry[0] for entry in self.commanders})
+        # Gegner in Sicht, deren Werte laut jeder Probenzeile abweichen: nur an ihnen greift die Sichtregel.
+        hidden = {key: n for key, n in self.enemies.items() if possible.get(key) and all(possible[key])}
+        print("Commandereintraege geprueft %d (Allianzen %s), abweichende Gegner in Sicht %s" % (
+            len(self.commanders), allies, hidden))
+        if allies != [0, 1]: self.fail("Commander nicht in beiden Allianzen geprueft: %s" % allies)
+        if not hidden: self.fail("nie ein abweichender Gegner in Sicht: Sichtregel ungeprueft")
+        if not self.field_bytes: return
+        counts, sizes, lines = (sorted(column) for column in zip(*self.field_bytes))
+        print("sensors je Snapshot (%d Snapshots): Felder Median %d, max %d; Bytes Median %d, max %d; "
+              "Anteil an allen Snapshotbytes %.2f %% (Snapshotzeile Median %d Bytes)" % (
+                  len(sizes), statistics.median(counts), counts[-1], statistics.median(sizes), sizes[-1],
+                  100 * sum(sizes) / sum(lines), statistics.median(lines)))
 
     def fail(self, text):
         if len(self.failures) < 20: print("FAIL", text)
@@ -148,6 +209,9 @@ def run(port, log, timeout):
                         if len(raw) + 1 >= 256 * 1024: c.fail("catalog zu gross")
                     elif m["msg"] == "snapshot":
                         snapshots += 1
+                        found = re.findall(rb',"sensors":\{[^}]*\}', raw)
+                        c.field_bytes.append((len(found), sum(map(len, found)), len(raw) + 1))
+                        for u in m["units"]: c.unit(u, connection, now)
                         for u in m["units"]:
                             if u["visibility"] in ("own", "ally"):
                                 c.seen.append((now, u["pos"][0], u["pos"][2], u["defid"], c.teams.get(u["team"])))
@@ -183,10 +247,12 @@ def run(port, log, timeout):
     # Nach dem Ende der Probe: alle Zeilen des letzten Stands noch einmal gegen die letzten Einheiten
     text = infolog(log)
     for line in text.splitlines():
-        if "ZKGS" in line or "ZKG Bridge: Sichtgitter" in line or "ZKG Bridge: catalog" in line:
+        if "ZKGS" in line or "ZKG Bridge: Sichtgitter" in line or "ZKG Bridge: catalog" in line \
+                or "ZKG Bridge: Sensoren" in line:
             print(line)
     if not done: c.fail("Sichtprobe nicht fertig")
     c.runtime(text)
+    c.sensor_report(text)
     c.engine(text)
     if not re.search(r"ZKGS wechsel zustand spectator=true fullview=true myAllyTeam=1\b", text):
         c.fail("Zuschauer ist nicht mit Vollsicht in Allianz 1")

@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v2), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v3), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -15,11 +15,14 @@ signal unit_destroyed(position: Vector3)
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
 signal commands_changed  # neuer Befehlskatalog in catalog.commands
+signal commanders_changed  # Commanderwahl in commanders
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
-const PROTOCOL_VERSION := 2
+const Sight := preload("res://state/sight.gd")
+const Commanders := preload("res://state/commanders.gd")
+const PROTOCOL_VERSION := 3
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -30,6 +33,8 @@ const MAX_COORD := 1.0e6
 const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
 var catalog := Catalog.new()
+var sight := Sight.new()  # Sichtraster der eigenen Allianz
+var commanders := Commanders.new()
 var map_name := ""
 var map_size := Vector2(8192, 8192)
 var frame := 0
@@ -64,8 +69,12 @@ func handle(msg: Dictionary) -> void:
 		"command_descs":
 			catalog.load_command_descs(msg)
 			commands_changed.emit()
+		"commanders":
+			commanders.read(msg)
+			commanders_changed.emit()
 		"game":
 			phase = _text(msg.get("phase"))
+			sight.game_phase(phase)
 			paused = msg.get("paused") == true
 			result = _text(msg.get("result"))
 			if _is_integer(msg.get("frame")):
@@ -88,6 +97,7 @@ func handle(msg: Dictionary) -> void:
 			note_snapshot(Time.get_ticks_msec())
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
+			sight.apply(msg.get("sight"), frame)
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -124,6 +134,7 @@ func _hello(msg: Dictionary) -> void:
 	if size is Array and size.size() == 2 and _is_number(size[0]) and _is_number(size[1]) \
 			and size[0] > 0 and size[1] > 0 and size[0] <= MAX_COORD and size[1] <= MAX_COORD:
 		map_size = Vector2(size[0], size[1])
+	sight.hello(msg)
 	map_changed.emit()
 
 func _economy(v) -> void:
@@ -258,6 +269,8 @@ func clear() -> void:
 	for id in units.keys():
 		remove_unit(id)
 	catalog.clear()
+	sight.disconnect_bridge()  # "erkundet" bleibt: gilt je Spiel
+	commanders.clear()
 	economy = {}
 	phase = ""
 	result = ""
@@ -268,9 +281,18 @@ func clear() -> void:
 	set_frame(0)
 	catalog_changed.emit()
 	commands_changed.emit()
+	commanders_changed.emit()
 	spots_changed.emit()
 	economy_changed.emit()
 	game_changed.emit()
+
+# ---- Commanderwahl
+
+# Nachricht fuer die Wahl des eigenen Commanders; leer: Zuschauer, Wahl geschlossen oder nicht angeboten.
+func commander_message(id: String) -> Dictionary:
+	if spectator or not commanders.open or not commanders.offers(id):
+		return {}
+	return {"protocol_version": PROTOCOL_VERSION, "msg": "commander", "commander": id}
 
 # ---- Auswahl
 
@@ -352,6 +374,7 @@ func unit_at_site(def: String, point: Vector3) -> int:
 
 # Erstes Ziel je Einheit pruefen und erledigte entfernen.
 func tick(delta: float) -> void:
+	sight.tick(delta)
 	for unit in orders.keys():
 		var order: Dictionary = orders[unit][0]
 		var pos := position_of(unit)

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Anzeigeclient headless gegen die Mock-Bridge: client/play_test.gd (Szene skirmish), formation_test.gd (army).
+"""Anzeigeclient headless gegen die Mock-Bridge: client/play_test.gd (Szene skirmish), formation_test.gd (army),
+commander_test.gd (skirmish mit Vorspielphase).
 Godot: Umgebungsvariable GODOT oder `godot` im PATH. Je Port nur ein Lauf gleichzeitig (47800, sonst ZKG_TEST_PORT).
 Jeder Lauf bekommt ein leeres HOME, damit eigene keys.cfg und widgets.cfg ihn nicht veraendern.
 Der Mock ist stark vereinfacht: ein gruener Lauf sagt nichts ueber die echte Engine."""
@@ -71,6 +72,10 @@ class ClientPlay(unittest.TestCase):
         # Leistungszeile je Sekunde, mit laufendem Spiel (Einheiten und Alter des letzten Snapshots).
         lines = re.findall(r"^perf: fps=[\d.]+ worst_ms=[\d.]+ units=(\d+) snapshot_age_ms=(-?\d+)$", out, re.M)
         self.assertTrue(any(int(units) > 0 and 0 <= int(age) < 1000 for units, age in lines), "perf-Zeile fehlt")
+
+    def test_commander(self):
+        """Commanderwahl vor Spielbeginn (client/commander_test.gd): genaue Nachrichten ueber das Widget."""
+        self.run_client("--commander-test", "skirmish", ["--pregame", "240"])
 
     def test_formation(self):
         """Befehlslinien und Bauzeile (client/formation_test.gd) mit mehr als 256 Einheiten."""

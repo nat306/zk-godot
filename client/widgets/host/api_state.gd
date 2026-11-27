@@ -16,6 +16,7 @@ signal events_received(events: Array)
 signal selection_changed
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)
+signal commanders_changed
 
 var _world: RefCounted
 var _links: Array = []  # [Signalname, Weiterleitung]
@@ -57,6 +58,7 @@ func _init(world: RefCounted) -> void:
 	_link("selection_changed", func(): selection_changed.emit())
 	_link("orders_changed", func(unit): orders_changed.emit(unit))
 	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))
+	_link("commanders_changed", func(): commanders_changed.emit())
 
 func close() -> void:
 	for link in _links:
@@ -102,6 +104,12 @@ func is_own(id: int) -> bool:
 
 func can_command() -> bool:
 	return _world.can_command()
+
+# ---- Commanderwahl
+
+# Kopie: "open", "options" ({"id", "name", "def", "chassis"}), "default", "chosen" (leer: keine).
+func commanders() -> Dictionary:
+	return _world.commanders.copy()
 
 # ---- Katalog
 

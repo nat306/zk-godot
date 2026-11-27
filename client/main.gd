@@ -1,8 +1,9 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v2); -- --port=<Nummer> fuer Tests.
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v3); -- --port=<Nummer> fuer Tests.
 # Widgets (widgets/<id>/) und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
+# Commanderwahl: -- --commander-test (Mock-Szene skirmish mit --pregame; --ui-shots wie oben)
 # Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)
 # Linientest: -- --formation-test (Mock-Szene army; --ui-shots wie oben)
 # Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
@@ -15,6 +16,7 @@ const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const PlayTest := preload("res://play_test.gd")
 const FormationTest := preload("res://formation_test.gd")
+const CommanderTest := preload("res://commander_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
 const CommandPanel := preload("res://ui/command_panel.gd")
@@ -63,6 +65,10 @@ func _ready() -> void:
 	state.command_answered.connect(_on_command_answered)
 	if "--play-test" in args or "--formation-test" in args:
 		test = FormationTest.new() if "--formation-test" in args else PlayTest.new()
+		add_child(test)
+		test.setup(self, _arg(args, "--ui-shots=", ""))
+	if "--commander-test" in args:
+		test = CommanderTest.new()
 		add_child(test)
 		test.setup(self, _arg(args, "--ui-shots=", ""))
 	var couple := _arg(args, "--couple-test=", "")
