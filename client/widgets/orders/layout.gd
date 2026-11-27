@@ -12,18 +12,26 @@ const NAMES := {"move": "Bewegen", "fight": "Kampfmarsch", "patrol": "Patrouille
 	"stop": "Halt", "repair": "Reparieren"}
 # Katalogeintraege, die schon ein Grundbefehl sind (ZK blendet CMD.MOVE immer aus).
 const COVERED := ["move", "rawmove", "fight", "patrol", "attack", "stop", "repair"]
+# Catalog commands that start the target selection instead of acting at once.
+const TARGETED := ["jump", "areaguard", "reclaim", "resurrect", "loadunits", "unloadunits", "manualfire",
+	"airmanualfire", "placebeacon", "settargetcircle", "areamex"]
+# Command (action name) -> the action whose key it shares (zk_keys.lua).
+const SHARED_KEYS := {"airmanualfire": "manualfire", "placebeacon": "manualfire", "resurrect": "settargetcircle"}
+# Hidden by default as in ZK, shown with the widget setting of the same name.
+const OPTIONAL := ["areaguard", "settargetcircle"]
 # ZK blendet diese Befehle ab Werk aus.
-const HIDDEN := ["areaattack", "areaterramex", "canceltarget", "disembark", "excludepad", "guard", "settarget", "wait"]
+const HIDDEN := ["areaattack", "areaguard", "areaterramex", "canceltarget", "disembark", "excludepad", "guard",
+	"settarget", "settargetcircle", "wait"]
 # ZK blendet diese Zustaende ab Werk aus (integral_menu_culling.lua; Formationsraenge bleiben ueber Befehle setzbar).
 const HIDDEN_STATES := ["autocalltransport", "fireatshields", "formation_rank", "preventoverkill", "selection_rank",
 	"unitai"]
 # Gruppen ab Platz 1, 7 und 13, darin in dieser Reihenfolge.
 const GROUPS := [
-	[0, ["stop", "fight", "rawmove", "patrol", "attack", "jump", "guard", "areaattack"]],
-	[6, ["morph", "newton", "manualfire", "placebeacon", "oneclickwep", "stockpile", "evacuate", "globalbuildcancel",
+	[0, ["stop", "fight", "rawmove", "patrol", "attack", "jump", "guard", "areaguard", "areaattack"]],
+	[6, ["morph", "newton", "manualfire", "airmanualfire", "placebeacon", "oneclickwep", "stockpile", "evacuate", "globalbuildcancel",
 		"stopproduction", "globalbuild", "areamex", "repair", "reclaim", "resurrect", "wait", "findpad", "loadunits",
 		"unloadunits", "recalldrones"]],
-	[12, ["field_fac_select", "miscbuild", "areaterramex", "settarget", "canceltarget", "embark", "disembark",
+	[12, ["field_fac_select", "miscbuild", "areaterramex", "settargetcircle", "settarget", "canceltarget", "embark", "disembark",
 		"excludepad"]],
 ]
 # Zustand (Aktionsname) -> gezeichnetes Symbol; unbekannte bekommen "state".

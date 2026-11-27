@@ -810,7 +810,42 @@ class Army(Skirmish):
         return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0),
                         unit(2300, "factoryshield", "own", 3900, 3600, 50.0)]
 
+class Targets(Skirmish):
+    """Skirmish plus units with the target commands (client/targets_test.gd): two jumpers with the catalog
+    field jump, a transport and the builder 110."""
+    JUMPERS = (400, 401)
+    TRANSPORT = 410
+    JUMP = {"range": 400, "height": 180}
+    ANYWHERE = lambda t: True
+    GUARD = command_desc(13922, "Guard", "areaguard", "icon_unit_or_area", ANYWHERE)
+    OFFERS = {
+        "jumpraid": (command_desc(38521, "Jump", "jump", "icon_map", ANYWHERE), GUARD,
+                     command_desc(105, "Manual Fire", "manualfire", "icon_unit_or_map", ANYWHERE),
+                     command_desc(34925, "Set Target Circle", "settargetcircle", "icon_unit_or_area", ANYWHERE)),
+        "shieldcon": (command_desc(90, "Reclaim", "reclaim", "icon_unit_feature_or_area", ANYWHERE),
+                      command_desc(125, "Resurrect", "resurrect", "icon_unit_feature_or_area", ANYWHERE),
+                      command_desc(30100, "Mex", "areamex", "icon_area", ANYWHERE), GUARD),
+        "gunshiptrans": (command_desc(75, "Load Units", "loadunits", "icon_unit_or_area", ANYWHERE),
+                         command_desc(80, "Unload Units", "unloadunits", "icon_unit_or_area", ANYWHERE),
+                         command_desc(38571, "Air Manual Fire", "airmanualfire", "icon_unit_or_map", ANYWHERE),
+                         command_desc(35170, "Place Beacon", "placebeacon", "icon_map", ANYWHERE), GUARD),
+    }
+
+    def __init__(self, spectator=False):
+        super().__init__(spectator)
+        self.types["jumpraid"] = unit_type("Pyro", 220, 700, (32, 32), "mobile", weapons=["shieldraid_laser"])
+        self.types["jumpraid"]["jump"] = dict(self.JUMP)
+        self.types["gunshiptrans"] = unit_type("Charon", 200, 900, (48, 48), "mobile")
+        self.types["gunshiptrans"].update(aircraft=True, transport=True)
+        for u in (unit(400, "jumpraid", "own", 1500, 2900, 50.0), unit(401, "jumpraid", "own", 1560, 2900, 50.0),
+                  unit(self.TRANSPORT, "gunshiptrans", "own", 1400, 2700, 50.0)):
+            self.units[u["id"]] = u
+
+    def offered(self, uid):
+        return super().offered(uid) + list(self.OFFERS.get(self.units[uid]["defid"], ()))
+
 def create(scene=None, assets=None, spectator=False):
+    if scene == "targets": return Targets(spectator)
     if scene == "showcase": return Showcase(assets, spectator)
     if scene == "army": return Army(spectator)
     if scene == "sight": return Sight(spectator)
@@ -935,9 +970,9 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase", "skirmish", "army", "sight"],
-                    help="Bildszene, Gefecht, grosse Gruppe bzw. Gefecht mit Sichtraster auf Red Comet "
-                         "statt der Grundszene")
+    ap.add_argument("--scene", choices=["showcase", "skirmish", "army", "sight", "targets"],
+                    help="Bildszene, Gefecht, grosse Gruppe, Gefecht mit Sichtraster bzw. mit Zielbefehlen "
+                         "auf Red Comet statt der Grundszene")
     ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene showcase")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")

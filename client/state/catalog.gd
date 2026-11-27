@@ -7,7 +7,7 @@ const COLUMNS := 6
 const MAX_SENSOR := 100000.0
 const Selection := preload("res://input/selection.gd")
 
-var units := {}    # defid -> Typ (opt. "default_spacing")
+var units := {}    # defid -> Typ (opt. "default_spacing", "jump")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
 var menu := {}     # defid -> {"tab", "factory", "row", "col"}
 var spots := []    # Vector4(x, Hoehe, z, Metall)
@@ -47,6 +47,10 @@ func load_catalog(msg: Dictionary) -> void:
 			var spacing = t.get("default_spacing")
 			if _num(spacing) and spacing >= 0 and spacing == floorf(spacing):
 				units[defid]["default_spacing"] = int(spacing)
+			var jump = t.get("jump")
+			if jump is Dictionary and _num(jump.get("range")) and jump["range"] > 0 \
+					and _num(jump.get("height")) and jump["height"] >= 0:
+				units[defid]["jump"] = {"range": float(jump["range"]), "height": float(jump["height"])}
 			Selection.catalog_fields(units[defid], t)
 	var w = msg.get("weapons")
 	if w is Dictionary:

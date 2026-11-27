@@ -108,6 +108,7 @@ Static data on unit and weapon types. Expected size 50 to 150 KB [open]; it must
 | `commander`, `aircraft`, `transport` (opt.) | commander (`commtype` or `dynamic_comm`), aircraft (`canFly`), transporter (`isTransport`) |
 | `sensors` (opt.) | ranges in elmos according to the game data: `los`, `radar`, `jammer`, `sonar`; values 0 are omitted; without any value the field is missing. These are type values; Zero-K sets some only in the game (measured: commander `dyntrainer_strike_base` with radar 1800, according to the game data 0). Deviations of individual own and allied units are reported by the unit field [`sensors`](#runtime-sensor-values-sensors) |
 | `default_spacing` (opt.) | default build spacing of the building in steps of 16 elmos (`customParams.default_spacing`, integer from 0; 0 is a value). If the field is missing, 4 applies as in Zero-K |
+| `jump` (opt.) | only types with jump jets (`customParams.canjump` = 1): `{"range", "height"}` in elmos (`jump_range`, `jump_height`; Zero-K `LuaRules/Configs/jump_defs.lua`). The client draws the jump arc from it. The range multiplier of a single unit (unit rules param `jumpRangeMult`) is not transmitted |
 
 `weapons` (key weapon name): `type`, `aoe` (effect radius in elmos), opt. `color` ([r,g,b]).
 

@@ -14,6 +14,7 @@ const Effects := preload("res://view/effects.gd")
 const RangeRings := preload("res://view/range_rings.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
 const FormationPreview := preload("res://view/formation_preview.gd")
+const JumpArc := preload("res://view/jump_arc.gd")
 const Placement := preload("res://input/placement.gd")
 const WorldState := preload("res://state/world_state.gd")
 const PICK_RADIUS_PX := 24.0
@@ -32,6 +33,7 @@ var ghost: BuildGhost
 var ranges: RangeRings
 var planner: Placement
 var formation: FormationPreview
+var jump: JumpArc
 var overlay: CanvasLayer  # Symbole und Balken ueber der Welt
 var icons: UnitIcons
 var clock := 0.0
@@ -55,6 +57,9 @@ func setup(world: WorldState) -> void:
 	formation = FormationPreview.new()
 	formation.world = self
 	add_child(formation)
+	jump = JumpArc.new()
+	jump.world = self
+	add_child(jump)
 	_add_vignette()
 	overlay = CanvasLayer.new()
 	overlay.layer = -1

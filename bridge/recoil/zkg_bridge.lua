@@ -654,6 +654,12 @@ local function buildCatalog()
     -- Voreingestellter Bauabstand (ZK "Persistent Build Spacing"); auch 0 zaehlt.
     local spacing = tonumber(ud.customParams.default_spacing)
     if spacing and spacing >= 0 then entry[#entry + 1] = field("default_spacing", jsonNum(math.floor(spacing))) end
+    -- Jump jets (LuaRules/Configs/jump_defs.lua): range and arc height for the client's jump arc.
+    local jumpRange, jumpHeight = tonumber(ud.customParams.jump_range), tonumber(ud.customParams.jump_height)
+    if ud.customParams.canjump == "1" and jumpRange and jumpHeight then
+      entry[#entry + 1] = field("jump", jsonObj({ field("range", jsonNum(jumpRange)),
+        field("height", jsonNum(jumpHeight)) }))
+    end
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }

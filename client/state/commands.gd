@@ -462,11 +462,16 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 	if type == "stop":
 		state.clear_orders(units)
 	elif type == "cmd":
-		# Ziele aus dem Befehlskatalog zeigt der Client nicht; ein Zustand oder vorn Eingereihtes (meta)
-		# laesst offene Ziele stehen.
-		if not queue and not extra.has("meta") and extra["cmd"] != CMD_WANTED_SPEED \
-				and not state.catalog.command(extra["cmd"]).has("states"):
+		# Ziele aus dem Befehlskatalog zeigt der Client nicht (Ausnahme Sprung); ein Zustand oder vorn
+		# Eingereihtes (meta) laesst offene Ziele stehen.
+		var entry := state.catalog.command(extra["cmd"])
+		if not queue and not extra.has("meta") and extra["cmd"] != CMD_WANTED_SPEED and not entry.has("states"):
 			state.clear_orders(units)
+		# Jump targets are kept: a queued jump arc starts at the last one (ZK gui_jumpjets.lua).
+		var at: Array = extra["params"]
+		if entry.get("action") == "jump" and not extra.has("meta") and at.size() == 3:
+			for unit in units:
+				state.add_order(unit, {"command": id, "type": "jump", "target": Vector3(at[0], at[1], at[2])}, queue)
 	elif type != "factory":
 		for unit in units:
 			var entry := order.duplicate()

@@ -19,6 +19,8 @@ const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const PlayTest := preload("res://play_test.gd")
 const FormationTest := preload("res://formation_test.gd")
+const JumpCoupleTest := preload("res://jump_couple_test.gd")
+const TargetsTest := preload("res://targets_test.gd")
 const CommanderTest := preload("res://commander_test.gd")
 const StartTest := preload("res://start_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
@@ -78,6 +80,10 @@ func _ready() -> void:
 		test = FormationTest.new() if "--formation-test" in args else PlayTest.new()
 		add_child(test)
 		test.setup(self, _arg(args, "--ui-shots=", ""))
+	if "--targets-test" in args:
+		test = TargetsTest.new()
+		add_child(test)
+		test.setup(self, _arg(args, "--ui-shots=", ""))
 	if "--commander-test" in args:
 		test = CommanderTest.new()
 		add_child(test)
@@ -91,6 +97,11 @@ func _ready() -> void:
 		test = CoupleTest.new()
 		add_child(test)
 		test.setup(self, couple)
+	var jump_couple := _arg(args, "--jump-couple-test=", "")
+	if jump_couple != "":
+		test = JumpCoupleTest.new()
+		add_child(test)
+		test.setup(self, jump_couple)
 	var shots := _arg(args, "--shots=", "")
 	if shots != "":
 		var run := Shots.new()

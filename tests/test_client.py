@@ -85,5 +85,10 @@ class ClientPlay(unittest.TestCase):
         """Befehlslinien und Bauzeile (client/formation_test.gd) mit mehr als 256 Einheiten."""
         self.run_client("--formation-test", "army", ["--speed", "400"])
 
+    def test_targets(self):
+        """Target commands (client/targets_test.gd): buttons, keys, target selection, cancel, Shift queue and
+        the jump arc."""
+        self.run_client("--targets-test", "targets", [])
+
 if __name__ == "__main__":
     unittest.main()

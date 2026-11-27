@@ -475,9 +475,11 @@ func tick(delta: float) -> void:
 		var stalled: bool = order["age"] > STALL_TIME and order["still"] > STALL_TIME
 		var done := false
 		match order["type"]:
-			"move", "fight":
+			"move", "fight", "jump":
 				var target: Vector3 = order["target"]
-				done = stalled or Vector2(pos.x - target.x, pos.z - target.z).length() <= ARRIVED
+				# A jump waits standing until the jets are loaded: standing still does not end it.
+				done = stalled and order["type"] != "jump" \
+					or Vector2(pos.x - target.x, pos.z - target.z).length() <= ARRIVED
 			"attack", "repair":
 				if order.has("target_unit"):
 					var other: Dictionary = units.get(order["target_unit"], {})

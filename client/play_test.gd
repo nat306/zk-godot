@@ -660,7 +660,8 @@ func _catalog() -> void:
 		await _until(func(): return panel.state_tiles["retreat"].value == step[1], "Knopf zeigt %d" % step[1])
 	await _instant_commands()
 
-# Sofortbefehle aus dem Katalog: Knopf am ZK-Platz, Optionen des Klicks; Verborgenes, Zielbefehle und gesperrte.
+# Sofortbefehle aus dem Katalog: Knopf am ZK-Platz, Optionen des Klicks; Verborgenes, Zielbefehle ohne Knopf (TARGETED
+# in layout.gd hat einen) und gesperrte.
 func _instant_commands() -> void:
 	main.set_process(false)  # kein Katalog der Bridge zwischen Aenderung und Pruefung
 	var original := descs_message.duplicate(true)
@@ -670,11 +671,12 @@ func _instant_commands() -> void:
 			"disabled": disabled, "source": "unit", "units": RAIDS}
 	changed["commands"].append_array([make.call(33001, "Stockpile", "stockpile", "icon", false, false),
 		make.call(33002, "Geheim", "secret", "icon", true, false), make.call(33003, "Sprung", "jump", "icon_map", false, false),
-		make.call(33004, "Gesperrt", "morph", "icon", false, true)])
+		make.call(33004, "Gesperrt", "morph", "icon", false, true),
+		make.call(33005, "Zielen", "settarget", "icon_unit_or_map", false, false)])
 	state.handle(changed)
 	await _frames()
-	_check(panel.tiles.keys() == ["stop", "fight", "move", "patrol", "attack", "morph", "stockpile"],
-		"nur sichtbare Sofortbefehle: %s" % [panel.tiles.keys()])
+	_check(panel.tiles.keys() == ["stop", "fight", "move", "patrol", "attack", "jump", "morph", "stockpile"],
+		"sichtbare Sofortbefehle und Sprung: %s" % [panel.tiles.keys()])
 	var tile: Control = panel.tiles["stockpile"]
 	_check(tile.position == panel.commands.slots[7].position and panel.tiles["morph"].position == panel.commands.slots[6].position \
 		and tile.short == "Stoc" and tile.tooltip_text == "Stockpile" and panel.tiles["morph"].disabled and not tile.disabled,
