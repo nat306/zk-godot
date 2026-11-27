@@ -12,7 +12,7 @@
 		{"aktion": "menu.quitforce", "taste": "Ctrl+Shift+Escape", "kontext": "global"}
 	],
 	"einstellungen": [
-		{"schluessel": "confine_mouse", "typ": "bool", "standard": true, "pfad": "Interface/Mouse", "quelle": "godot"}
+		{"schluessel": "confine_mouse", "typ": "bool", "standard": true, "standard_macos": false, "pfad": "Interface/Mouse", "quelle": "godot"}
 	],
 	"vorlage": {
 		"dateien": ["LuaUI/Widgets/gui_epicmenu.lua", "LuaUI/Widgets/api_grabinput.lua", "LuaUI/Configs/zk_keys.lua"],
