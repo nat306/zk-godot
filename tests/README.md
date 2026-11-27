@@ -69,7 +69,7 @@ Das Spielende wird von außen ausgelöst: Prüfprogramm oder Starter legen `zkg_
 
 - ohne `--scene`: eine eigene und eine gegnerische Einheit; der Gegner geht zur Halbzeit aus der Sicht (`unit_removed` ohne `reason`).
 - `--scene skirmish`: Gefecht auf Red Comet mit Commander, Bauer, Fabrik samt Warteschlange, Mex im Bau, Bandit-Trupp, Gegner in Sicht und auf Radar sowie Schüssen. Die Dateien in `protocol/examples/` entsprechen dem Anfangsstand dieser Szene.
-- `--scene sight`: wie `skirmish`, dazu eigener Radarturm und Störsender, der Bauer läuft Patrouille; `hello.sight_grid` und `snapshot.sight` aus Kreisen um die eigenen Einheiten (ohne Gelände). Die anderen Szenen senden kein Sichtraster.
+- `--scene sight`: wie `skirmish`, dazu eigener Radarturm und Störsender, der Bauer läuft Patrouille; `hello.sight_grid` und `snapshot.sight` aus Kreisen um die eigenen Einheiten (ohne Gelände). Eigener Commander und der sichtbare Gegner haben Radar 1800 statt keinem; als Einheitenfeld `sensors` erscheint nur der Commander. Die anderen Szenen senden kein Sichtraster.
 - `--scene army`: 300 eigene Einheiten (220 Bandits, 80 Outlaws) und ein Bauer für den Linientest.
 - `--scene showcase --assets assets-extern`: Bildszene auf Red Comet für `client -- --shots=<Ordner>` (alle konvertierten Modellarten, je eine eigene Einheit ohne Patrouille für die Nahaufnahmen).
 - `--wait <s>` wartet auf den lauschenden Client, `--end-after <n> --result won|lost|draw` beendet das Spiel beim Snapshot mit Index n, `--spectator` meldet einen Zuschauer, `--speed` setzt die Elmos je Snapshot.

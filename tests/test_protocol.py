@@ -56,6 +56,12 @@ def check_unit(u, name):
         errs.append("%s: queue" % name)
     if "producing" in u and set(u["producing"]) != {"def", "build"}:
         errs.append("%s: producing" % name)
+    if "sensors" in u:
+        v = u["sensors"]
+        if u["visibility"] not in ("own", "ally"): errs.append("%s: fremde Sensorwerte" % name)
+        if not (isinstance(v, dict) and v and set(v) <= SENSORS and all(
+                isinstance(r, (int, float)) and not isinstance(r, bool) and r >= 0 for r in v.values())):
+            errs.append("%s: sensors" % name)
     return errs
 
 def is_count(v):
@@ -245,6 +251,18 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
         {"rows": [[1, "AA"], [0, "AA"]], "full": False}, {"rows": [[0, "AA"], [0, "AA"]], "full": False},
         {"rows": [[1, "AA"]], "full": True}, {"rows": [[0, "AA"], [1, "A"]], "full": False},
         {"rows": [[128, "AA"]], "full": False})]
+    own = next(u for u in snap["units"] if u["visibility"] == "own")
+    enemy = {**own, "visibility": "enemy"}
+    enemy.pop("queue", None)
+    bad += [{**snap, "units": [u]} for u in (
+        {**enemy, "sensors": {"radar": 1800}}, {**radar, "sensors": {"radar": 1800}},
+        *({**own, "sensors": v} for v in ({}, {"sight": 1}, {"radar": -1}, {"radar": "1800"}, {"radar": True},
+                                          [1800])))]
+    unit = {k: v for k, v in own.items() if k not in ("queue", "producing")}
+    for good in ({"radar": 1800}, {"los": 0, "sonar": 12.5}):
+        for vis in ("own", "ally"):
+            assert not check({**snap, "units": [{**unit, "visibility": vis, "sensors": good}]}, "x"), (vis, good)
+    assert not check({**snap, "units": [enemy]}, "x")  # Gegenstueck: erst sensors macht ihn ungueltig
     for m in bad: assert check(m, "x"), m
 
 # ---- Sichtraster
@@ -254,7 +272,7 @@ def uncovered(b, cells, cell):
     Rechnet unabhaengig vom Mock ueber alle Zellen."""
     team_of = {t["id"]: t["ally_team"] for t in b.hello()["teams"]}
     mine = b.hello()["my_ally_team"]
-    own = [(u["pos"], b.types[u["defid"]].get("sensors", {})) for u in b.units.values()
+    own = [(u["pos"], {**b.types[u["defid"]].get("sensors", {}), **u.get("runtime", {})}) for u in b.units.values()
            if u["visibility"] in ("own", "ally") and team_of.get(u["team"]) == mine]
     wrong = []
     for row, values in cells.items():
@@ -262,7 +280,7 @@ def uncovered(b, cells, cell):
             x, z = (col + 0.5) * cell, (row + 0.5) * cell
             want = 0
             for name, bit in (("los", 1), ("radar", 2), ("jammer", 4)):
-                if any((x - p[0]) ** 2 + (z - p[2]) ** 2 <= s.get(name, -1) ** 2 for p, s in own if name in s):
+                if any((x - p[0]) ** 2 + (z - p[2]) ** 2 <= s.get(name, -1) ** 2 for p, s in own if s.get(name)):
                     want |= bit
             if value != want: wrong.append((col, row, value, want))
     return wrong
@@ -312,6 +330,34 @@ def test_mock_sight_check_rejects():  # Negativ: die Regelpruefung findet fremde
         except AssertionError:
             continue
         raise AssertionError(bad)
+
+def test_mock_sensor_values():
+    """sensors nur fuer die eigene Allianz und nur abweichende Werte; jeder Eintrag ist vollstaendig,
+    eine entfallene Abweichung fehlt ab dem naechsten Snapshot."""
+    for spectator in (False, True):
+        b = mb.create("sight", spectator=spectator)
+        for uid in (233, 234): b.units[uid]["runtime"] = {"radar": 1800}  # Radarkontakte
+        b.units[312]["runtime"] = {"los": 560, "radar": 0}                # wie Katalog bzw. wie "keins"
+        b.units[313]["runtime"] = {"los": 0, "jammer": 300}               # 0 statt 560, Sensor dazu
+        def reported(expect_created=()):
+            out = b.tick()
+            for m in out: assert not check(m, "mock"), check(m, "mock")
+            snap = next(m for m in out if m["msg"] == "snapshot")
+            seen = {u["id"]: u for u in snap["units"]}
+            assert {seen[i]["visibility"] for i in (mb.ENEMY, 233, 234)} == {"enemy", "radar"}
+            created = [m["unit"] for m in out if m["msg"] == "unit_created"]
+            assert {u["id"] for u in created} >= set(expect_created)
+            assert all(u == seen[u["id"]] for u in created)
+            return {i: u["sensors"] for i, u in seen.items() if "sensors" in u}
+        both = {"los": 0, "jammer": 300}
+        assert reported((mb.OWN, 313)) == {mb.OWN: {"radar": 1800}, 313: both}
+        del b.units[313]["runtime"]["los"]  # ein Wert entfaellt
+        assert reported() == {mb.OWN: {"radar": 1800}, 313: {"jammer": 300}}
+        b.units[313]["runtime"] = {}        # alle entfallen
+        del b.units[mb.OWN]["runtime"]
+        assert reported() == {}
+        b.units[mb.ENEMY]["runtime"] = {"los": 1}
+        assert reported() == {}
 
 def test_mock_sight_grid_sizes():
     assert mb.sight_grid((6144, 4096)) == (64, 96, 64)

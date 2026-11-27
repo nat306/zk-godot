@@ -173,6 +173,10 @@ class Bridge:
         if radar: return out
         out["hp"] = round(u["hp"], 2)
         if "build" in u: out["build"] = round(u["build"], 2)
+        if vis in ("own", "ally"):  # Laufzeit-Sensorwerte: nur eigene Allianz und nur Abweichungen
+            catalog = self.types[u["defid"]].get("sensors", {})
+            changed = {k: v for k, v in u.get("runtime", {}).items() if v != catalog.get(k, 0)}
+            if changed: out["sensors"] = changed
         if vis == "own" and self.types[u["defid"]]["factory"] and "queue" in u:
             out["queue"] = copy.deepcopy(u["queue"])
             if u["queue"] and "build" not in u:
@@ -621,7 +625,9 @@ def sight_grid(size):
 
 class Sight(Skirmish):
     """Gefecht mit Sichtraster: zusaetzlich eigenes Radar und eigener Stoersender, der Bauer laeuft
-    Patrouille. Das Raster rechnet Kreise um die Einheiten der eigenen Allianz (ohne Gelaende)."""
+    Patrouille. Eigener und gegnerischer Commander bzw. Trupp haben zur Laufzeit mehr Radar als laut
+    Katalog (gemeldet wird nur das eigene). Das Raster rechnet Kreise um die Einheiten der eigenen
+    Allianz (ohne Gelaende)."""
     def __init__(self, spectator=False):
         super().__init__(spectator)
         self.types["staticradar"] = unit_type("Radar Tower", 55, 330, (32, 32), "building", los=800, radar=2100)
@@ -629,6 +635,7 @@ class Sight(Skirmish):
         for u in (unit(160, "staticradar", "own", 1400, 3500, 50.0),
                   unit(161, "staticjammer", "own", 700, 3000, 50.0)):
             self.units[u["id"]] = u
+        for uid in (OWN, ENEMY): self.units[uid]["runtime"] = {"radar": 1800}
         self.patrol = {110: [1800.0, 0, 840.0]}
         self.sight_sent, self.sight_age = None, SIGHT_TICKS
 
@@ -642,7 +649,7 @@ class Sight(Skirmish):
         for u in self.units.values():
             if u["visibility"] not in ("own", "ally"): continue  # nur die eigene Allianz
             x, z = u["pos"][0], u["pos"][2]
-            sensors = self.types[u["defid"]].get("sensors", {})
+            sensors = {**self.types[u["defid"]].get("sensors", {}), **u.get("runtime", {})}
             for name, bit in SIGHT_BITS:
                 r = sensors.get(name, 0)
                 if not r: continue

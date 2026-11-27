@@ -44,7 +44,10 @@ local MAX_PARAMS = 8                  -- Parameter je cmd
 local MAX_DESCS = 128                 -- Eintraege je command_descs
 local MAX_TEXT = 256                  -- Bytes je Name, Tooltip, Zustandstext
 local SIGHT_INTERVAL = 0.25           -- Sichtgitter: hoechstens ein Durchgang und eine Meldung je Intervall
-local SIGHT_BUDGET = 0.001            -- Sekunden Abtastzeit je Update
+local SAMPLE_BUDGET = 0.001           -- Sekunden Abtastzeit je Update: Sensoren und Sichtgitter zusammen
+local SENSOR_BUDGET = 0.0002          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
+local SENSOR_INTERVAL = 1.0           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
+local SENSOR_REPORT = 10              -- Messzeile ins infolog nach so vielen Runden je Verbindung
 local SIGHT_MIN_CELL = 64             -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
 local SIGHT_MAX_CELLS = 128           -- bei dem keine Achse mehr Zellen hat
 local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
@@ -80,8 +83,18 @@ local function newSight()
 end
 local sight = newSight()
 
+-- Laufzeit-Sensorwerte: allied sind die eigenen und verbuendeten Einheiten des letzten Snapshots,
+-- values je Einheit die Abweichung vom Katalog ({def, json}); queue ist die laufende Runde (nil: keine
+-- laeuft), found ihr Ergebnis.
+local function newSensing()
+  return { allied = {}, values = {}, queue = nil, found = nil, index = 1, wait = SENSOR_INTERVAL,
+           passes = 0, units = 0, time = 0, longest = 0, together = 0 }
+end
+local sensing = newSensing()
+
 -- Spieldaten, einmal je Widget-Lauf
 local catalogCache = nil
+local catalogSensors = {}             -- Typname -> sensors des Katalogs, Vergleichswerte der Laufzeitwerte
 local mexCache = nil
 local hiddenStorage = nil
 
@@ -104,6 +117,7 @@ local function resetSession()
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sight = newSight()
+  sensing = newSensing()
   sinceStatus, sinceSnapshot, sinceMex = 0, 0, 0
 end
 
@@ -322,7 +336,7 @@ local function sightRow(row, allyTeam, cell, cols)
 end
 
 -- Zeitgeteilt: je Update Zeilen reihum, bis das Budget fuer eine weitere nicht mehr reicht.
-local function sampleSight(dt)
+local function sampleSight(dt, budget)
   local allyTeam = Spring.GetMyAllyTeamID()
   if allyTeam ~= sight.allyTeam then
     sight = newSight() -- Zuschauer wechselt die Allianz: nichts vom alten Stand mischen, wieder volles Gitter
@@ -331,7 +345,7 @@ local function sampleSight(dt)
   sight.sincePass = sight.sincePass + dt
   sight.sinceSend = sight.sinceSend + dt
   if not sight.row then
-    if sight.sincePass < SIGHT_INTERVAL then return end
+    if sight.sincePass < SIGHT_INTERVAL then return 0 end
     sight.row, sight.sincePass = 0, 0
   end
   local cell, cols, rows = sightGrid()
@@ -341,7 +355,7 @@ local function sampleSight(dt)
     sight.rows[sight.row + 1] = sightRow(sight.row, allyTeam, cell, cols)
     sight.row, done = sight.row + 1, done + 1
     used = Spring.DiffTimers(clock(), started, false, Spring.GetTimerMicros and true or false)
-  until sight.row >= rows or used + used / done > SIGHT_BUDGET
+  until sight.row >= rows or used + used / done > budget
   sight.time, sight.longest = sight.time + used, math.max(sight.longest, used)
   if sight.row >= rows then
     sight.row, sight.passes = nil, sight.passes + 1
@@ -351,6 +365,7 @@ local function sampleSight(dt)
         cols, rows, cell, 1000 * sight.time / sight.passes, 1000 * sight.longest))
     end
   end
+  return used
 end
 
 -- Feld sight des naechsten Snapshots oder nil: erst das volle Gitter, dann nur geaenderte Zeilen.
@@ -547,17 +562,22 @@ local function weaponJson(wd)
   return jsonObj(fields)
 end
 
--- Sensorreichweiten in Elmos laut Spieldaten; 0 entfaellt, ohne jeden Wert nil.
-local SENSOR_FIELDS = { { "los", "sightDistance" }, { "radar", "radarDistance" },
-                        { "jammer", "radarDistanceJam" }, { "sonar", "sonarDistance" } }
+-- Je Sensor: Name im Protokoll, Feld der Spieldaten, Name bei Spring.GetUnitSensorRadius.
+local SENSOR_FIELDS = { { "los", "sightDistance", "los" }, { "radar", "radarDistance", "radar" },
+                        { "jammer", "radarDistanceJam", "radarJammer" }, { "sonar", "sonarDistance", "sonar" } }
 
+-- Sensorreichweiten in Elmos laut Spieldaten; 0 entfaellt, ohne jeden Wert nil. Zweiter Wert: dieselben
+-- Reichweiten als Tabelle.
 local function sensorsJson(ud)
-  local fields = {}
+  local fields, ranges = {}, {}
   for _, sensor in ipairs(SENSOR_FIELDS) do
     local range = ud[sensor[2]]
-    if type(range) == "number" and range > 0 then fields[#fields + 1] = field(sensor[1], jsonNum(range)) end
+    if type(range) == "number" and range > 0 then
+      ranges[sensor[1]] = range
+      fields[#fields + 1] = field(sensor[1], jsonNum(range))
+    end
   end
-  return #fields > 0 and jsonObj(fields) or nil
+  return #fields > 0 and jsonObj(fields) or nil, ranges
 end
 
 local function buildCatalog()
@@ -598,7 +618,8 @@ local function buildCatalog()
       field("orders", jsonStrList(ordersOf(ud))),
       field("weapons", jsonStrList(names)),
     }
-    local sensors = sensorsJson(ud)
+    local sensors, ranges = sensorsJson(ud)
+    catalogSensors[ud.name] = ranges
     if sensors then entry[#entry + 1] = field("sensors", sensors) end
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
@@ -619,6 +640,62 @@ local function sendCatalog()
   catalogCache = catalogCache or buildCatalog()
   queueLine(catalogCache)
   catalogSent = true
+end
+
+---------------------------------------------------------------------------
+-- Laufzeit-Sensorwerte eigener und verbuendeter Einheiten
+---------------------------------------------------------------------------
+
+-- Werte, die vom Katalogeintrag des gemeldeten Typs abweichen (ohne Eintrag oder Sensor gilt 0), oder
+-- nil. Die Engine fuehrt ganze Elmos: ein Unterschied unter 1 ist keine Abweichung.
+local function sensorDeviation(id)
+  local defID = Spring.GetUnitDefID(id)
+  if not (defID and UnitDefs[defID]) then return nil end
+  local name = catalogDef(defID).name
+  local ranges = catalogSensors[name] or {}
+  local fields = {}
+  for _, sensor in ipairs(SENSOR_FIELDS) do
+    local value = Spring.GetUnitSensorRadius(id, sensor[3])
+    if value and math.abs(value - (ranges[sensor[1]] or 0)) >= 1 then
+      fields[#fields + 1] = field(sensor[1], jsonNum(value))
+    end
+  end
+  if #fields == 0 then return nil end
+  return { def = name, json = jsonObj(fields) }
+end
+
+-- Zeitgeteilt wie das Sichtgitter. Die naechste Runde beginnt fruehestens SENSOR_INTERVAL nach dem Ende
+-- der vorigen: so wird keine Einheit oefter als einmal je Intervall abgefragt. Liefert die Zeit.
+local function sampleSensors(dt)
+  if not sensing.queue then
+    sensing.wait = sensing.wait + dt
+    if sensing.wait < SENSOR_INTERVAL or #sensing.allied == 0 then return 0 end
+    sensing.queue, sensing.index, sensing.found = sensing.allied, 1, {}
+  end
+  local clock = Spring.GetTimerMicros or Spring.GetTimer
+  local started, used, done = clock(), 0, 0
+  repeat
+    local id = sensing.queue[sensing.index]
+    local entry = sensorDeviation(id)
+    sensing.values[id], sensing.found[id] = entry, entry
+    sensing.index, done = sensing.index + 1, done + 1
+    used = Spring.DiffTimers(clock(), started, false, Spring.GetTimerMicros and true or false)
+  until sensing.index > #sensing.queue or used + used / done > SENSOR_BUDGET
+  sensing.time, sensing.longest = sensing.time + used, math.max(sensing.longest, used)
+  if sensing.index > #sensing.queue then
+    sensing.passes, sensing.units = sensing.passes + 1, sensing.units + #sensing.queue
+    if sensing.passes == SENSOR_REPORT then
+      local deviating = 0
+      for _ in pairs(sensing.found) do deviating = deviating + 1 end
+      Spring.Echo(string.format(
+        "ZKG Bridge: Sensoren %.0f Einheiten je Runde, zuletzt %d abweichend: %.3f ms je Runde, "
+        .. "laengstes Update %.3f ms, mit Sichtgitter %.3f ms", sensing.units / sensing.passes, deviating,
+        1000 * sensing.time / sensing.passes, 1000 * sensing.longest, 1000 * sensing.together))
+    end
+    -- Nur der Stand dieser Runde bleibt: nicht mehr abgefragte Einheiten fallen heraus.
+    sensing.values, sensing.queue, sensing.found, sensing.wait = sensing.found, nil, nil, 0
+  end
+  return used
 end
 
 ---------------------------------------------------------------------------
@@ -751,6 +828,12 @@ local function unitJson(id, visibility, typed)
     field("pos", jsonPos(x, y, z)), field("dir", string.format("%.3f", dir)),
     field("visibility", jsonStr(visibility)),
   }
+  -- Sichtregel: Laufzeit-Sensorwerte verrieten Module und Boni, deshalb nur eigene und verbuendete.
+  if visibility == "own" or visibility == "ally" then
+    sensing.allied[#sensing.allied + 1] = id
+    local seen = sensing.values[id]
+    if seen and seen.def == defName then fields[#fields + 1] = field("sensors", seen.json) end
+  end
   if not radar then
     local health, maxHealth, _, _, build = Spring.GetUnitHealth(id)
     -- Verborgener Schaden: auch dann weglassen, wenn die Engine ihn liefert (Zuschauer).
@@ -781,6 +864,7 @@ local function collectUnits()
   local list = {}
   local myTeam = ownTeam()
   local myAllyTeam = Spring.GetMyAllyTeamID()
+  sensing.allied = {} -- neu je Snapshot; eine laufende Abfragerunde behaelt ihre Liste
   for _, id in ipairs(Spring.GetAllUnits() or {}) do
     if not Spring.GetUnitIsDead(id) then
       local visibility, typed = visibilityOf(id, myTeam, myAllyTeam)
@@ -1536,7 +1620,9 @@ function widget:Update(dt)
       sinceStatus = 0
       sendStatus()
     end
-    sampleSight(dt)
+    local used = sampleSensors(dt)
+    used = used + sampleSight(dt, SAMPLE_BUDGET - used)
+    sensing.together = math.max(sensing.together, used)
     sinceSnapshot = sinceSnapshot + dt
     if sinceSnapshot >= snapshotInterval then
       sinceSnapshot = sinceSnapshot - snapshotInterval
@@ -1574,6 +1660,8 @@ function widget:GameOver(winningAllyTeams)
 end
 
 function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
+  sensing.values[unitID] = nil -- die ID kann neu vergeben werden
+  if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
 end
 
