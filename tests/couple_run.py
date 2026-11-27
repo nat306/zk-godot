@@ -5,7 +5,7 @@
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
---port <n>: anderer Port als 47800 (nur driver und widgets; die Kopie der Bridge wird umgeschrieben).
+--port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
 import argparse, os, shutil, socket, subprocess, sys, time
 
@@ -48,8 +48,6 @@ def main():
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
     a = p.parse_args()
-    if a.mode == "client" and a.port != 47800:
-        sys.exit("--port geht nur mit driver und widgets")
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         s.bind(("127.0.0.1", a.port))  # belegt: Abbruch vor dem Start
@@ -78,7 +76,17 @@ def main():
         f.write(SCRIPT % AIS[a.ai])
     flag = os.path.join(w, "zkg_ende.flag")
     if a.mode == "client":
-        test_cmd = [a.godot, "--headless", "--path", os.path.join(ROOT, "client"), "--", "--couple-test=" + flag]
+        client = os.path.join(ROOT, "client")
+        if a.port != 47800:  # samt Importstand (.godot), der Client muss vorher importiert sein
+            client = shutil.copytree(client, os.path.join(out, "client"))
+            link = os.path.join(client, "net", "bridge_link.gd")
+            with open(link, encoding="utf-8") as f:
+                source = f.read()
+            if source.count("const PORT := 47800") != 1:
+                sys.exit("Portzeile im Client nicht gefunden")
+            with open(link, "w", encoding="utf-8") as f:
+                f.write(source.replace("const PORT := 47800", "const PORT := %d" % a.port))
+        test_cmd = [a.godot, "--headless", "--path", client, "--", "--couple-test=" + flag]
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),

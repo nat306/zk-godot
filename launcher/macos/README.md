@@ -28,8 +28,9 @@ S=PRUEFSUMME_STARTDATEI
 P=PRUEFSUMME_PAKET
 if [ -e "$Z" ] || [ -L "$Z" ]; then
   [ -d "$Z" ] && [ ! -L "$Z" ] && [ -O "$Z" ] || { echo "ABBRUCH: $Z ist nicht dein Ordner, dem Team melden"; exit 1; }
+  Q=$(cd "$Z" && pwd -P) || { echo "ABBRUCH: $Z nicht lesbar, dem Team melden"; exit 1; }
   L=$(ps -xww -o command=) || { echo "ABBRUCH: Prozessliste nicht lesbar, dem Team melden"; exit 1; }
-  case "$L" in *zkg-spiel.command*|*"$Z/"*) echo "ABBRUCH: Das Spiel laeuft noch. Nichts geaendert. Erst beenden, dann den Block erneut einfuegen."; exit 1 ;; esac
+  case "$L" in *zkg-spiel.command*|*"$Z/"*|*"$Q/"*) echo "ABBRUCH: Das Spiel laeuft noch. Nichts geaendert. Erst beenden, dann den Block erneut einfuegen."; exit 1 ;; esac
   chflags nouchg "$Z" || { echo "ABBRUCH: Sperre nicht loesbar, dem Team melden"; exit 1; }
 else
   mkdir -m 700 "$Z" || exit 1
@@ -143,7 +144,7 @@ Neue Fassung ausliefern:
 
 1. Aendert sich Client, Widget oder Asset-Liste: `STAND` in `launcher/macos/paket.py` auf den neuen Commit setzen und `PAKET_SUM` in der Startdatei nachziehen (`paket.py` nennt den Wert).
 2. Commit, dann `python3 launcher/macos/paket.py <neuer Ordner> --installiert <Ordner branch/ aus zkg-bundle.sh>`. Der Ordner enthaelt Paket, Pruefsummen, Nutzerblock und Anleitung.
-3. `zkg-spiel-paket.tar.gz` nach `/Users/teambuild/zk-godot-test/start/` kopieren und dort die Pruefsumme zuruecklesen (Kopierplan; Ergaenzung zu ADR 0007 in ADR 0009, dem Ablageort hat der Nutzer zugestimmt).
+3. Liegt neben dem Paket ein Kopierskript, vor dem ersten Aufruf `sha256sum kopieren.sh` gegen die Summe im Kopierplan vergleichen: `SHA256SUMS` deckt Skript und Plan nicht ab. `zkg-spiel-paket.tar.gz` nach `/Users/teambuild/zk-godot-test/start/` kopieren und dort die Pruefsumme zuruecklesen (Kopierplan; Ergaenzung zu ADR 0007 in ADR 0009, dem Ablageort hat der Nutzer zugestimmt).
 4. Dem Nutzer im Chat `nutzer-block.sh` schicken, dazu die zwei Punkte aus "Bevor du es benutzt" im Wortlaut.
 
 Die Startdatei bindet den Testaufbau unter `/usr/local/share/zkg-gui` ueber `MANIFEST_SUM` und den Ordner `programm` ueber `PAKET_SUM`. Aendert sich eines davon, braucht es eine neue Startdatei.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vertragstests v1: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
+"""Vertragstests v2: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
 import json, os, re, socket, subprocess, sys
 
@@ -24,15 +24,19 @@ REQUIRED = {  # aus PROTOCOL.md (zusaetzlich protocol_version und msg)
     "status": {"text": STR},
     "error": {"code": STR, "text": STR},
     "command": {"id": STR, "seq": NUM, "type": STR, "units": LIST},
+    "select": {"units": LIST},
+    "command_descs": {"frame": NUM, "units": LIST, "commands": LIST},
 }
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
 TYPE = {"human", "metal", "energy", "buildtime", "health", "footprint", "mobile", "builder", "factory",
         "extractor", "build_range", "build_options", "orders", "weapons"}
 COMMAND = {"move": {"target"}, "fight": {"target"}, "patrol": {"target"}, "attack": set(), "stop": set(),
-           "repair": {"target_unit"}, "build": {"def", "target"}, "factory": {"def"}}
+           "repair": {"target_unit"}, "build": {"def", "target"}, "factory": {"def"}, "cmd": {"cmd"}}
 ORDERED = ["bad_json", "bad_version", "bad_message", "bad_id", "duplicate_id", "bad_seq", "bad_type",
-           "not_running", "bad_units", "bad_target", "bad_target_unit", "bad_def", "bad_param",
-           "not_own_unit", "not_capable", "build_blocked", "order_rejected"]
+           "not_running", "bad_units", "bad_target", "bad_target_unit", "bad_def", "bad_cmd", "bad_param",
+           "not_own_unit", "not_capable", "bad_value", "build_blocked", "widget_error", "order_rejected"]
+DESC = {"id": NUM, "name": STR, "action": STR, "type": STR, "tooltip": STR, "hidden": BOOL, "disabled": BOOL,
+        "source": STR, "units": LIST}
 EXTRA = ["line_too_long", "internal"]
 
 def check_unit(u, name):
@@ -54,7 +58,7 @@ def check_unit(u, name):
 
 def check(msg, name):
     version = msg.get("protocol_version")
-    errs = [] if version == 1 and not isinstance(version, bool) else ["%s: protocol_version" % name]
+    errs = [] if version == 2 and not isinstance(version, bool) else ["%s: protocol_version" % name]
     kind = msg.get("msg")
     if kind not in REQUIRED: return errs + ["%s: unbekannte msg %r" % (name, kind)]
     for k, t in REQUIRED[kind].items():
@@ -90,7 +94,18 @@ def check(msg, name):
                 {"k", "pos", "weapon"} - e.keys() or e["k"] not in ("muzzle", "impact") for e in msg["events"]):
             errs.append("%s: events" % name)
     elif kind == "status" and msg["text"] == "accepted":
-        if {"command_id", "units"} - msg.keys(): errs.append("%s: accepted unvollstaendig" % name)
+        # units nur, wenn die Bridge selbst ausgab; bei Uebernahme durch ein Widget nur offered.
+        counts = {"engine": {"units"}, "widget": {"offered"}}.get(msg.get("via"))
+        if "command_id" not in msg or counts is None or {"units", "offered"} & msg.keys() != counts:
+            errs.append("%s: accepted unvollstaendig" % name)
+    elif kind == "command_descs":
+        for c in msg["commands"]:
+            if any(k not in c or not isinstance(c[k], t) for k, t in DESC.items()):
+                errs.append("%s: Befehl unvollstaendig" % name)
+            elif c["source"] not in ("unit", "widget") or c["id"] < 0 or not set(c["units"]) <= set(msg["units"]):
+                errs.append("%s: Befehl ungueltig" % name)
+            elif "states" in c and not ({"value", "mixed"} <= c.keys() and 0 <= c["value"] < len(c["states"])):
+                errs.append("%s: Zustand" % name)
     elif kind == "error":
         if msg["code"] not in ORDERED + EXTRA: errs.append("%s: code" % name)
     elif kind == "command":
@@ -120,6 +135,8 @@ def test_examples_match_mock():
     b.step(20)
     assert all_["events"] == json.loads(mb.line(b.tick()[-1]))
     assert all_["game_over"] == mb.create("skirmish").end("won")
+    b = mb.create("skirmish")
+    assert all_["command_descs"] == json.loads(mb.line(b.handle(mb.line(all_["select"]))))
 
 def test_command_examples_accepted():
     """Alle Befehlsbeispiele werden in seq-Reihenfolge von der Szene skirmish angenommen."""
@@ -128,13 +145,14 @@ def test_command_examples_accepted():
     for c in commands:
         r = b.handle(mb.line(c))
         assert r.get("text") == "accepted" and r["units"] == len(c["units"]) and "skipped" not in r, (c, r)
+        assert r["via"] == "engine", r
         assert not check(r, c["type"]), r
         if c["type"] == "build": assert r == all_["status_accepted"], r
 
 def test_spec_examples():
     blocks = re.findall(r"```json\n(.*?)```", SPEC, re.S)
     lines = [json.loads(x) for block in blocks for x in block.splitlines()]
-    assert len(lines) >= 10
+    assert len(lines) >= 12
     for m in lines: assert not check(m, "PROTOCOL.md"), (check(m, "PROTOCOL.md"), m)
 
 def test_spec_codes_and_types():
@@ -147,20 +165,24 @@ def test_spec_codes_and_types():
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]
     radar = {"id": 1, "defid": "", "team": -1, "pos": [0, 0, 0], "dir": 0.0, "visibility": "radar"}
-    bad = [{"protocol_version": 1, "msg": "hello", "engine": "x"},
+    bad = [{"protocol_version": 2, "msg": "hello", "engine": "x"},
            {"msg": "status", "text": "a"},
-           {"protocol_version": 0, "msg": "status", "text": "a"},
+           {"protocol_version": 1, "msg": "status", "text": "a"},
            {**snap, "units": [{"id": 1}]},
            {**snap, "units": [{**radar, "hp": 1.0}]},
            {**snap, "units": [{**radar, "visibility": "enemy", "queue": []}]},
            {**examples()["command_attack"], "target": [1, 2, 3]},
-           {**examples()["command_move"], "units": 101}]
+           {**examples()["command_move"], "units": 101},
+           {**examples()["status_accepted"], "via": "widget"},
+           {k: v for k, v in examples()["status_accepted"].items() if k != "via"},
+           {**examples()["command_descs"], "units": []},
+           {k: v for k, v in examples()["command_cmd"].items() if k != "cmd"}]
     for m in bad: assert check(m, "x"), m
 
 # ---- Befehle und Fehlercodes im Prozess
 
 def command(cid, seq, kind="move", units=(312,), /, **fields):
-    m = {"protocol_version": 1, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
+    m = {"protocol_version": 2, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
     if kind in ("move", "fight", "patrol"): m["target"] = [1400.0, 50.0, 2900.0]
     m.update(fields)
     return json.dumps({k: v for k, v in m.items() if v is not None}).encode()
@@ -227,6 +249,8 @@ def test_error_codes():
         ("bad_def", "factory", [140], {}),
         ("bad_def", "factory", [140], {"def": 5}),
         ("bad_param", "stop", [312], {"queue": 1}),
+        ("bad_param", "move", [312], {"target": [1, 2, 3], "right": 1}),
+        ("bad_param", "repair", [110], {"target_unit": 101, "right": "ja"}),
         ("bad_param", "build", [101], {**build, "facing": 4}),
         ("bad_param", "build", [101], {**build, "facing": True}),
         ("bad_param", "factory", [140], {"def": "shieldraid", "count": 0}),
@@ -247,20 +271,42 @@ def test_error_codes():
         ("build_blocked", "build", [101], {**build, "target": [8, 0, 8]}),
         ("order_rejected", "stop", [312], {"mock_fail": "order_rejected"}),
         ("internal", "stop", [312], {"mock_fail": "internal"}),
+        ("widget_error", "cmd", [101], {"cmd": 10001, "mock_fail": "widget_error"}),
+        ("bad_cmd", "cmd", [101], {}),
+        ("bad_cmd", "cmd", [101], {"cmd": -1}),
+        ("bad_cmd", "cmd", [101], {"cmd": 2 ** 31}),
+        ("bad_cmd", "cmd", [101], {"cmd": 1.5}),
+        ("bad_cmd", "cmd", [101], {"cmd": "34220"}),
+        ("bad_param", "cmd", [101], {"cmd": 34220, "params": 1}),
+        ("bad_param", "cmd", [101], {"cmd": 34220, "params": ["1"]}),
+        ("bad_param", "cmd", [101], {"cmd": 34220, "params": [True]}),
+        ("bad_param", "cmd", [101], {"cmd": 34220, "params": [0] * 9}),
+        ("bad_param", "cmd", [101], {"cmd": 34220, "params": [1], "right": 1}),
+        ("not_capable", "cmd", [312], {"cmd": 34220, "params": [1]}),
+        ("not_capable", "cmd", [101], {"cmd": 4711}),
+        ("not_own_unit", "cmd", [205], {"cmd": 34220, "params": [1]}),
+        ("bad_value", "cmd", [101], {"cmd": 34220}),
+        ("bad_value", "cmd", [101], {"cmd": 34220, "params": [3]}),
+        ("bad_value", "cmd", [101], {"cmd": 34220, "params": [-1]}),
+        ("bad_value", "cmd", [101], {"cmd": 34220, "params": [0.5]}),
+        ("bad_value", "cmd", [101], {"cmd": 34220, "params": [1, 1]}),
+        ("bad_value", "cmd", [101], {"cmd": 34220, "params": [1], "right": True}),
+        ("bad_target_unit", "cmd", [312], {"cmd": 20, "params": [999]}),
     ]
     s = Session()
     seen = set()
     for code, kind, units, fields in cases:
-        before = json.dumps([s.b.units, s.b.orders], sort_keys=True)
+        before = json.dumps([s.b.units, s.b.orders, list(s.b.states.items())], sort_keys=True)
         r = s.ask(kind, units, **fields)
         assert r["msg"] == "error" and r["code"] == code, (code, kind, units, fields, r)
         assert ("command_id" in r) == (code != "internal"), r
-        assert json.dumps([s.b.units, s.b.orders], sort_keys=True) == before, ("abgelehnt, aber veraendert", code)
+        assert json.dumps([s.b.units, s.b.orders, list(s.b.states.items())], sort_keys=True) == before, \
+            ("abgelehnt, aber veraendert", code)
         seen.add(code)
     good = command("x", 1000)
     envelope = [("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b'{"seq":NaN}'), ("bad_json", b"[" * 4000),
-                ("bad_version", good.replace(b'"protocol_version": 1', b'"protocol_version": 0')),
-                ("bad_version", good.replace(b'"protocol_version": 1', b'"protocol_version": true')),
+                ("bad_version", good.replace(b'"protocol_version": 2', b'"protocol_version": 1')),
+                ("bad_version", good.replace(b'"protocol_version": 2', b'"protocol_version": true')),
                 ("bad_message", good.replace(b'"msg": "command"', b'"msg": "status"')),
                 ("bad_id", command("a b", 1000)), ("bad_id", command("x" * 65, 1000)),
                 ("duplicate_id", command("c1", 1000)), ("bad_seq", command("y", 1)),
@@ -283,7 +329,7 @@ def test_error_order():
         return s.b.handle(mb.line(m))["code"]
     code.n = 0
     bad = {"def": "nix", "facing": 9, "type": "build", "units": [101]}
-    assert code(protocol_version=0, msg="x") == "bad_version"
+    assert code(protocol_version=1, msg="x") == "bad_version"
     assert code(msg="x", id="a b") == "bad_message"
     assert code(id="a b", seq=0) == "bad_id"
     assert code(id="c1", seq=0) == "duplicate_id"
@@ -298,6 +344,12 @@ def test_error_order():
     assert code(**{**bad, "target": None}) == "bad_target"
     assert code(**bad) == "bad_def"
     assert code(**{**bad, "def": "staticmex", "units": [205]}) == "bad_param"
+    assert code(type="cmd", cmd=None, params="x") == "bad_cmd"
+    assert code(type="cmd", cmd=34220, params="x", units=[205]) == "bad_param"
+    assert code(type="cmd", cmd=34220, params=[9], units=[312]) == "not_capable"
+    fail = {"type": "cmd", "cmd": 34220, "units": [101], "mock_fail": "widget_error"}
+    assert code(**fail, params=[9]) == "bad_value"
+    assert code(**fail, params=[1]) == "widget_error"
     assert code(units=[205, 151]) == "not_capable"
     assert code(units=[205]) == "not_own_unit"
     blocked = {"type": "build", "def": "staticmex", "target": [1024, 95, 768], "mock_fail": "order_rejected"}
@@ -309,6 +361,43 @@ def test_id_and_seq_consumed():
     assert s.b.handle(command("a", 5, "nix"))["code"] == "bad_type"
     assert s.b.handle(command("a", 6))["code"] == "duplicate_id"
     assert s.b.handle(command("b", 5))["code"] == "bad_seq"
+
+def select(s, units, **change):
+    m = {"protocol_version": 2, "msg": "select", "units": units, **change}
+    r = s.b.handle(mb.line(m))
+    assert not check(r, "mock"), (check(r, "mock"), r)
+    return r
+
+def test_select_and_catalog():
+    s = Session()
+    assert not s.of("command_descs")  # ohne Auswahl kein Katalog
+    r = select(s, [101, 140, 205, 999])
+    assert r["units"] == [101, 140], r
+    byid = {c["id"]: c for c in r["commands"]}
+    assert byid[34220]["units"] == [101, 140] and byid[13921]["units"] == [140]
+    assert byid[10001]["source"] == "widget" and "states" not in byid[10001]
+    assert (byid[34220]["value"], byid[34220]["mixed"]) == (1, False)
+    s.tick()
+    assert not s.of("command_descs")  # unveraendert: keine zweite Meldung
+    reply = s.ok("cmd", [101], cmd=34220, params=[2])
+    assert (reply["via"], reply["units"]) == ("engine", 1), reply
+    s.tick()
+    c = {c["id"]: c for c in s.of("command_descs")[-1]["commands"]}[34220]
+    assert (c["value"], c["mixed"]) == (2, True), c
+    s.ok("cmd", [101], cmd=34220, params=[2])  # absoluter Zielwert: wiederholt ohne Wirkung
+    assert s.b.states[(101, 34220)] == 2
+    for units in ("101", [101, 101], list(range(257)), None):
+        r = select(s, units)
+        assert r["code"] == "bad_units" and "command_id" not in r and s.b.selected == [101, 140], (units, r)
+    assert select(s, [])["commands"] == [] and s.b.selected == []
+    assert select(Session(spectator=True), [101])["code"] == "not_running"
+
+def test_widget_takeover():
+    s = Session()
+    r = s.ok("cmd", [101, 312, 205], cmd=10001, params=[1, 2, 3])
+    assert (r["via"], r["offered"], r["skipped"]) == ("widget", 2, [205]) and "units" not in r, r
+    r = s.ok("move", [312], mock_fail="widget_takes")
+    assert (r["via"], r["offered"]) == ("widget", 1) and not s.b.orders.get(312), (r, s.b.orders)
 
 def test_selection_skipped():
     s = Session()
@@ -384,7 +473,7 @@ def test_attack_destroys():
     s.ok("attack", [312, 313, 318], target_unit=205)
     s.tick(10)
     assert s.unit(205) is None
-    assert s.of("unit_removed") == [{"protocol_version": 1, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
+    assert s.of("unit_removed") == [{"protocol_version": 2, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
                                      "id": 205, "reason": "destroyed"}]
     shots = [e for m in s.of("events") for e in m["events"] if e.get("unit") == 312]
     assert {e["k"] for e in shots} == {"muzzle", "impact"}, shots

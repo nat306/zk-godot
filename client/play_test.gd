@@ -24,7 +24,8 @@ var controls: Node
 var commands: RefCounted
 var panel: Control
 var folder := ""
-var sent := []
+var sent := []     # gesendete Befehle
+var selects := []  # gesendete select-Nachrichten
 var rejected := []
 var accepted := {}
 var checks := 0
@@ -40,7 +41,7 @@ func setup(owner_node: Node, shots: String) -> void:
 	folder = shots
 	var real: Callable = commands.send
 	commands.send = func(m):
-		sent.append(m)
+		(selects if m["msg"] == "select" else sent).append(m)
 		return real.call(m)
 	state.command_answered.connect(func(id, ok, code):
 		if ok:
@@ -300,6 +301,7 @@ func _run() -> void:
 	await _shot("1-rahmen")
 	await _release(box.end)
 	_check(state.selected == RAIDS and not controls.box.visible, "Rahmen waehlt die drei Bandits: %s" % [state.selected])
+	await _catalog()
 	await _click(_screen(COMMANDER), MOUSE_BUTTON_LEFT, {"shift": true})
 	_check(state.selected == [COMMANDER] + RAIDS, "Shift-Klick ergaenzt: %s" % [state.selected])
 	_check(panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"], "gemeinsame Befehle: %s" % [panel.order_tiles.keys()])
@@ -326,7 +328,7 @@ func _run() -> void:
 	await _click(_screen_of(goal), MOUSE_BUTTON_RIGHT)
 	var move := _last()
 	_check(sent.size() == before + 1 and move.get("type") == "move" and move.get("units") == RAIDS \
-		and not move.has("queue") and _flat(move.get("target"), goal) < 15.0, "Rechtsklick Boden: move %s" % [move])
+		and not move.has("queue") and move.get("right") == true and _flat(move.get("target"), goal) < 15.0, "Rechtsklick Boden: move %s" % [move])
 	var second := Vector3(1450, 0, 3150)
 	await _click(_screen_of(second), MOUSE_BUTTON_RIGHT, {"shift": true})
 	_check(_last().get("queue") == true and state.orders.get(RAIDS[0], []).size() == 2 and _last()["seq"] > move["seq"], "Shift haengt an")
@@ -364,7 +366,8 @@ func _run() -> void:
 	await _shot("4-gegner-radar")
 	await _click(_screen(ENEMY), MOUSE_BUTTON_RIGHT)
 	var attack := _last()
-	_check(attack.get("type") == "attack" and attack.get("target_unit") == ENEMY and not attack.has("target"),
+	_check(attack.get("type") == "attack" and attack.get("target_unit") == ENEMY and not attack.has("target")
+		and attack.get("right") == true,
 		"Rechtsklick Gegner: attack %s" % [attack])
 	var effects: Node3D = view.effects
 	await _until(func(): return effects.spawned["muzzle"] > 0 and effects.spawned["impact"] > 0 and not effects.items.is_empty(),
@@ -374,7 +377,7 @@ func _run() -> void:
 	await _until(func(): return not state.orders.has(RAIDS[0]), "Angriffsziel erledigt")
 	await _tile(panel.order_tiles, "attack")
 	await _click(view.camera.unproject_position(view.views[RADAR].position + Vector3(0, 18, 0)))
-	_check(_last().get("type") == "attack" and _last().get("target_unit") == RADAR and controls.order == "",
+	_check(_last().get("type") == "attack" and _last().get("target_unit") == RADAR and controls.order == "" and not _last().has("right"),
 		"Angriffsknopf auf Radarkontakt: %s" % [_last()])
 
 	# Reparieren
@@ -382,7 +385,7 @@ func _run() -> void:
 	await _click(_screen(CON))
 	_check(state.selected == [CON] and panel.order_tiles.has("repair") and not panel.order_tiles.has("attack"), "Bauer gewaehlt")
 	await _click(_screen(MEX), MOUSE_BUTTON_RIGHT)
-	_check(_last().get("type") == "repair" and _last().get("target_unit") == MEX, "Rechtsklick unfertig: repair %s" % [_last()])
+	_check(_last().get("type") == "repair" and _last().get("target_unit") == MEX and _last().get("right") == true, "Rechtsklick unfertig: repair %s" % [_last()])
 	await _until(func(): return not state.units[MEX].has("build"), "Mex fertig gebaut")
 
 	# Baumenue und Platzierung
@@ -477,17 +480,31 @@ func _run() -> void:
 		print("TEST OK: %d Pruefungen, %d Befehle" % [checks, sent.size()])
 		get_tree().quit(0)
 
+# Auswahlspiegelung und Befehlskatalog: select an die Bridge, command_descs zurueck, Zustand absolut setzen.
+func _catalog() -> void:
+	await _until(func(): return not selects.is_empty() and selects.back()["units"] == RAIDS \
+		and state.catalog.command("retreat").get("units") == RAIDS, "Auswahl gespiegelt, Befehlskatalog der Auswahl da")
+	if failed:
+		return
+	_check(state.catalog.command("retreat")["value"] == 0 and state.catalog.state_commands().size() >= 1, "Zustand gemeldet")
+	var id: String = commands.set_state("retreat", 2)
+	_check(id != "" and _last()["type"] == "cmd" and _last()["cmd"] == 34223 and _last()["params"] == [2],
+		"Zustandsbefehl cmd: %s" % [_last()])
+	await _until(func(): return accepted.has(id) and state.catalog.command("retreat")["value"] == 2,
+		"Zustand angenommen und im Katalog")
+	_check(commands.set_state("retreat", 4) == "" and commands.cmd(4711) == "", "ungueltiger Wert und Befehl: nichts gesendet")
+
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
-	state.handle({"protocol_version": 1, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
+	state.handle({"protocol_version": 2, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
 		"team": 0, "pos": [1000.0, 0.0, 3240.0], "dir": 0.0, "visibility": "own", "hp": 0.5}})
 	state.select([900001])
 	await _frames()
 	_check(view.views.has(900001) and panel.visible and main.selection_panel.visible \
 		and panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"] and panel.build_tiles.is_empty(),
 		"unbekannter Typ als Platzhalter bedienbar")
-	state.handle({"protocol_version": 1, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
+	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
 	await _frames()
 	_check(not state.units.has(900001) and not panel.visible, "Platzhalter wieder weg")
 	main.set_process(true)

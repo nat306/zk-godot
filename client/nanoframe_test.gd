@@ -33,7 +33,7 @@ func _check(ok: bool, what: String) -> void:
 		print("NANO FAIL: ", what)
 
 func _snapshot(state: RefCounted, units: Array) -> void:
-	state.handle({"protocol_version": 1, "msg": "snapshot", "frame": 100, "units": units})
+	state.handle({"protocol_version": state.PROTOCOL_VERSION, "msg": "snapshot", "frame": 100, "units": units})
 
 func _unit(id: int, defid: String, build = null, x := 1000.0, visibility := "own") -> Dictionary:
 	var u := {"id": id, "defid": defid, "team": 0 if visibility == "own" else 1, "pos": [x, 0.0, 1000.0],
