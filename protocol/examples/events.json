@@ -1,1 +1,1 @@
-{"protocol_version":5,"msg":"events","frame":5403,"events":[{"k":"muzzle","pos":[2048.0,40.0,1900.0],"weapon":"cloakraid_emg","unit":205},{"k":"impact","pos":[1200.0,50.0,3100.0],"weapon":"cloakraid_emg","unit":205}],"dropped":0}
+{"protocol_version":6,"msg":"events","frame":5403,"events":[{"k":"muzzle","pos":[2048.0,40.0,1900.0],"weapon":"cloakraid_emg","unit":205},{"k":"impact","pos":[1200.0,50.0,3100.0],"weapon":"cloakraid_emg","unit":205}],"dropped":0}

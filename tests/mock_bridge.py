@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v5, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v6, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
 command, select, pause und afk, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
 dazu die Wahl der Startposition (startbox, startpos).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 5
+VERSION = 6
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -88,7 +88,9 @@ def unit_type(human, metal, health, footprint, kind, build_options=(), weapons=(
     out = {"human": human, "metal": metal, "energy": metal, "buildtime": metal, "health": health,
             "footprint": list(footprint), "mobile": mobile, "builder": builder, "factory": kind == "factory",
             "extractor": kind == "extractor", "build_range": 128 if kind == "builder" else 0,
-            "build_options": list(build_options), "orders": orders, "weapons": list(weapons)}
+            "build_options": list(build_options), "orders": orders, "weapons": list(weapons),
+            "rank": 1 if kind in ("building", "extractor") else 2 if kind in ("builder", "factory") else 3,
+            "commander": False, "aircraft": False, "transport": False}
     if sensors: out["sensors"] = sensors
     return out
 
@@ -106,6 +108,7 @@ UNIT_TYPES = {
     "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building", los=273),
 }
 UNIT_TYPES["energysolar"]["default_spacing"] = 0  # wie in den Spieldaten; Typen ohne den Wert: Vorgabe 4
+UNIT_TYPES["dyntrainer_strike_base"].update(rank=3, commander=True)
 WEAPONS = {
     "commweapon_beamlaser": {"type": "BeamLaser", "aoe": 12, "color": [0.2, 0.9, 1.0]},
     "shieldraid_laser": {"type": "LaserCannon", "aoe": 8, "color": [1.0, 0.8, 0.2]},
@@ -147,6 +150,7 @@ class Bridge:
         self.units = {u["id"]: u for u in self.scene()}
         self.next_id = 1000
         self.selected, self.states, self.last_descs = None, {}, None  # select; (unit, cmd) -> Wert
+        self.groups = {}  # Einheit -> Kontrollgruppe 0..9
         self.chosen, self.sent_commanders, self.later = None, None, None
         self.choose_start, self.start_at, self.sent_startbox = False, None, None
         self.paused, self.sent_paused = False, False
@@ -260,6 +264,11 @@ class Bridge:
         if radar: return out
         out["hp"] = round(u["hp"], 2)
         if "build" in u: out["build"] = round(u["build"], 2)
+        if vis == "own":  # Kontrollgruppe und Untaetigkeit (fertig, ohne Befehl, Fabrik ohne Bauschlange)
+            if u["id"] in self.groups: out["group"] = self.groups[u["id"]]
+            busy = u.get("queue") if self.types[u["defid"]]["factory"] else \
+                self.orders.get(u["id"]) or u["id"] in self.patrol
+            if not busy and "build" not in u: out["idle"] = True
         if vis in ("own", "ally"):  # Laufzeit-Sensorwerte: nur eigene Allianz und nur Abweichungen
             catalog = self.types[u["defid"]].get("sensors", {})
             changed = {k: v for k, v in u.get("runtime", {}).items() if v != catalog.get(k, 0)}
@@ -348,7 +357,7 @@ class Bridge:
     # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile (None: commander, startpos und pause haben angenommen keine, afk nie); Reihenfolge der
+        """Antwort auf eine Client-Zeile (None: group, commander, startpos und pause haben angenommen keine, afk nie); Reihenfolge der
         Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
@@ -365,6 +374,19 @@ class Bridge:
             descs = self.command_descs()
             self.last_descs = self.desc_key(descs)
             return descs
+        if m.get("msg") == "group":
+            if self.spectator: return error("not_running")
+            number, add = m.get("group"), m.get("add")
+            if not is_integer(number) or not -1 <= number <= 9: return error("bad_param")
+            if not isinstance(add, bool): return error("bad_param")
+            replace = number >= 0 and not add
+            if not self.unit_list(m.get("units"), 0 if replace else 1): return error("bad_units")
+            if replace:
+                self.groups = {u: g for u, g in self.groups.items() if g != number}
+            for uid in self.own([int(i) for i in m["units"]]):
+                if number < 0: self.groups.pop(uid, None)
+                else: self.groups[uid] = int(number)
+            return None
         if m.get("msg") == "commander":
             if not self.window(): return error("no_choice")
             if m.get("commander") not in [o["id"] for o in COMMANDERS]: return error("bad_commander")

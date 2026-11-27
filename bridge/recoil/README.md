@@ -1,4 +1,4 @@
-# Recoil-Bridge (Protokoll v5)
+# Recoil-Bridge (Protokoll v6)
 
 `zkg_bridge.lua` ist ein LuaUI-Widget von Zero-K. Es verbindet sich mit dem Godot-Client auf
 `127.0.0.1:47800`, liefert den Zustand und nimmt Befehle fuer eigene Einheiten an. Vertrag:
@@ -58,6 +58,11 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
   ohne Client oder Eingabe stuft `game_lagmonitor.lua` den Spieler nach 38 s als abwesend ein.
 - `select` setzt die Engine-Auswahl wie die des Clients; `command_descs` nennt dazu Befehle und
   Zustaende, auch widgeteigene (`source: widget`).
+- `group` setzt Kontrollgruppen mit `Spring.SetUnitGroup` (ohne `add` wird die Gruppe vorher ueber
+  `Spring.GetGroupUnits` geleert, `group` -1 loest); fremde Einheiten wirken nie. Die Gruppen fuehrt die
+  Engine, Aenderungen durch Zero-K-Widgets (`unit_start_state.lua`: Fabrikgruppe nach Zero-K-Option, Verwandlung) erscheinen im
+  Snapshot-Feld `group`. `idle` meldet der Snapshot fuer fertige eigene Einheiten ohne Befehl (Fabrik:
+  leere Bauschlange).
 - `build`: Die Engine rastet die Position ein, `status.pos` ist massgeblich. Ein `staticmex` neben
   einem Metallpunkt kann Zero-K verwerfen; der Client sendet die Koordinaten aus `mex_spots`.
 - Reichweite und Gelaende prueft die Bridge nur ueber `Spring.TestBuildOrder`.
@@ -67,7 +72,7 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 - Ereignisse gibt es nur fuer Waffen, die das Zero-K-Gadget beobachtet (Licht- und
   Verzerrungseffekte). Hoechstens 256 je Nachricht, Einschlaege verdraengen Muendungsfeuer.
 - Stau: ueber 256 KiB Sendepuffer entfallen Snapshots, Ereignisse und ungefragte `command_descs`;
-  Antworten auf `command` und `select` gehen weiter raus. Ueber 4 MiB trennt die Bridge.
+  Antworten auf `command`, `select` und `group` gehen weiter raus. Ueber 4 MiB trennt die Bridge.
 - Snapshot-Takt 10 Hz, ab 200 gemeldeten Einheiten 5 Hz.
 
 ## Katalog

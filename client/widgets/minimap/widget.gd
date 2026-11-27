@@ -1,9 +1,11 @@
 extends "res://widgets/host/api_widget.gd"
-# Minimap oben links: Karte (Norden oben), Einheiten in Teamfarbe, Radarkontakte, Kamerarahmen. Links oder
-# Mitte ziehen bewegt die Kamera; Rechtsklick befiehlt; bei Zielwahl oder Platzierung gilt der Linksklick
-# dem Befehl. Gezeichnet wird nur, was sich geaendert hat. Nebel (fog.gdshader): Material der Kartenschicht,
-# solange ein Sichtraster vorliegt und die Einstellung "nebel" an ist. Das Auge neben der Karte zeigt, ob die
-# Minimap Nebel zeichnet (Einstellung an und Nebel nicht mit Ctrl+L aus), und schaltet das.
+# Minimap at the top left or bottom right (setting "on_right", button with the arrows): map (north up),
+# units in team colour, radar contacts, camera frame. Dragging with the left or middle button moves the
+# camera; a right click gives a command; during target selection or placement the left click belongs to the
+# command. Only what changed is redrawn. Fog (fog.gdshader): material of the map layer while a sight raster
+# exists and the setting "nebel" is on. The eye beside the map shows whether the minimap draws fog (setting
+# on and fog not switched off with Ctrl+L) and toggles that. At the bottom right as in ZK "Minimap Right";
+# the buttons then sit left of the map.
 
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
@@ -27,6 +29,8 @@ var map := Control.new()    # Kartenflaeche, schneidet den Kamerarahmen ab
 var ground := Control.new()
 var fog := ShaderMaterial.new()
 var fog_switch := Control.new()  # Nebelknopf, nur mit Sichtraster sichtbar
+var side_switch := Control.new()  # button left/right
+var side_hover := false
 var units := Control.new()
 var view := Control.new()   # Kamerarahmen
 var picture: Texture2D = null
@@ -38,7 +42,6 @@ var held := 0               # Maustaste, die gerade die Kamera zieht
 var hover := false          # Maus ueber dem Nebelknopf
 
 func start() -> void:
-	panel.position = Vector2(MARGIN, MARGIN)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	map.position = Vector2(PAD, PAD)
 	map.clip_contents = true
@@ -57,8 +60,18 @@ func start() -> void:
 	fog_switch.gui_input.connect(_on_switch)
 	fog_switch.mouse_entered.connect(_on_hover.bind(true))
 	fog_switch.mouse_exited.connect(_on_hover.bind(false))
+	side_switch.size = Vector2(SWITCH, SWITCH)
+	side_switch.mouse_filter = Control.MOUSE_FILTER_STOP
+	side_switch.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	panel.theme = Style.tooltip_theme()
+	panel.add_child(side_switch)
+	side_switch.draw.connect(_draw_side)
+	side_switch.gui_input.connect(_on_side)
+	side_switch.mouse_entered.connect(_on_side_hover.bind(true))
+	side_switch.mouse_exited.connect(_on_side_hover.bind(false))
+	api.screen.resized.connect(_place)
 	api.map.sight_changed.connect(_on_sight)
-	api.setting_changed.connect(func(_key): _on_sight())
+	api.setting_changed.connect(_on_setting)
 	panel.draw.connect(_draw_panel)
 	panel.gui_input.connect(_on_input)
 	ground.draw.connect(_draw_ground)
@@ -73,6 +86,10 @@ func start() -> void:
 	api.state.unit_removed.connect(_on_unit)
 	_on_map()
 	_on_game()
+
+func stop() -> void:
+	if api.menu != null:
+		api.menu.corner = 0.0
 
 func _process(delta: float) -> void:
 	if not panel.visible:
@@ -100,13 +117,13 @@ func _on_map() -> void:
 	for layer in [ground, units, view]:
 		layer.size = area
 	panel.size = area + Vector2(PAD, PAD) * 2.0
-	fog_switch.position = Vector2(panel.size.x + SWITCH_GAP, 0)
 	picture = api.map.picture()
 	held = 0
 	dirty = true
 	panel.queue_redraw()
 	ground.queue_redraw()
 	view.queue_redraw()
+	_place()
 	_on_sight()
 
 # Ohne Spiel (nicht verbunden) bleibt die Karte weg.
@@ -115,6 +132,7 @@ func _on_game() -> void:
 	if not panel.visible:
 		held = 0
 	dirty = true
+	_place()
 
 func _on_unit(_id: int) -> void:
 	dirty = true
@@ -122,6 +140,44 @@ func _on_unit(_id: int) -> void:
 func _on_selection() -> void:
 	dirty = true
 	waited = pause  # Auswahl sofort zeigen
+
+# ---- Position
+
+func at_right() -> bool:
+	return api.setting("on_right") == true
+
+func _place() -> void:
+	var right := at_right()
+	var room: Vector2 = panel.get_viewport_rect().size
+	panel.position = (room - panel.size - Vector2(MARGIN, MARGIN)).round() if right else Vector2(MARGIN, MARGIN)
+	var beside := -SWITCH - SWITCH_GAP if right else panel.size.x + SWITCH_GAP
+	fog_switch.position = Vector2(beside, 0)
+	side_switch.position = Vector2(beside, panel.size.y - SWITCH)
+	side_switch.tooltip_text = "Move minimap left" if right else "Move minimap right"
+	if api.menu != null:
+		api.menu.corner = panel.size.x + SWITCH + SWITCH_GAP + MARGIN if right and panel.visible else 0.0
+
+func _on_setting(_key: String) -> void:
+	_place()
+	_on_sight()
+
+func _on_side(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		side_switch.accept_event()
+		var problem: String = api.set_setting("on_right", not at_right())
+		if problem != "":
+			push_warning(problem)
+
+func _on_side_hover(on: bool) -> void:
+	side_hover = on
+	side_switch.queue_redraw()
+
+func _draw_side() -> void:
+	var all := Rect2(Vector2.ZERO, side_switch.size)
+	Style.panel(side_switch, all)
+	if side_hover:
+		Style.box(side_switch, all.grow(-2.0), Style.TILE_HOVER)
+	Style.icon(side_switch, "swap", all.size / 2.0, 7.0, Style.DIM)
 
 # ---- Nebel
 
@@ -197,8 +253,6 @@ func _on_input(event: InputEvent) -> void:
 
 func _press(event: InputEventMouseButton) -> void:
 	var button := event.button_index
-	if button == MOUSE_BUTTON_LEFT and event.ctrl_pressed and OS.get_name() == "macOS":
-		button = MOUSE_BUTTON_RIGHT
 	var at := to_world(event.position)
 	if button == MOUSE_BUTTON_RIGHT:
 		api.intents.map_command(at, unit_at(event.position), event.shift_pressed)

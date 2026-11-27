@@ -69,7 +69,7 @@ func define(action: String, specs: Array, where: String, shift := false) -> Stri
 		defaults.append(binding)
 	for other in actions:
 		if actions[other]["context"] == where:
-			var hit := _clash(defaults, actions[other]["defaults"])
+			var hit := _taken_by(action, defaults, other, actions[other]["defaults"])
 			if hit != "":
 				return "Taste %s im Kontext %s doppelt: %s und %s" % [hit, where, other, action]
 	actions[action] = {"context": where, "defaults": defaults, "bindings": defaults, "shift": shift}
@@ -137,9 +137,11 @@ func label(action: String) -> String:
 func current() -> String:
 	return context.call() if context.is_valid() else "global"
 
-# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Engerer Kontext gewinnt;
-# je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen) und Meta
-# (vorn einreihen). Tasten eines offenen Menues loesen mit Meta keinen Befehl aus.
+# Action for a key press in the current (or given) context, empty if none. With Ctrl (for Escape also with
+# Shift) a binding with exactly these modifiers beats every "Any" binding (Ctrl+X before Any+X,
+# Shift+Escape before Any+Escape). Otherwise the narrower context wins; per context: exact modifiers, then
+# "Any", then for commands the same with Shift (append) and Meta (insert at front). Keys of an open menu
+# never trigger a command with Meta.
 func resolve(event: InputEventKey, where := "") -> String:
 	var live := where == ""
 	if live:
@@ -151,6 +153,9 @@ func resolve(event: InputEventKey, where := "") -> String:
 		var place := event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 		var menu := _find("menue", place, mods, false)
 		if menu == "":
+			var exact := _exact(where, event.keycode, mods)
+			if exact != "":
+				return exact
 			menu = _find("menue", place, mods, true)
 		if menu != "":
 			return menu
@@ -159,6 +164,10 @@ func resolve(event: InputEventKey, where := "") -> String:
 	var codes := [event.keycode]
 	if event.physical_keycode in BRACKETS.values():  # Klammern auch auf anderen Tastaturlayouts
 		codes.append(event.physical_keycode)
+	for code in codes:
+		var exact := _exact(where, code, mods)
+		if exact != "":
+			return exact
 	for code in codes:
 		for ctx in _chain(where):
 			var found := _find(ctx, code, mods, false)
@@ -228,10 +237,15 @@ static func clashes(a: Dictionary, b: Dictionary) -> bool:
 		return a["any"] or a["mods"] == b["mods"]
 	return (b if a["any"] else a)["mods"] == 0
 
-static func _clash(first: Array, second: Array) -> String:
-	for a in first:
-		for b in second:
-			if clashes(a, b):
+# Key bound twice by two actions of one context, otherwise "". Exception: an exact Escape may sit over
+# "cancel" with "Any+Escape"; it then takes precedence, and its widget handles cancelling: it switches the
+# key off while there is something to cancel (enable_key) or cancels itself (menu.shiftescape).
+static func _taken_by(first: String, first_keys: Array, second: String, second_keys: Array) -> String:
+	for a in first_keys:
+		for b in second_keys:
+			var over: bool = a["code"] == KEY_ESCAPE and (first == "cancel" and a["any"] and not b["any"] \
+				or second == "cancel" and b["any"] and not a["any"])
+			if not over and clashes(a, b):
 				return describe(b if a["any"] else a)
 	return ""
 
@@ -239,6 +253,16 @@ static func _chain(where: String) -> Array:
 	if where == "fokus":
 		return ["fokus"]  # Texteingabe: sonst greift keine Taste
 	return ["global"] if where == "global" else [where, "global"]
+
+# Binding with exactly these modifiers including Ctrl (for Escape also including Shift) in a running context,
+# empty without such a modifier or match.
+func _exact(where: String, code: int, mods: int) -> String:
+	if mods & CTRL or code == KEY_ESCAPE and mods & SHIFT:
+		for ctx in _chain(where):
+			var found := _find(ctx, code, mods, false)
+			if found != "":
+				return found
+	return ""
 
 func _find(ctx: String, code: int, mods: int, any: bool, shift_only := false) -> String:
 	for action in actions:
@@ -254,7 +278,7 @@ func _taken(action: String, wanted: Array) -> String:
 	var where: String = actions[action]["context"]
 	for other in actions:
 		if other != action and actions[other]["context"] == where:
-			var hit := _clash(wanted, actions[other]["bindings"])
+			var hit := _taken_by(action, wanted, other, actions[other]["bindings"])
 			if hit != "":
 				return "Taste %s im Kontext %s ist schon mit %s belegt" % [hit, where, other]
 	return ""

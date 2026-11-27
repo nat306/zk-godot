@@ -5,6 +5,7 @@ const TABS := ["economy", "defence", "special", "factory", "units_factory", "uni
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
 const COLUMNS := 6
 const MAX_SENSOR := 100000.0
+const Selection := preload("res://input/selection.gd")
 
 var units := {}    # defid -> Typ (opt. "default_spacing")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
@@ -46,6 +47,7 @@ func load_catalog(msg: Dictionary) -> void:
 			var spacing = t.get("default_spacing")
 			if _num(spacing) and spacing >= 0 and spacing == floorf(spacing):
 				units[defid]["default_spacing"] = int(spacing)
+			Selection.catalog_fields(units[defid], t)
 	var w = msg.get("weapons")
 	if w is Dictionary:
 		for name in w:

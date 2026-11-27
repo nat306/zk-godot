@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from e2e_driver import Bridge, results, verdict
 
-BEAT = b'{"protocol_version":5,"msg":"afk"}'
+BEAT = b'{"protocol_version":6,"msg":"afk"}'
 STATE = re.compile(r"ZKGP afk (\d+) ([01])\s*$", re.M)
 RECEIVED = re.compile(r"Lagmonitor activity playerID,? \d+,? .*?(\d+(?:\.\d+)?)\s*$", re.M)
 
@@ -105,8 +105,8 @@ def run(port, infolog):
             "letzte Meldung %.1f, abwesend ab %d" % (final, back))
     verdict("keine Meldung ohne Zeile", len(received()) == own, str(received()[own:]))
     verdict("keine Fehlerantwort auf afk", not errors, str(errors))
-    r = b.raw(BEAT.replace(b":5,", b":4,"))
-    verdict("afk mit Version 4 abgelehnt", r.get("code") == "bad_version", str(r))
+    r = b.raw(BEAT.replace(b":6,", b":5,"))
+    verdict("afk mit Version 5 abgelehnt", r.get("code") == "bad_version", str(r))
     verdict("Vertrag und Sicht", not b.violations, "; ".join(b.violations))
 
 def main():
