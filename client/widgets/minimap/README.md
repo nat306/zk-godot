@@ -1,0 +1,27 @@
+## Zweck
+
+Uebersicht ueber die ganze Karte oben links im Stil «Glas»: sehen, wo etwas steht, die Kamera dorthin bringen und von dort befehlen.
+
+## ZK-Vorlage
+
+`LuaUI/Widgets/gui_chili_minimap.lua`, Zero-K v1.14.10.3 (Chili Minimap); Zeichnen und Mausbefehle liefert in Zero-K die Engine.
+
+## Funktionen
+
+- Karte mit Norden oben im Seitenverhaeltnis der Karte (hoechstens 223 x 180); Kartenbild aus `assets-extern`, ohne Assets eine ruhige Flaeche.
+- Einheiten als Punkte in der Teamfarbe der Welt, Commander groesser, ausgewaehlte weiss umrandet; Radarkontakte als hohler Kreis.
+- Kamerarahmen: die vier Bildecken auf Hoehe des Blickpunkts, am Kartenrand abgeschnitten.
+- Linksklick oder mittlere Taste, auch gezogen: Kamera dorthin (bei weitem Zoom wie in der Welt zur Mitte hin begrenzt).
+- Rechtsklick (Mac auch Ctrl-Klick) mit Auswahl: Gegner oder Radarkontakt angreifen, beschaedigte eigene reparieren, sonst fahren; Shift haengt an. Laeuft eine Zielwahl oder Platzierung, bricht er sie ab.
+- Bei Zielwahl gilt der Linksklick dem Befehl (Boden oder Einheit), bei Platzierung setzt er das Gebaeude; Shift haelt den Modus.
+- Neu gezeichnet wird hoechstens zehnmal je Sekunde und nur nach Aenderungen, der Rahmen nur bei bewegter Kamera. Ab 2000 Einheiten wird der Abstand groesser (50 us je Einheit: 5000 alle 0,25 s, ab 20000 jede Sekunde); eine geaenderte Auswahl erscheint sofort.
+- Rechte `zustand`, `absichten`, `bilder` (Kartenbild aus dem lokalen Spiel).
+
+## Abweichungen
+
+- Oben links wie im bestaetigten HUD-Entwurf; Zero-K legt die Minimap in der Voreinstellung unten rechts ab. Lage und Groesse sind noch nicht einstellbar.
+- Keine Knopfleiste (Ansichten Nebel, Hoehe, Begehbarkeit, Wirtschaft; Rueckzugsorte, Faehre, Marken, letzte Meldung): die Funktionen dahinter fehlen noch.
+- Noch kein Nebel des Krieges und keine Radar- oder Sichtkreise (die Bridge liefert die Daten noch nicht, ZKG-92).
+- Keine Befehlslinien durch Ziehen auf der Minimap (in Zero-K nur mit `MiniMapFullProxy`), keine Wegpunkte, Pings oder Zeichnungen.
+- Punkte statt Einheitensymbolen; Metallpunkte nur, soweit sie im Kartenbild gemalt sind.
+- Bei Platzierung zeigt die Welt die Vorschau nicht am Punkt der Minimap, und der Klick setzt immer ein einzelnes Gebaeude.

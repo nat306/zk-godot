@@ -22,6 +22,10 @@ const METAL := Color(0.74, 0.84, 0.95)
 const ENERGY := Color(1.0, 0.82, 0.24)
 const GOOD := Color(0.40, 0.92, 0.55)
 const BAD := Color(1.0, 0.43, 0.38)
+const MAP_GROUND := Color(0.10, 0.14, 0.19)      # Minimap ohne Kartenbild
+const MAP_SHADE := Color(0.80, 0.82, 0.86)       # Kartenbild leicht abgedunkelt, damit Punkte tragen
+const MAP_VIEW := Color(1.0, 1.0, 1.0, 0.92)     # Kamerarahmen
+const MAP_SELECTED := Color(1.0, 1.0, 1.0)       # Rand ausgewaehlter Einheiten
 
 const RADIUS := 10        # Flaechen
 const TILE_RADIUS := 6    # Kacheln

@@ -12,6 +12,9 @@ MAX_LINE = 4096
 MAX_UNITS = 256        # Einheiten je Befehl
 MAX_EVENTS = 256       # Ereignisse je Nachricht
 SNAPSHOT_HZ = 10
+SIGHT_TICKS = 3        # Sichtgitter: hoechstens jede dritte Meldung (>= 0.25 s)
+SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+SIGHT_BITS = (("los", 1), ("radar", 2), ("jammer", 4))
 BUILD_STEP = 0.05      # Baufortschritt je Takt (Bauplaetze, Fabriken, repair)
 FIRE_EVERY = 5         # Takte zwischen zwei Schuessen
 DAMAGE = 0.1           # Lebensanteil je Schuss
@@ -56,31 +59,33 @@ def is_integer(v):
 def reject_constant(name):
     raise ValueError(name)  # NaN/Infinity sind kein JSON
 
-def unit_type(human, metal, health, footprint, kind, build_options=(), weapons=()):
-    """kind: mobile, builder (mobiler Bauer), factory, building, extractor."""
+def unit_type(human, metal, health, footprint, kind, build_options=(), weapons=(), **sensors):
+    """kind: mobile, builder (mobiler Bauer), factory, building, extractor; sensors: los, radar, jammer."""
     mobile = kind in ("mobile", "builder")
     builder = kind in ("builder", "factory")
     orders = ["move", "fight", "patrol"] if mobile or kind == "factory" else []
     if weapons: orders.append("attack")
     orders.append("stop")
     if builder: orders.append("repair")
-    return {"human": human, "metal": metal, "energy": metal, "buildtime": metal, "health": health,
+    out = {"human": human, "metal": metal, "energy": metal, "buildtime": metal, "health": health,
             "footprint": list(footprint), "mobile": mobile, "builder": builder, "factory": kind == "factory",
             "extractor": kind == "extractor", "build_range": 128 if kind == "builder" else 0,
             "build_options": list(build_options), "orders": orders, "weapons": list(weapons)}
+    if sensors: out["sensors"] = sensors
+    return out
 
 BUILDINGS = ("staticmex", "energysolar", "factoryshield")
 UNIT_TYPES = {
     "dyntrainer_strike_base": unit_type("Strike Trainer", 1200, 4200, (48, 48), "builder", BUILDINGS,
-                                        ["commweapon_beamlaser"]),
-    "shieldcon": unit_type("Convict", 120, 780, (32, 32), "builder", BUILDINGS),
+                                        ["commweapon_beamlaser"], los=500),
+    "shieldcon": unit_type("Convict", 120, 780, (32, 32), "builder", BUILDINGS, los=375),
     "factoryshield": unit_type("Shieldbot Factory", 600, 4000, (112, 144), "factory",
-                               ["shieldcon", "shieldraid", "shieldriot"]),
-    "shieldraid": unit_type("Bandit", 75, 360, (32, 32), "mobile", weapons=["shieldraid_laser"]),
-    "shieldriot": unit_type("Outlaw", 250, 1400, (32, 32), "mobile", weapons=["shieldriot_blast"]),
-    "cloakraid": unit_type("Glaive", 70, 230, (32, 32), "mobile", weapons=["cloakraid_emg"]),
-    "staticmex": unit_type("Metal Extractor", 85, 600, (48, 48), "extractor"),
-    "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building"),
+                               ["shieldcon", "shieldraid", "shieldriot"], los=273),
+    "shieldraid": unit_type("Bandit", 75, 360, (32, 32), "mobile", weapons=["shieldraid_laser"], los=560),
+    "shieldriot": unit_type("Outlaw", 250, 1400, (32, 32), "mobile", weapons=["shieldriot_blast"], los=400),
+    "cloakraid": unit_type("Glaive", 70, 230, (32, 32), "mobile", weapons=["cloakraid_emg"], los=430),
+    "staticmex": unit_type("Metal Extractor", 85, 600, (48, 48), "extractor", los=273),
+    "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building", los=273),
 }
 WEAPONS = {
     "commweapon_beamlaser": {"type": "BeamLaser", "aoe": 12, "color": [0.2, 0.9, 1.0]},
@@ -605,7 +610,58 @@ class Army(Skirmish):
 def create(scene=None, assets=None, spectator=False):
     if scene == "showcase": return Showcase(assets, spectator)
     if scene == "army": return Army(spectator)
+    if scene == "sight": return Sight(spectator)
     return Skirmish(spectator) if scene == "skirmish" else Bridge(spectator)
+
+def sight_grid(size):
+    """(Zellgroesse, Spalten, Zeilen) wie in der Bridge: Zelle ab 64, hoechstens 128 Zellen je Achse."""
+    cell = 64
+    while max(size) > cell * 128: cell += 32
+    return cell, math.ceil(size[0] / cell), math.ceil(size[1] / cell)
+
+class Sight(Skirmish):
+    """Gefecht mit Sichtraster: zusaetzlich eigenes Radar und eigener Stoersender, der Bauer laeuft
+    Patrouille. Das Raster rechnet Kreise um die Einheiten der eigenen Allianz (ohne Gelaende)."""
+    def __init__(self, spectator=False):
+        super().__init__(spectator)
+        self.types["staticradar"] = unit_type("Radar Tower", 55, 330, (32, 32), "building", los=800, radar=2100)
+        self.types["staticjammer"] = unit_type("Cornea", 420, 900, (48, 48), "building", los=250, jammer=600)
+        for u in (unit(160, "staticradar", "own", 1400, 3500, 50.0),
+                  unit(161, "staticjammer", "own", 700, 3000, 50.0)):
+            self.units[u["id"]] = u
+        self.patrol = {110: [1800.0, 0, 840.0]}
+        self.sight_sent, self.sight_age = None, SIGHT_TICKS
+
+    def hello(self):
+        cell, cols, rows = sight_grid(self.MAP)
+        return {**super().hello(), "sight_grid": {"cell": cell, "size": [cols, rows]}}
+
+    def sight_rows(self):
+        cell, cols, rows = sight_grid(self.MAP)
+        grid = [bytearray(cols + cols % 2) for _ in range(rows)]
+        for u in self.units.values():
+            if u["visibility"] not in ("own", "ally"): continue  # nur die eigene Allianz
+            x, z = u["pos"][0], u["pos"][2]
+            sensors = self.types[u["defid"]].get("sensors", {})
+            for name, bit in SIGHT_BITS:
+                r = sensors.get(name, 0)
+                if not r: continue
+                for row in range(max(0, int((z - r) // cell)), min(rows, int((z + r) // cell) + 1)):
+                    for col in range(max(0, int((x - r) // cell)), min(cols, int((x + r) // cell) + 1)):
+                        if math.hypot((col + 0.5) * cell - x, (row + 0.5) * cell - z) <= r: grid[row][col] |= bit
+        return ["".join(SIGHT_CHARS[8 * g[i] + g[i + 1]] for i in range(0, len(g), 2)) for g in grid]
+
+    def tick(self):
+        """Wie Bridge.tick; das erste Mal das volle Raster, dann nur geaenderte Zeilen."""
+        out = super().tick()
+        self.sight_age += 1
+        if self.sight_age >= SIGHT_TICKS:
+            now, old = self.sight_rows(), self.sight_sent
+            changed = [[i, t] for i, t in enumerate(now) if old is None or old[i] != t]
+            if changed:
+                next(m for m in out if m["msg"] == "snapshot")["sight"] = {"rows": changed, "full": old is None}
+                self.sight_sent, self.sight_age = now, 0
+        return out
 
 def connect(port, wait):
     """Verbindet zum lauschenden Client; versucht es bis zu wait Sekunden erneut."""
@@ -655,8 +711,9 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase", "skirmish", "army"],
-                    help="Bildszene, Gefecht bzw. grosse Gruppe auf Red Comet statt der Grundszene")
+    ap.add_argument("--scene", choices=["showcase", "skirmish", "army", "sight"],
+                    help="Bildszene, Gefecht, grosse Gruppe bzw. Gefecht mit Sichtraster auf Red Comet "
+                         "statt der Grundszene")
     ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene showcase")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")

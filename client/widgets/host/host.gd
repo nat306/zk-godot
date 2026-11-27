@@ -8,6 +8,7 @@ const Manifest := preload("res://widgets/host/manifest.gd")
 const Api := preload("res://widgets/host/api.gd")
 const ApiState := preload("res://widgets/host/api_state.gd")
 const ApiIntents := preload("res://widgets/host/api_intents.gd")
+const ApiMap := preload("res://widgets/host/api_map.gd")
 const ApiWidget := preload("res://widgets/host/api_widget.gd")
 const ROOT := "res://widgets"
 const NO_WIDGET := ["host", "shared"]
@@ -177,6 +178,7 @@ func _api(id: String, manifest: Dictionary) -> Api:
 	api.screen.set_anchors_preset(Control.PRESET_FULL_RECT)
 	if "zustand" in rights and state != null:
 		api.state = ApiState.new(state)
+		api.map = ApiMap.new(state, world, "bilder" in rights)
 	if "absichten" in rights and controls != null:
 		api.intents = ApiIntents.new(state, controls, commands)
 	if "welt" in rights and world != null:
