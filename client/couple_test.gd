@@ -5,6 +5,7 @@ extends "res://play_test.gd"
 
 const FACTORY_DEF := "factoryshield"
 const RAIDER_DEF := "shieldraid"
+const SITE_DEF := "energyfusion"  # baut lange, grosse Grundflaeche
 
 var tally := {"PASS": 0, "FAIL": 0, "UNGEPRUEFT": 0}
 var flag := ""
@@ -122,6 +123,7 @@ func _run() -> void:
 	_verdict("ressourcen_anzeige", eco.has("metal") and eco.has("energy") and main.resources.visible, str(eco))
 	await _move()
 	await _ground_attack()
+	await _resume()
 	var factory := await _build(FACTORY_DEF, "factory", _ring(start + Vector3(0, 0, 160 if start.z < 2048 else -160)))
 	await _mex()
 	await _build("energysolar", "economy", _ring(start + Vector3(-220, 0, 0)))
@@ -236,6 +238,85 @@ func _build(def: String, tab: String, spots: Array) -> int:
 	_verdict(name, done, "angenommen nach %d Versuch(en), Baustelle=%s fertig=%s offene Ziele=%s" % [tries, seen, done,
 		state.orders.get(com, []).size()])
 	return fresh.call()[0] if done else -1
+
+# Abgebrochene Baustelle (Nutzertest 26.11.): Rechtsklick und Reparieren-Befehl muessen den Bau fortsetzen,
+# wo immer der Klick die Grundflaeche trifft, auch an der Kante zum Bauer.
+func _resume() -> void:
+	var away := Vector3(0, 0, -300 if start.z < 2048 else 300)
+	state.select([com])
+	await _frames(5)
+	await _tile(panel.tab_tiles, "economy")
+	await _frames(5)
+	var old := _of(["own"], SITE_DEF)
+	var fresh := func(): return _of(["own"], SITE_DEF).filter(func(id): return not id in old)
+	for spot in _ring(start + away):
+		if not controls.placement.active():
+			if not panel.build_tiles.has(SITE_DEF):
+				break
+			await _tile(panel.build_tiles, SITE_DEF)
+		await _look(spot, 900.0)
+		_motion(_screen_of(spot))
+		await _frames()
+		if not controls.placement.valid:
+			continue
+		var before := sent.size()
+		await _click(_screen_of(spot))
+		if await _answered(_sent_since(before, "build")):
+			break
+	controls.cancel_mode()
+	var growing := await _wait(func(): return not fresh.call().is_empty() \
+		and state.units[fresh.call()[0]].get("build", 0.0) >= 0.03, 90.0)
+	if not _verdict("baustelle_begonnen", growing, "%s %s" % [fresh.call(), rejected]):
+		return
+	var site: int = fresh.call()[0]
+	await _halt(site)
+	var half: Vector2 = state.catalog.info(SITE_DEF)["footprint"] * 0.5
+	var center: Vector3 = state.position_of(site)
+	var toward: Vector3 = state.position_of(com) - center
+	var edge := Vector3(clampf(toward.x, -half.x * 0.85, half.x * 0.85), 0,
+		clampf(toward.z, -half.y * 0.85, half.y * 0.85))
+	var points := {"mitte": Vector3.ZERO, "kante_zum_bauer": edge,
+		"ecke_1": Vector3(-half.x, 0, -half.y), "ecke_2": Vector3(half.x, 0, -half.y),
+		"ecke_3": Vector3(half.x, 0, half.y), "ecke_4": Vector3(-half.x, 0, half.y)}
+	for key in points:
+		if key.begins_with("ecke"):
+			points[key] *= 0.85
+	print("KOPPLUNG INFO Baustelle %d bei %s, Grundflaeche %s, Bauer bei %s" % [site, center, half * 2,
+		state.position_of(com)])
+	for mode in ["rechtsklick", "reparieren"]:
+		for key in points:
+			state.select([com])
+			await _frames(3)
+			await _look(center, 900.0)
+			if mode == "reparieren":
+				await _tile(panel.order_tiles, "repair")
+			var before := sent.size()
+			var at := _screen_of(center + points[key])
+			await _click(at, MOUSE_BUTTON_RIGHT if mode == "rechtsklick" else MOUSE_BUTTON_LEFT)
+			var made: Array = sent.slice(before)
+			var good: bool = made.size() == 1 and made[0]["type"] == "repair" and made[0].get("target_unit") == site
+			_verdict("baustelle_%s_%s" % [mode, key], good, "gesendet=%s getroffen=%d" % [
+				made.map(func(m): return [m["type"], m.get("target_unit")]), view.pick(at)])
+			controls.cancel_mode()
+			if good and key == "mitte":
+				var ok := await _answered(made[0])
+				var from: float = state.units.get(site, {}).get("build", 1.0)
+				var grew := await _wait(func(): return state.units.get(site, {}).get("build", 1.0) >= from + 0.03, 40.0)
+				_verdict("baustelle_%s_baut_weiter" % mode, ok and grew,
+					"angenommen=%s %.3f -> %.3f" % [ok, from, state.units.get(site, {}).get("build", 1.0)])
+			await _halt(site)
+
+# Bauer anhalten; der Baufortschritt steht danach.
+func _halt(site: int) -> void:
+	state.select([com])
+	await _frames(3)
+	var before := sent.size()
+	await _key(KEY_X)
+	await _answered(_sent_since(before, "stop"))
+	await _sleep(1.0)
+	var from: float = state.units.get(site, {}).get("build", 1.0)
+	await _sleep(1.5)
+	_check(state.units.get(site, {}).get("build", 1.0) <= from, "Baustelle %d steht nach Halt" % site)
 
 func _mex() -> void:
 	var list: Array = state.catalog.spots.duplicate()

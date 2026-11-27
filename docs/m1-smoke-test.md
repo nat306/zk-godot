@@ -21,7 +21,7 @@ return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFir
 
 1. Widget nach `<Datenordner>/LuaUI/Widgets/zkg_bridge.lua` kopieren, `ZK_data.lua` wie oben.
 2. Startskript mit `[AI0] { Name=CAI1; ShortName=CAI; Team=1; Host=0; }` (nicht `LuaAI=` im TEAM-Block: Match endet bei Frame 0).
-3. Zuerst den Client starten: `godot --headless --path client`, dann `spring-headless --write-dir <Datenordner> <Startskript>`. Die Engine braucht etwa 4,8 GB RAM. Der automatische Kopplungstest (Protokoll v1) macht beides selbst: `tests/couple_run.py`, siehe `tests/README.md`.
+3. Zuerst den Client starten: `godot --headless --path client`, dann `spring-headless --write-dir <Datenordner> <Startskript>`. Die Engine braucht etwa 4,8 GB RAM. Der automatische Kopplungstest (Protokoll v2) macht beides selbst: `tests/couple_run.py`, siehe `tests/README.md`.
 4. Negativfaelle gegen die echte Bridge: `python3 -B tests/e2e_driver.py` statt Godot (oder `tests/couple_run.py driver`).
 
 ## Mac

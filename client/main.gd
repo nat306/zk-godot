@@ -1,6 +1,6 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v1); -- --port=<Nummer> fuer Tests.
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v2); -- --port=<Nummer> fuer Tests.
 # Widgets (widgets/<id>/) und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
 # Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)

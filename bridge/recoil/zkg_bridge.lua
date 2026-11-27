@@ -1,6 +1,7 @@
--- ZKG Bridge (Protokoll v1, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v2, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
--- status, error; nimmt command fuer eigene Einheiten an. Nur LuaUI, nichts Synchronisiertes.
+-- command_descs, status, error; nimmt command und select fuer eigene Einheiten an. Nur LuaUI,
+-- nichts Synchronisiertes.
 -- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 
 function widget:GetInfo()
@@ -18,12 +19,13 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 1
+local PROTOCOL_VERSION = 2
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
 local MANY_UNITS = 200
 local MEX_INTERVAL = 1.0
+local DESC_INTERVAL = 0.5             -- command_descs: Aenderungen der Auswahl
 local RECONNECT_INTERVAL = 2.0
 
 local MAX_LINE = 4096                 -- laengste Client-Zeile
@@ -38,6 +40,10 @@ local MAX_SEQ = 2 ^ 53
 local MAX_UNITS = 256                 -- Einheiten je Befehl
 local MAX_COUNT = 100                 -- factory count
 local MAX_EVENTS = 256                -- Ereignisse je Nachricht
+local MAX_PARAMS = 8                  -- Parameter je cmd
+local MAX_DESCS = 128                 -- Eintraege je command_descs
+local MAX_TEXT = 256                  -- Bytes je Name, Tooltip, Zustandstext
+local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 
 local client = nil
 local connecting = false
@@ -56,6 +62,8 @@ local seenIds, idRing, idPos = {}, {}, 0
 local catalogSent, mexSent = false, false
 local lastGame = nil                  -- zuletzt gemeldeter Spielzustand
 local winners = nil                   -- nur wenn GameOver in dieser Verbindung kam
+local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
+local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
 -- Spieldaten, einmal je Widget-Lauf
@@ -79,6 +87,7 @@ local function resetSession()
   seenIds, idRing, idPos = {}, {}, 0
   catalogSent, mexSent = false, false
   lastGame, winners = nil, nil
+  mirrored, lastDescs, sinceDescs = nil, nil, 0
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sinceStatus, sinceSnapshot, sinceMex = 0, 0, 0
 end
@@ -180,7 +189,11 @@ local function jsonDecode(text)
       local close = isObject and "}" or "]"
       local result, n = {}, 0
       pos = pos + 1; skip()
-      if text:sub(pos, pos) == close then pos = pos + 1; return result end
+      if text:sub(pos, pos) == close then
+        if not isObject then result.n = 0 end  -- leere Liste: select ohne Einheiten
+        pos = pos + 1
+        return result
+      end
       while true do
         if isObject then
           skip()
@@ -777,6 +790,198 @@ local function sendEvents()
 end
 
 ---------------------------------------------------------------------------
+-- Auswahl (ADR 0011 W12) und Befehlskatalog
+---------------------------------------------------------------------------
+
+local function isUnitID(n) return isInteger(n) and n >= 0 and n < Game.maxUnits end
+
+local function isOwnAlive(unitID, team)
+  return isUnitID(unitID) and Spring.GetUnitTeam(unitID) == team and not Spring.GetUnitIsDead(unitID)
+end
+
+local function ownUnits(ids)
+  local team, list = ownTeam(), {}
+  for _, unitID in ipairs(ids) do
+    if team and isOwnAlive(unitID, team) then list[#list + 1] = unitID end
+  end
+  return list
+end
+
+local function isSelected(ids)
+  local current = Spring.GetSelectedUnits() or {}
+  if #current ~= #ids then return false end
+  local set = {}
+  for _, unitID in ipairs(current) do set[unitID] = true end
+  for _, unitID in ipairs(ids) do
+    if not set[unitID] then return false end
+  end
+  return true
+end
+
+local function callHandler(name)
+  if not widgetHandler[name] then return end
+  local ok, err = pcall(widgetHandler[name], widgetHandler)
+  if not ok then Spring.Echo("ZKG Bridge: " .. name .. "-Fehler: " .. tostring(err)) end
+end
+
+-- Setzt die Engine-Auswahl und stellt SelectionChanged sofort zu (sonst erst beim naechsten
+-- CommandsChanged, und CommandNotify saehe den alten Stand der Widgets). Die Rangfilterung von
+-- ZK soll die Auswahl des Clients nicht verkleinern; ersetzt ein Widget sie doch, gilt unsere.
+local function applySelection(ids)
+  Spring.SelectUnitArray(ids)
+  if #ids > 0 and WG and WG.SelectMapIgnoringRank then
+    local map = {}
+    for _, unitID in ipairs(ids) do map[unitID] = true end
+    pcall(WG.SelectMapIgnoringRank, map, false)
+  end
+  callHandler("UpdateSelection")
+  if not isSelected(ids) then Spring.SelectUnitArray(ids) end
+end
+
+local function restoreSelection()
+  if mirrored then applySelection(ownUnits(mirrored)) end
+end
+
+local CMD_TYPE_NAMES = {}
+for name, value in pairs(CMDTYPE or {}) do
+  if type(name) == "string" and type(value) == "number" then CMD_TYPE_NAMES[value] = name:lower() end
+end
+
+-- Engine- und Widgettexte: Farbcodes raus, nur gueltiges UTF-8, hoechstens MAX_TEXT Bytes.
+local function cleanText(s)
+  s = tostring(s or ""):gsub("\255...", ""):gsub("\254........", ""):gsub("\008", "")
+  local parts, size, i = {}, 0, 1
+  while i <= #s do
+    local b = s:byte(i)
+    local n = (b < 128 and 1) or (b >= 194 and b <= 223 and 2) or (b >= 224 and b <= 239 and 3)
+      or (b >= 240 and b <= 244 and 4) or nil
+    for k = 1, (n or 1) - 1 do
+      local c = s:byte(i + k)
+      if not c or c < 128 or c > 191 then n = nil; break end
+    end
+    local part = n and s:sub(i, i + n - 1) or "?"
+    if size + #part > MAX_TEXT then break end
+    parts[#parts + 1] = part
+    size = size + #part
+    i = i + (n or 1)
+  end
+  return table.concat(parts)
+end
+
+-- Aktueller Wert und Zustandstexte eines Zustandsknopfs, sonst nil.
+local function stateOf(desc)
+  if desc.type ~= CMDTYPE.ICON_MODE or type(desc.params) ~= "table" or #desc.params < 2 then return nil end
+  local value = tonumber(desc.params[1])
+  if not value then return nil end
+  local labels = {}
+  for i = 2, #desc.params do labels[#labels + 1] = cleanText(desc.params[i]) end
+  return value, labels
+end
+
+local function unitDesc(unitID, cmdID)
+  local index = Spring.FindUnitCmdDesc(unitID, cmdID)
+  if not index then return nil end
+  local list = Spring.GetUnitCmdDescs(unitID, index, index)
+  return list and list[1]
+end
+
+-- Widgeteigene Knoepfe (CommandsChanged) fehlen in GetUnitCmdDescs; sie gelten fuer die
+-- aktuelle Engine-Auswahl.
+local function widgetDescs()
+  callHandler("CommandsChanged")
+  local list, byID = {}, {}
+  for _, desc in ipairs(widgetHandler.customCommands or {}) do
+    if type(desc) == "table" and isInteger(desc.id) and desc.id >= 0 and not byID[desc.id] then
+      byID[desc.id] = desc
+      list[#list + 1] = desc
+    end
+  end
+  return list, byID
+end
+
+local function collectDescs(units)
+  local order, byID = {}, {}
+  local function entry(desc, source)
+    local e = byID[desc.id]
+    if not e then
+      e = { desc = desc, source = source, units = {} }
+      e.value, e.labels = stateOf(desc)
+      byID[desc.id] = e
+      order[#order + 1] = e
+    end
+    return e
+  end
+  for _, unitID in ipairs(units) do
+    for _, desc in ipairs(Spring.GetUnitCmdDescs(unitID) or {}) do
+      -- Negative IDs sind Bauoptionen: die stehen im Katalog (build_options).
+      if isInteger(desc.id) and desc.id >= 0 then
+        local e = entry(desc, "unit")
+        if not desc.disabled then
+          e.units[#e.units + 1] = unitID
+          local value = stateOf(desc)
+          if #e.units == 1 then e.value = value elseif value ~= e.value then e.mixed = true end
+        end
+      end
+    end
+  end
+  if #units > 0 then
+    for _, desc in ipairs((widgetDescs())) do
+      if not byID[desc.id] then
+        local e = entry(desc, "widget")
+        if not desc.disabled then e.units = units end
+      end
+    end
+  end
+  return order
+end
+
+local function numberList(list)
+  local items = {}
+  for i, n in ipairs(list) do items[i] = jsonNum(n) end
+  return jsonList(items)
+end
+
+local function descJson(e)
+  local desc = e.desc
+  local fields = {
+    field("id", jsonNum(desc.id)),
+    field("name", jsonStr(cleanText(desc.name))),
+    field("action", jsonStr(cleanText(desc.action))),
+    field("type", jsonStr(CMD_TYPE_NAMES[desc.type] or "unknown")),
+    field("tooltip", jsonStr(cleanText(desc.tooltip))),
+    field("hidden", jsonBool(desc.hidden)),
+    field("disabled", jsonBool(#e.units == 0)),
+    field("source", jsonStr(e.source)),
+    field("units", numberList(e.units)),
+  }
+  if e.value and e.labels then
+    fields[#fields + 1] = field("states", jsonStrList(e.labels))
+    fields[#fields + 1] = field("value", jsonNum(e.value))
+    fields[#fields + 1] = field("mixed", jsonBool(e.mixed))
+  end
+  return jsonObj(fields)
+end
+
+-- Befehlskatalog der gespiegelten Auswahl: nach jedem select, sonst nur bei Aenderung.
+-- force ist die Antwort auf select und geht immer raus, auch bei vollem Sendepuffer (wie status und
+-- error; Grenze ist OUT_HARD). Nur die ungefragten Aenderungsmeldungen warten.
+local function sendDescs(force)
+  if not force and (not mirrored or not catalogSent or #outbuf > OUT_SOFT) then return end
+  local units = ownUnits(mirrored)
+  local commands = {}
+  for i, e in ipairs(collectDescs(units)) do
+    if i > MAX_DESCS then break end
+    commands[i] = descJson(e)
+  end
+  local body = { field("units", numberList(units)), field("commands", jsonList(commands)) }
+  local key = table.concat(body, ",")
+  if not force and key == lastDescs then return end
+  lastDescs = key
+  table.insert(body, 1, field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))))
+  queueLine(message("command_descs", body))
+end
+
+---------------------------------------------------------------------------
 -- Befehle
 ---------------------------------------------------------------------------
 
@@ -791,12 +996,19 @@ local ENGINE_CMD = { move = "MOVE", fight = "FIGHT", patrol = "PATROL", attack =
                      stop = "STOP", repair = "REPAIR" }
 local NEEDS_GROUND = { move = true, fight = true, patrol = true }
 local COMMAND_TYPES = { move = true, fight = true, patrol = true, attack = true, stop = true,
-                        repair = true, build = true, factory = true }
+                        repair = true, build = true, factory = true, cmd = true }
+-- Typen, die der Client auch per Rechtsklick auf die Karte sendet: sie tragen dann "right", damit
+-- ZK-Widgets ihn erkennen (cmd_no_duplicate_orders.lua).
+local RIGHT_TYPES = { move = true, fight = true, patrol = true, attack = true, repair = true }
+-- Befehlstypen, deren einzelner Parameter eine Einheit bezeichnen kann.
+local UNIT_TARGET_TYPES = {}
+for _, name in ipairs({ "ICON_UNIT", "ICON_UNIT_OR_MAP", "ICON_UNIT_OR_AREA",
+                        "ICON_UNIT_FEATURE_OR_AREA", "ICON_UNIT_OR_RECTANGLE" }) do
+  if CMDTYPE[name] then UNIT_TARGET_TYPES[CMDTYPE[name]] = true end
+end
 
-local function isUnitID(n) return isInteger(n) and n >= 0 and n < Game.maxUnits end
-
-local function parseUnits(list)
-  if type(list) ~= "table" or type(list.n) ~= "number" or list.n < 1 or list.n > MAX_UNITS then return nil end
+local function parseUnits(list, least)
+  if type(list) ~= "table" or type(list.n) ~= "number" or list.n < least or list.n > MAX_UNITS then return nil end
   local ids, seen = {}, {}
   for i = 1, list.n do
     local id = list[i]
@@ -811,6 +1023,17 @@ local function parseTarget(t)
   if type(t) ~= "table" or t.n ~= 3 or not (isFinite(t[1]) and isFinite(t[2]) and isFinite(t[3])) then return nil end
   if t[1] < 0 or t[1] > Game.mapSizeX or t[3] < 0 or t[3] > Game.mapSizeZ then return nil end
   return t[1], t[2], t[3]
+end
+
+local function parseParams(list)
+  if list == nil then return {} end
+  if type(list) ~= "table" or type(list.n) ~= "number" or list.n > MAX_PARAMS then return nil end
+  local params = {}
+  for i = 1, list.n do
+    if not isFinite(list[i]) then return nil end
+    params[i] = list[i]
+  end
+  return params
 end
 
 -- Nur gemeldete Ziele: repair eigene und verbuendete, attack Gegner in Sicht oder Radar.
@@ -855,14 +1078,15 @@ end
 
 -- Wie ZK (GiveNotifyingOrder): erst alle Widgets fragen; selbst ausgeben nur, wenn keines
 -- den Befehl uebernimmt. Die Widgets lesen die Einheiten aus der Engine-Auswahl.
--- Rueckgabe: uebernommen, Optionen fuer die eigene Ausgabe. Ein Fehler zaehlt als nicht uebernommen.
+-- Rueckgabe: uebernommen, Optionen fuer die eigene Ausgabe. nil bei einem Fehler: ein Widget kann
+-- dann schon befohlen haben, deshalb gibt die Bridge nicht selbst aus (keine Doppelwirkung).
 local function notifyWidgets(cmdID, params, coded)
   if not widgetHandler.CommandNotify then return false, coded end
   local options = commandOptions(coded)
   local ok, taken = pcall(widgetHandler.CommandNotify, widgetHandler, cmdID, params, options)
   if not ok then
     Spring.Echo("ZKG Bridge: CommandNotify-Fehler: " .. tostring(taken))
-    return false, coded
+    return nil
   end
   return taken and true or false, options.coded
 end
@@ -885,7 +1109,7 @@ local function handleCommand(msg)
   if not myTeam or phase() ~= "running" then
     return sendError("not_running", "Befehle nur im laufenden Spiel und nicht als Zuschauer", id)
   end
-  local ids = parseUnits(msg.units)
+  local ids = parseUnits(msg.units, 1)
   if not ids then return sendError("bad_units", "units: 1-256 verschiedene ganze Zahlen ab 0", id) end
 
   local ground = NEEDS_GROUND[kind] or kind == "build"
@@ -912,7 +1136,12 @@ local function handleCommand(msg)
     buildDef = type(msg.def) == "string" and UnitDefNames[msg.def]
     if not buildDef then return sendError("bad_def", "def fehlt oder ist unbekannt", id) end
   end
-  local flags = kind == "factory" and { "queue", "remove", "front" } or { "queue" }
+  if kind == "cmd" and not (isInteger(msg.cmd) and msg.cmd >= 0 and msg.cmd < 2 ^ 31) then
+    return sendError("bad_cmd", "cmd: Befehls-ID als ganze Zahl ab 0", id)
+  end
+  local flags = (kind == "factory" and { "queue", "remove", "front" })
+    or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right" })
+    or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
   for _, name in ipairs(flags) do
     if msg[name] ~= nil and type(msg[name]) ~= "boolean" then
       return sendError("bad_param", name .. " muss ein bool sein", id)
@@ -928,23 +1157,77 @@ local function handleCommand(msg)
     return sendError("bad_param", "count: 1 bis 100", id)
   end
 
+  local cmdParams
+  if kind == "cmd" then
+    cmdParams = parseParams(msg.params)
+    if not cmdParams then
+      return sendError("bad_param", "params: hoechstens " .. MAX_PARAMS .. " endliche Zahlen", id)
+    end
+  end
+
   -- Gleiche Antwort fuer fremde, unsichtbare und nicht vorhandene Einheiten.
-  local own, able, skipped = 0, {}, {}
+  local own, able, skipped = {}, {}, {}
   for _, unitID in ipairs(ids) do
     local usable = false
-    if isUnitID(unitID) and Spring.GetUnitTeam(unitID) == myTeam and not Spring.GetUnitIsDead(unitID) then
-      own = own + 1
-      usable = capable(unitID, kind, buildDef and buildDef.id)
+    if isOwnAlive(unitID, myTeam) then
+      own[#own + 1] = unitID
+      if kind == "cmd" then
+        local desc = unitDesc(unitID, msg.cmd)
+        usable = desc ~= nil and not desc.disabled
+      else
+        usable = capable(unitID, kind, buildDef and buildDef.id)
+      end
     end
     if usable then able[#able + 1] = unitID else skipped[#skipped + 1] = unitID end
   end
+  -- Widgeteigener Befehl: kein Eintrag an den Einheiten, nur ein Widget kann ihn ausfuehren.
+  local widgetDesc
+  if kind == "cmd" and #able == 0 and #own > 0 then
+    applySelection(own)
+    local _, byID = widgetDescs()
+    local desc = byID[msg.cmd]
+    if desc and not desc.disabled then
+      widgetDesc = desc
+      able, skipped = own, {}
+      for _, unitID in ipairs(ids) do
+        if not contains(own, unitID) then skipped[#skipped + 1] = unitID end
+      end
+    else
+      restoreSelection()
+    end
+  end
   if #able == 0 then
-    if own > 0 then return sendError("not_capable", "keine eigene Einheit kann den Befehl", id) end
+    if #own > 0 then return sendError("not_capable", "keine eigene Einheit kann den Befehl", id) end
     return sendError("not_own_unit", "keine eigene Einheit in units", id)
   end
 
+  -- Ab hier kann bei widgeteigenen Befehlen die Auswahl schon umgestellt sein.
+  local function reject(code, text)
+    if widgetDesc then restoreSelection() end
+    return sendError(code, text, id)
+  end
+
   local params = {}
-  if kind == "build" then
+  local options = { queue = msg.queue, alt = msg.alt, ctrl = msg.ctrl, meta = msg.meta, right = msg.right }
+  local isState = false
+  if kind == "cmd" then
+    local desc = widgetDesc or unitDesc(able[1], msg.cmd)
+    params = cmdParams
+    local _, labels = stateOf(desc)
+    if labels then
+      -- Zustaende sind absolute Zielwerte; Optionen wuerden ZK die Richtung drehen lassen.
+      isState = true
+      local value = params[1]
+      if #params ~= 1 or not (isInteger(value) and value >= 0 and value < #labels)
+        or msg.alt or msg.ctrl or msg.meta or msg.right then
+        return reject("bad_value", "Zustand: params [Wert 0 bis " .. (#labels - 1) .. "], ohne alt/ctrl/meta/right")
+      end
+      if msg.cmd == CMD_RETREAT and value == 0 then options.right = true end
+    elseif UNIT_TARGET_TYPES[desc.type] and #params == 1 and isUnitID(params[1])
+      and not visibilityOf(params[1], myTeam, Spring.GetMyAllyTeamID()) then
+      return reject("bad_target_unit", "kein erlaubtes sichtbares Ziel")
+    end
+  elseif kind == "build" then
     x, y, z = Spring.Pos2BuildPos(buildDef.id, x, Spring.GetGroundHeight(x, z), z, facing)
     if not x or Spring.TestBuildOrder(buildDef.id, x, y, z, facing) == 0 then
       return sendError("build_blocked", "Bauplatz nicht bebaubar", id)
@@ -956,41 +1239,76 @@ local function handleCommand(msg)
     params = { x, Spring.GetGroundHeight(x, z), z }
   end
 
-  local engineID = buildDef and -buildDef.id or CMD[ENGINE_CMD[kind]]
-  local steps = { msg.queue and CMD.OPT_SHIFT or 0 }
+  local engineID
+  if kind == "cmd" then engineID = msg.cmd
+  else engineID = buildDef and -buildDef.id or CMD[ENGINE_CMD[kind]] end
+  local coded = 0
+  for _, name in ipairs({ "alt", "ctrl", "meta", "right" }) do
+    if kind == "cmd" and options[name] then coded = coded + CMD["OPT_" .. name:upper()] end
+  end
+  if msg.right and RIGHT_TYPES[kind] then coded = coded + CMD.OPT_RIGHT end
+  if msg.queue then coded = coded + CMD.OPT_SHIFT end
+  local steps = { coded }
   if kind == "factory" then
     steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
   end
-  -- Auswahl spiegeln (W12): die Engine-Auswahl sind danach genau die Einheiten dieses Befehls.
-  Spring.SelectUnitArray(able)
-  local reached = {}
-  for _, coded in ipairs(steps) do
-    local taken, options = notifyWidgets(engineID, params, coded)
-    if taken then
+  -- Auswahl spiegeln (W12): waehrend des Befehls sind genau seine Einheiten gewaehlt, danach
+  -- wieder die Auswahl des Clients.
+  -- Zustaende: ZK merkt sich kurz den letzten Wert und zaehlt dann weiter, statt den Zielwert zu
+  -- nehmen; eine neu aufgebaute Auswahl verwirft diesen Merker.
+  if isState then applySelection({}) end
+  applySelection(able)
+  local reached, takenByWidget, failed = {}, false, false
+  for _, stepOptions in ipairs(steps) do
+    local taken, ownOptions = notifyWidgets(engineID, params, stepOptions)
+    if taken == nil then
+      failed = true
+      break
+    elseif taken then
+      takenByWidget = true
       Spring.Echo("ZKG Bridge: Befehl " .. id .. " von einem Widget uebernommen")
+    elseif not widgetDesc then
+      for _, unitID in ipairs(able) do
+        if Spring.GiveOrderToUnit(unitID, engineID, params, ownOptions) then reached[unitID] = true end
+      end
     end
-    for _, unitID in ipairs(able) do
-      -- Uebernommen heisst: nicht noch einmal ausgeben (sonst Doppelwirkung).
-      if taken or Spring.GiveOrderToUnit(unitID, engineID, params, options) then reached[unitID] = true end
-    end
+  end
+  restoreSelection()
+  if failed then
+    -- factory: fruehere Schritte kann die Bridge schon selbst ausgegeben haben.
+    return sendError("widget_error", next(reached)
+      and "Widgetfehler: Teil schon ausgegeben, Rest nicht, Wirkung unbekannt"
+      or "Widgetfehler: nicht selbst ausgegeben, Wirkung unbekannt", id)
   end
   local done = 0
   for _, unitID in ipairs(able) do
-    if reached[unitID] then done = done + 1 else skipped[#skipped + 1] = unitID end
+    if reached[unitID] then done = done + 1
+    elseif not takenByWidget then skipped[#skipped + 1] = unitID end
   end
-  if done == 0 then return sendError("order_rejected", "Engine lehnt den Befehl ab", id) end
+  if done == 0 and not takenByWidget then
+    return sendError("order_rejected", widgetDesc and "kein Widget hat den Befehl uebernommen"
+      or "Engine lehnt den Befehl ab", id)
+  end
 
+  -- Uebernimmt ein Widget, ist unbekannt, welche Einheit einen Befehl bekam: dann nur offered.
   local fields = {
     field("text", jsonStr("accepted")), field("command_id", jsonStr(id)),
-    field("frame", jsonNum(Spring.GetGameFrame())), field("units", jsonNum(done)),
+    field("frame", jsonNum(Spring.GetGameFrame())),
+    field("via", jsonStr(takenByWidget and "widget" or "engine")),
+    takenByWidget and field("offered", jsonNum(#able)) or field("units", jsonNum(done)),
   }
-  if #skipped > 0 then
-    local list = {}
-    for i, unitID in ipairs(skipped) do list[i] = jsonNum(unitID) end
-    fields[#fields + 1] = field("skipped", jsonList(list))
-  end
+  if #skipped > 0 then fields[#fields + 1] = field("skipped", numberList(skipped)) end
   if kind == "build" then fields[#fields + 1] = field("pos", jsonPos(x, y, z)) end
   queueLine(message("status", fields))
+end
+
+local function handleSelect(msg)
+  if not ownTeam() then return sendError("not_running", "Zuschauer waehlen nichts") end
+  local ids = parseUnits(msg.units, 0)
+  if not ids then return sendError("bad_units", "units: 0-256 verschiedene ganze Zahlen ab 0") end
+  mirrored = ownUnits(ids)
+  applySelection(mirrored)
+  sendDescs(true)
 end
 
 local function handleLine(line)
@@ -1001,8 +1319,9 @@ local function handleLine(line)
   if msg.protocol_version ~= PROTOCOL_VERSION then
     return sendError("bad_version", "protocol_version muss " .. PROTOCOL_VERSION .. " sein")
   end
-  if msg.msg ~= "command" then return sendError("bad_message", "nur command ist erlaubt") end
-  handleCommand(msg)
+  if msg.msg == "command" then return handleCommand(msg) end
+  if msg.msg == "select" then return handleSelect(msg) end
+  sendError("bad_message", "nur command und select sind erlaubt")
 end
 
 local function receive()
@@ -1106,6 +1425,11 @@ function widget:Update(dt)
       if sinceSnapshot >= snapshotInterval then sinceSnapshot = 0 end -- kein Nachholen
       sendSnapshot()
       sendEvents()
+    end
+    sinceDescs = sinceDescs + dt
+    if sinceDescs >= DESC_INTERVAL then
+      sinceDescs = 0
+      sendDescs(false)
     end
     flush()
   else

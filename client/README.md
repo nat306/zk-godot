@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v1: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -41,7 +41,7 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
 | `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
-| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte; `commands.gd` erzeugt `command` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
+| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
 | `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge) |
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet; `perf.gd` Bildrate | `state/`, `input/controls.gd`, `widgets/shared/`, `widgets/host/keys.gd` |

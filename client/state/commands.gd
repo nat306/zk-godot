@@ -1,6 +1,7 @@
 extends RefCounted
-# Erzeugt command-Nachrichten (Vertrag v1) aus der Auswahl und merkt offene Ziele im Zustand.
-# Jede Funktion liefert die Befehls-id, leer wenn nichts gesendet wurde.
+# Erzeugt command- und select-Nachrichten (Vertrag v2) aus der Auswahl und merkt offene Ziele im Zustand.
+# Jede Befehlsfunktion liefert die Befehls-id, leer wenn nichts gesendet wurde. Jede Auswahlaenderung
+# geht als select an die Bridge (ADR 0011 W12), immer vor spaeteren Befehlen.
 
 const WorldState := preload("res://state/world_state.gd")
 const MAX_UNITS := 256
@@ -19,6 +20,19 @@ var burst_bytes := 0
 
 func _init(world: WorldState) -> void:
 	state = world
+	state.selection_changed.connect(_mirror_selection)
+
+# Auswahl an die Bridge; eine noch wartende aeltere Auswahl am Ende der Schlange wird ersetzt.
+func _mirror_selection() -> void:
+	if not send.is_valid() or state.spectator:
+		return
+	var msg := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "select",
+		"units": state.selected.slice(0, MAX_UNITS)}
+	if not outbox.is_empty() and outbox.back()["msg"] == "select":
+		outbox[outbox.size() - 1] = msg
+	else:
+		outbox.append(msg)
+	pump()
 
 # Neue oder verlorene Verbindung.
 func reset() -> void:
@@ -32,6 +46,12 @@ func reset() -> void:
 func pump(now := Time.get_ticks_msec()) -> void:
 	while not outbox.is_empty():
 		var msg: Dictionary = outbox[0]
+		if msg["msg"] == "select":
+			if not _take(msg, now):
+				return
+			outbox.pop_front()
+			send.call(msg)  # ohne Verbindung hinfaellig: die neue beginnt mit leerer Auswahl
+			continue
 		if not state.can_command():
 			outbox.pop_front()
 			state.fail_command(msg["id"])
@@ -66,15 +86,16 @@ func builders(def: String, factory: bool) -> Array:
 		return not t.is_empty() and t["factory"] == factory and def in t["build_options"])
 
 # Befehl mit Bodenziel: move, fight, patrol, attack.
-func ground(type: String, point: Vector3, queue := false) -> String:
-	return _send(type, able(type), {"target": _list(point)}, queue, {"target": point})
+# right: aus einem Rechtsklick auf die Karte (ZK-Widgets werten das aus).
+func ground(type: String, point: Vector3, queue := false, right := false) -> String:
+	return _send(type, able(type), _right({"target": _list(point)}, right), queue, {"target": point})
 
 # Befehl mit Zieleinheit: attack (Gegner), repair (eigene oder verbuendete).
-func on_unit(type: String, target: int, queue := false) -> String:
+func on_unit(type: String, target: int, queue := false, right := false) -> String:
 	if not state.units.has(target):
 		return ""
 	var units := able(type).filter(func(id): return id != target)
-	return _send(type, units, {"target_unit": target}, queue,
+	return _send(type, units, _right({"target_unit": target}, right), queue,
 		{"target": state.position_of(target), "target_unit": target})
 
 func stop() -> String:
@@ -94,7 +115,7 @@ func factory(def: String, count: int, remove := false, front := false) -> String
 
 # Befehl je Einheit aus einer gezogenen Linie: pairs [[id, Ziel], ...]. Weitere Ziele derselben Einheit
 # werden angehaengt. Liefert die Anzahl der Befehle.
-func formation(type: String, pairs: Array, queue := false) -> int:
+func formation(type: String, pairs: Array, queue := false, right := false) -> int:
 	var able_now := {}
 	for id in able(type):
 		able_now[id] = true
@@ -102,7 +123,7 @@ func formation(type: String, pairs: Array, queue := false) -> int:
 	var count := 0
 	for pair in pairs:
 		var id: int = pair[0]
-		if able_now.has(id) and _send(type, [id], {"target": _list(pair[1])}, queue or seen.has(id),
+		if able_now.has(id) and _send(type, [id], _right({"target": _list(pair[1])}, right), queue or seen.has(id),
 				{"target": pair[1]}) != "":
 			seen[id] = true
 			count += 1
@@ -123,10 +144,30 @@ func context_type(target: int) -> String:
 func context(target: int, point, queue := false) -> String:
 	var type := context_type(target)
 	if type != "move":
-		return on_unit(type, target, queue)
+		return on_unit(type, target, queue, true)
 	if point == null and state.units.has(target):
 		point = state.units[target]["pos"]
-	return "" if point == null else ground("move", point, queue)
+	return "" if point == null else ground("move", point, queue, true)
+
+# Befehl aus dem Befehlskatalog (cmd mit ZK-ID) fuer die gewaehlten Einheiten, die ihn anbieten.
+# options: "alt", "ctrl", "meta", "right" (bool).
+func cmd(command: int, params := [], queue := false, options := {}) -> String:
+	var entry := state.catalog.command(command)
+	if entry.is_empty() or entry["disabled"]:
+		return ""
+	var units := state.selected.filter(func(id): return id in entry["units"])
+	var extra := {"cmd": command, "params": params}
+	for name in ["alt", "ctrl", "meta", "right"]:
+		if options.get(name) == true:
+			extra[name] = true
+	return _send("cmd", units, extra, queue, {})
+
+# Zustandsknopf auf einen absoluten Wert setzen (key: Befehls-ID oder Aktionsname).
+func set_state(key, value: int) -> String:
+	var entry := state.catalog.command(key)
+	if not entry.has("states") or value < 0 or value >= entry["states"].size():
+		return ""
+	return cmd(entry["id"], [value])
 
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
 	if units.is_empty() or not state.can_command() or not send.is_valid():
@@ -148,12 +189,21 @@ func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Di
 	print("%s gesendet: id=%s units=%s %s" % [type, id, units, JSON.stringify(extra)])
 	if type == "stop":
 		state.clear_orders(units)
+	elif type == "cmd":
+		# Ziele aus dem Befehlskatalog zeigt der Client nicht; ein Zustand laesst offene Ziele stehen.
+		if not queue and not state.catalog.command(extra["cmd"]).has("states"):
+			state.clear_orders(units)
 	elif type != "factory":
 		for unit in units:
 			var entry := order.duplicate()
 			entry.merge({"command": id, "type": type})
 			state.add_order(unit, entry, queue)
 	return id
+
+static func _right(extra: Dictionary, right: bool) -> Dictionary:
+	if right:
+		extra["right"] = true
+	return extra
 
 static func _list(p: Vector3) -> Array:
 	return [snappedf(p.x, 0.1), snappedf(p.y, 0.1), snappedf(p.z, 0.1)]

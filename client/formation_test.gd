@@ -13,7 +13,8 @@ var times := []  # Sendezeitpunkt (ms) je Eintrag in sent
 func _run() -> void:
 	var inner: Callable = commands.send
 	commands.send = func(m):
-		times.append(Time.get_ticks_msec())
+		if m["msg"] == "command":
+			times.append(Time.get_ticks_msec())
 		return inner.call(m)
 	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 1 \
 		and not state.catalog.units.is_empty(), "Szene army da", 90.0)
@@ -94,10 +95,10 @@ func _pacing() -> void:
 		world.apply_unit(state.units[id].duplicate())
 	var own := Commands.new(world)
 	var out := []
+	world.select(_army().slice(0, 256))  # ohne send: das Zeitfenster zaehlt hier nur Befehle
 	own.send = func(m):
 		out.append(m)
 		return true
-	world.select(_army().slice(0, 256))
 	var start := Time.get_ticks_msec() + 1000000
 	own.burst_at = start
 	for i in 100:
@@ -119,9 +120,9 @@ func _pacing() -> void:
 	_check(out.size() == 100 and seqs == range(1, 101), "alle 100 grossen Befehle in seq-Reihenfolge")
 	_check(largest > 0 and largest <= Commands.BURST_BYTES and sizes.max() < Commands.BURST_LINES,
 		"Bytegrenze je Fenster: groesstes %d Byte, hoechstens %d Zeilen" % [largest, sizes.max()])
+	world.select([CON])
 	own.reset()
 	out.clear()
-	world.select([CON])
 	own.burst_at = Time.get_ticks_msec() + 1000000
 	for i in 80:
 		own.ground("move", Vector3(100 + i, 0, 100))
@@ -190,6 +191,7 @@ func _large_group() -> void:
 	_check(sent.size() == before, "waehrend des Ziehens kein Befehl")
 	_check(view.formation.visible and view.formation.points.size() == ARMY, "Vorschau: %d Zielpunkte" % view.formation.points.size())
 	await _shot("f1-linie")
+	commands.burst_at = -Commands.BURST_MS  # frisches Fenster, unabhaengig vom select davor
 	var begin := Time.get_ticks_msec()
 	_button(at, RIGHT, false)
 	print("TEST info: Loslassen mit %d Einheiten rechnet und stellt ein in %d ms" % [ARMY, Time.get_ticks_msec() - begin])
@@ -202,8 +204,8 @@ func _large_group() -> void:
 	for m in list:
 		if m["units"].size() == 1:
 			ids[m["units"][0]] = true
-	_check(list.size() == ARMY and ids.size() == ARMY and list.all(func(m): return m["type"] == "move" and not m.has("queue")),
-		"%d Befehle move, je eine andere Einheit" % list.size())
+	_check(list.size() == ARMY and ids.size() == ARMY and list.all(func(m): return m["type"] == "move" and not m.has("queue") \
+		and m.get("right") == true), "%d Befehle move mit right, je eine andere Einheit" % list.size())
 	var apart := _spread_of(list)
 	var wanted := 2800.0 / (ARMY - 1)
 	_check(apart > wanted * 0.6, "%d verschiedene Ziele: kleinster Abstand %.1f (Linienabstand %.1f)" % [ARMY, apart, wanted])
@@ -249,7 +251,8 @@ func _orders() -> void:
 		_button(at, run[2], false)
 		await _frames()
 		await _answered_all(before)
-		_check(sent.size() == before + 60 and sent.slice(before).all(func(m): return m["type"] == run[0] and m["units"].size() == 1) \
+		_check(sent.size() == before + 60 and sent.slice(before).all(func(m): return m["type"] == run[0] and m["units"].size() == 1 \
+			and m.has("right") == (run[2] == RIGHT)) \
 			and _spread_of(sent.slice(before)) > 12.0 and controls.order == "" and state.selected == group,
 			"%s als Linie, Auswahl bleibt, Zielwahl beendet" % run[0])
 	await _key(KEY_A)
@@ -383,7 +386,7 @@ func _loss() -> void:
 	var before := sent.size()
 	var at: Vector2 = await _pull([Vector3(1400, 0, 2350), Vector3(2600, 0, 2350)], RIGHT)
 	main.set_process(false)
-	state.handle({"protocol_version": 1, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
+	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
 	_button(at, RIGHT, false)
 	main.set_process(true)
 	await _frames()
