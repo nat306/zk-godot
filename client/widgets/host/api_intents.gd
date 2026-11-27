@@ -48,34 +48,31 @@ func camera_to(at: Vector2) -> void:
 	_controls.follow_start = false
 	camera.pan((at - Vector2(camera.focus_goal.x, camera.focus_goal.z)).rotated(camera.yaw))
 
-# Rechtsklick: Zielwahl oder Platzierung abbrechen, sonst wie in der Welt (angreifen, reparieren, fahren).
+# Rechtsklick: Zielwahl oder Platzierung abbrechen, sonst wie in der Welt (angreifen, reparieren, fahren;
+# mit Leertaste bzw. Meta vorn einreihen).
 func map_command(at: Vector2, target: int, queue := false) -> void:
 	if _controls.order != "" or _controls.placement.active():
 		_controls.cancel_mode()
-	elif not _state.selected.is_empty() and _commands.context(target, _ground(at), queue) != "":
+	elif not _state.selected.is_empty() \
+			and _commands.context(target, _ground(at), queue, _controls.meta_held()) != "":
 		_controls.follow_start = false
 
 # Linksklick im Modus: Befehl oder Gebaeude am Kartenpunkt (wie input/controls.gd in der Welt).
-# false: kein Modus, der Klick ist frei.
+# false: der Klick ist frei (kein Modus, oder ein Katalogbefehl wie Zurueckgewinnen hat hier kein Ziel;
+# die Zielwahl bleibt dann).
 func map_target(at: Vector2, target: int, queue := false) -> bool:
-	var placement: RefCounted = _controls.placement
 	var order: String = _controls.order
-	var sent := ""
-	if placement.active():
-		placement.aim(_ground(at))
-		if placement.has_position and placement.valid:
-			sent = _commands.build(placement.def, placement.position, placement.facing, queue)
-	elif order == "":
+	if _controls.placement.active():
+		_controls.place_at(_ground(at), queue, _controls.meta_held())
+		return true
+	if order == "":
 		return false
-	else:
-		var seen: String = _state.units[target]["visibility"] if _state.units.has(target) else ""
-		if order == "attack" and seen in ["enemy", "radar"] or order == "repair" and seen in ["own", "ally"]:
-			sent = _commands.on_unit(order, target, queue)
-		elif order != "repair":
-			sent = _commands.ground(order, _ground(at), queue)
-	if sent != "" and not queue:
-		_controls.cancel_mode()
-	return true
+	if _controls.order_at(target, _ground(at), queue, _controls.meta_held(), _controls.mouse_mods):
+		return true
+	if order in _controls.ORDER_ACTIONS.values():
+		return true
+	print("Minimap: %s hat an diesem Punkt kein Ziel, nichts gesendet" % order)
+	return false
 
 func _ground(at: Vector2) -> Vector3:
 	return _controls.view.ground(Vector3(at.x, 0, at.y))

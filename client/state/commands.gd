@@ -9,6 +9,10 @@ const MAX_UNITS := 256
 const BURST_LINES := 32
 const BURST_BYTES := 8000
 const BURST_MS := 50
+# Befehlsart -> Aktionsname im Befehlskatalog (fuer Flaechenbefehle und vorn Einreihen ueber cmd).
+const ACTIONS := {"move": "rawmove", "fight": "fight", "patrol": "patrol", "attack": "attack", "repair": "repair"}
+const RANK_ACTION := "formation_rank"  # ZK "Custom Formations": 0 (vorn zuletzt) bis 3 (auf der Linie)
+const DEFAULT_RANK := 2
 
 var state: WorldState
 var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
@@ -17,6 +21,7 @@ var outbox: Array = []  # [Nachricht] wartet auf das naechste Zeitfenster; Reihe
 var burst_at := -BURST_MS
 var burst_lines := 0
 var burst_bytes := 0
+var ranks := {}  # Einheit -> Formationsrang, wie ihn dieser Client zuletzt gesetzt hat
 
 func _init(world: WorldState) -> void:
 	state = world
@@ -26,17 +31,38 @@ func _init(world: WorldState) -> void:
 func _mirror_selection() -> void:
 	if not send.is_valid() or state.spectator:
 		return
-	var msg := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "select",
-		"units": state.selected.slice(0, MAX_UNITS)}
+	var msg := {"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "select", "units": _mirrored()}
 	if not outbox.is_empty() and outbox.back()["msg"] == "select":
 		outbox[outbox.size() - 1] = msg
 	else:
 		outbox.append(msg)
 	pump()
 
+# Hoechstens MAX_UNITS Einheiten der Auswahl, in ihrer Reihenfolge: zuerst eine je Typ, damit command_descs
+# die Befehle aller gewaehlten Typen nennt, dann der Reihe nach.
+func _mirrored() -> Array:
+	if state.selected.size() <= MAX_UNITS:
+		return state.selected.duplicate()
+	var chosen := {}
+	var types := {}
+	for id in state.selected:
+		var def := _def(id)
+		if chosen.size() < MAX_UNITS and not types.has(def):
+			types[def] = true
+			chosen[id] = true
+	for id in state.selected:
+		if chosen.size() >= MAX_UNITS:
+			break
+		chosen[id] = true
+	return state.selected.filter(func(id): return chosen.has(id))
+
+func _def(id: int) -> String:
+	return str(state.units.get(id, {}).get("defid", ""))
+
 # Neue oder verlorene Verbindung.
 func reset() -> void:
 	seq = 0
+	ranks.clear()
 	outbox.clear()
 	burst_at = -BURST_MS
 	burst_lines = 0
@@ -114,20 +140,58 @@ func factory(def: String, count: int, remove := false, front := false) -> String
 	return _send("factory", builders(def, true), extra, false, {})
 
 # Befehl je Einheit aus einer gezogenen Linie: pairs [[id, Ziel], ...]. Weitere Ziele derselben Einheit
-# werden angehaengt. Liefert die Anzahl der Befehle.
-func formation(type: String, pairs: Array, queue := false, right := false) -> int:
+# werden angehaengt. meta (vorn einreihen): erstes Ziel als cmd mit meta; bei mehreren Einheiten ohne
+# queue (ZK setzt je Einheit an Position 0). Liefert die Anzahl der Befehle.
+func formation(type: String, pairs: Array, queue := false, right := false, meta := false) -> int:
 	var able_now := {}
 	for id in able(type):
 		able_now[id] = true
+	var path := pairs.size() > 1 and pairs.all(func(pair): return pair[0] == pairs[0][0])
 	var seen := {}
 	var count := 0
 	for pair in pairs:
 		var id: int = pair[0]
-		if able_now.has(id) and _send(type, [id], _right({"target": _list(pair[1])}, right), queue or seen.has(id),
-				{"target": pair[1]}) != "":
+		if not able_now.has(id):
+			continue
+		var sent := ""
+		if meta and not seen.has(id):
+			sent = _front(type, [id], pair[1], queue and path, right)
+			if sent == "":
+				continue  # ohne vorderstes Ziel keine weiteren
+		else:
+			sent = _send(type, [id], _right({"target": _list(pair[1])}, right), queue or seen.has(id),
+				{"target": pair[1]})
+		if sent != "":
 			seen[id] = true
 			count += 1
 	return count
+
+# Vorn einreihen (Zero-K "CommandInsert", Meta = Leertaste): cmd mit meta; target ist Bodenpunkt oder
+# Einheit. Mit queue waehlt das ZK-Widget die Stelle mit dem kleinsten Umweg. Ohne Katalogeintrag wird
+# nichts gesendet (nie ersatzweise ein Befehl, der die Warteschlange ersetzt).
+func front(type: String, target, queue := false, right := false) -> String:
+	return _front(type, state.selected, target, queue, right)
+
+func _front(type: String, units: Array, target, queue: bool, right: bool) -> String:
+	var entry := state.catalog.command(ACTIONS.get(type, type))
+	if entry.is_empty():
+		print("Vorn einreihen: Befehl %s nicht im Katalog, nichts gesendet" % type)
+		return ""
+	var params: Array = [target] if target is int else _list(target)
+	var allowed := units.filter(func(id): return not (target is int and id == target))
+	return _cmd(entry["id"], allowed, params, queue, {"meta": true, "right": right})
+
+# Flaechenbefehl (gezogener Kreis): cmd mit [x, y, z, Radius].
+func area(type: String, center: Vector3, radius: float, queue := false, options := {}) -> String:
+	var entry := state.catalog.command(ACTIONS.get(type, type))
+	if entry.is_empty():
+		print("Flaechenbefehl: %s nicht im Katalog, nichts gesendet" % type)
+		return ""
+	return cmd(entry["id"], _list(center) + [snappedf(radius, 0.1)], queue, options)
+
+# Formationsrang einer Einheit. Das Protokoll liefert ihn nicht je Einheit; ohne eigene Eingabe gilt 2.
+func rank(unit: int) -> int:
+	return ranks.get(unit, DEFAULT_RANK)
 
 # Befehl eines Rechtsklicks auf target (-1: Boden): "attack", "repair" oder "move".
 func context_type(target: int) -> String:
@@ -141,26 +205,52 @@ func context_type(target: int) -> String:
 	return "move"
 
 # Rechtsklick wie Zero-K: Gegner angreifen, beschaedigte oder unfertige eigene mit Bauer reparieren, sonst fahren.
-func context(target: int, point, queue := false) -> String:
+func context(target: int, point, queue := false, meta := false) -> String:
 	var type := context_type(target)
 	if type != "move":
-		return on_unit(type, target, queue, true)
+		return front(type, target, queue, true) if meta else on_unit(type, target, queue, true)
 	if point == null and state.units.has(target):
 		point = state.units[target]["pos"]
-	return "" if point == null else ground("move", point, queue, true)
+	if point == null:
+		return ""
+	return front("move", point, queue, true) if meta else ground("move", point, queue, true)
 
 # Befehl aus dem Befehlskatalog (cmd mit ZK-ID) fuer die gewaehlten Einheiten, die ihn anbieten.
 # options: "alt", "ctrl", "meta", "right" (bool).
 func cmd(command: int, params := [], queue := false, options := {}) -> String:
+	return _cmd(command, state.selected, params, queue, options)
+
+func _cmd(command: int, selection: Array, params: Array, queue: bool, options: Dictionary) -> String:
 	var entry := state.catalog.command(command)
 	if entry.is_empty() or entry["disabled"]:
 		return ""
-	var units := state.selected.filter(func(id): return id in entry["units"])
+	var units := _takers(selection, entry["units"])
 	var extra := {"cmd": command, "params": params}
 	for name in ["alt", "ctrl", "meta", "right"]:
 		if options.get(name) == true:
 			extra[name] = true
-	return _send("cmd", units, extra, queue, {})
+	var id := _send("cmd", units, extra, queue, {})
+	if id != "" and entry["action"] == RANK_ACTION and params.size() == 1:
+		# Wie das ZK-Widget: gilt fuer die ganze Auswahl, Rechtsklick schaltet rueckwaerts.
+		for unit in state.selected:
+			ranks[unit] = posmod(int(params[0]) + (2 if options.get("right") == true else 0), 4)
+	return id
+
+# Einheiten aus selection, die den Befehl bekommen. offering (command_descs) gilt nur fuer die gespiegelten
+# Einheiten: Bei groesserer Auswahl zaehlt fuer die uebrigen ihr Typ; ist von ihm keine gespiegelt,
+# entscheidet die Bridge (skipped bzw. not_capable).
+func _takers(selection: Array, offering: Array) -> Array:
+	var offers := {}
+	for id in offering:
+		offers[id] = true
+	if state.selected.size() <= MAX_UNITS:
+		return selection.filter(func(id): return offers.has(id))
+	var types := {}  # Typ -> bietet eine gespiegelte Einheit den Befehl an?
+	for id in state.catalog.covered:
+		var def := _def(id)
+		types[def] = types.get(def, false) or offers.has(id)
+	return selection.filter(func(id):
+		return offers.has(id) if state.catalog.covered.has(id) else types.get(_def(id), true))
 
 # Zustandsknopf auf einen absoluten Wert setzen (key: Befehls-ID oder Aktionsname).
 func set_state(key, value: int) -> String:
@@ -169,10 +259,18 @@ func set_state(key, value: int) -> String:
 		return ""
 	return cmd(entry["id"], [value])
 
+# Mehr als MAX_UNITS Einheiten: mehrere Nachrichten gleichen Inhalts. Liefert die id der ersten.
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
-	if units.is_empty() or not state.can_command() or not send.is_valid():
+	var first := ""
+	for from in range(0, units.size(), MAX_UNITS):
+		var id := _message(type, units.slice(from, from + MAX_UNITS), extra, queue, order)
+		if first == "":
+			first = id
+	return first
+
+func _message(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
+	if not state.can_command() or not send.is_valid():
 		return ""
-	units = units.slice(0, MAX_UNITS)
 	seq += 1
 	# Zeitanteil haelt die id ueber Neustarts des Clients eindeutig.
 	var id := "g%d-%d" % [int(Time.get_unix_time_from_system()), seq]
@@ -190,8 +288,9 @@ func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Di
 	if type == "stop":
 		state.clear_orders(units)
 	elif type == "cmd":
-		# Ziele aus dem Befehlskatalog zeigt der Client nicht; ein Zustand laesst offene Ziele stehen.
-		if not queue and not state.catalog.command(extra["cmd"]).has("states"):
+		# Ziele aus dem Befehlskatalog zeigt der Client nicht; ein Zustand oder vorn Eingereihtes (meta)
+		# laesst offene Ziele stehen.
+		if not queue and not extra.has("meta") and not state.catalog.command(extra["cmd"]).has("states"):
 			state.clear_orders(units)
 	elif type != "factory":
 		for unit in units:

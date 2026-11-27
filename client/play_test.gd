@@ -97,11 +97,14 @@ func _screen(id: int) -> Vector2:
 func _screen_of(point: Vector3) -> Vector2:
 	return view.camera.unproject_position(view.ground(point))
 
-func _motion(at: Vector2, mask := 0) -> void:
+func _motion(at: Vector2, mask := 0, mods := {}) -> void:
 	var e := InputEventMouseMotion.new()
 	e.position = at
 	e.global_position = at
 	e.button_mask = mask
+	e.shift_pressed = mods.get("shift", false)
+	e.ctrl_pressed = mods.get("ctrl", false)
+	e.alt_pressed = mods.get("alt", false)
 	get_viewport().push_input(e, true)
 
 func _button(at: Vector2, index: int, pressed: bool, mods := {}) -> void:

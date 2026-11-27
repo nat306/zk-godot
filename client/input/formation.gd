@@ -9,6 +9,8 @@ const MAX_SAMPLES := 4096
 const PATH_SPACING := 50.0  # Wegpunktabstand einer einzelnen Einheit
 const MAX_PATH := 64        # Wegpunkte je Linie; laengere Linien bekommen groessere Abstaende
 const MAX_PASSES := 12      # Tauschrunden der Zuordnung
+const RANK_GAP := 100.0     # Abstand zweier Formationsraenge (ZK "rank_gap")
+const DEFAULT_RANK := 2
 
 static func extend(line: Array, point: Vector3) -> void:
 	if line.is_empty() or (line.size() < MAX_SAMPLES and _flat(line[-1]).distance_to(_flat(point)) >= SAMPLE):
@@ -47,17 +49,58 @@ static func path(line: Array) -> Array:
 	var total := length(line)
 	return nodes(line, clampi(int(total / PATH_SPACING) + 1, 2, MAX_PATH))
 
-# units: [{"id", "def", "from": Vector3}]. Liefert [[id, Ziel], ...]: bei mehreren Einheiten je genau ein
+# Linie um offset Elmos zur Seite versetzt (ZK: Linie von West nach Ost rueckt nach Sueden, +z); je Punkt
+# zaehlt die Richtung seines Abschnitts. limit (Kartengroesse): Punkte bleiben auf der Karte.
+static func shifted(line: Array, points: Array, offset: float, limit := Vector2.ZERO) -> Array:
+	if offset == 0.0 or line.size() < 2:
+		return points
+	var segment := 1
+	var out := []
+	for p in points:  # Punkte in Linienreihenfolge
+		while segment < line.size() - 1 and Geometry2D.get_closest_point_to_segment(_flat(p),
+				_flat(line[segment - 1]), _flat(line[segment])).distance_to(_flat(p)) > 0.01:
+			segment += 1
+		var d := _flat(line[segment - 1]) - _flat(line[segment])
+		var side := Vector2(d.y, -d.x).normalized() * offset
+		var at: Vector3 = p + Vector3(side.x, 0, side.y)
+		if limit != Vector2.ZERO:
+			at = Vector3(clampf(at.x, 0.0, limit.x), at.y, clampf(at.z, 0.0, limit.y))
+		out.append(at)
+	return out
+
+# Zielpunkte je Rang wie ZK GetFormationNodes: der hoechste vorhandene Rang steht auf der Linie, jeder
+# niedrigere RANK_GAP weiter seitlich. ranks: Rang je Einheit. Liefert {Rang: Punkte}.
+static func rank_nodes(line: Array, ranks: Array, limit := Vector2.ZERO) -> Dictionary:
+	var count := {}
+	for r in ranks:
+		count[r] = count.get(r, 0) + 1
+	var top: int = ranks.max() if not ranks.is_empty() else 0
+	var out := {}
+	for r in count:
+		out[r] = shifted(line, nodes(line, count[r]), RANK_GAP * (top - r), limit)
+	return out
+
+# units: [{"id", "def", "from": Vector3, "rank" (fehlt: 2)}]. Liefert [[id, Ziel], ...]: bei mehreren Einheiten je genau ein
 # eigenes Ziel, bei einer die Wegpunkte in Reihenfolge.
-static func plan(units: Array, line: Array) -> Array:
+static func plan(units: Array, line: Array, limit := Vector2.ZERO) -> Array:
 	if units.is_empty() or line.is_empty():
 		return []
 	if units.size() == 1:
 		return path(line).map(func(p): return [units[0]["id"], p])
-	var spots := nodes(line, units.size())
 	var along := _flat(line[-1]) - _flat(line[0])
 	if along.length() < 1.0:
 		along = Vector2.RIGHT
+	var spots := rank_nodes(line, units.map(func(u): return u.get("rank", DEFAULT_RANK)), limit)
+	var order := spots.keys()
+	order.sort()
+	var out := []
+	for r in order:
+		var ranked := units.filter(func(u): return u.get("rank", DEFAULT_RANK) == r)
+		out.append_array(_assign(ranked, spots[r], along))
+	return out
+
+# Einheiten eines Rangs auf dessen Punkte: Typen verteilen, dann kurze Wege.
+static func _assign(units: Array, spots: Array, along: Vector2) -> Array:
 	var groups := _groups(units)
 	var shares := _share(groups.map(func(g): return g.size()), spots.size())
 	var out := []

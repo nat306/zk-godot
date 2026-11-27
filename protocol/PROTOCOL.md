@@ -100,6 +100,7 @@ Statische Daten zu Einheiten- und Waffentypen. Erwartete Größe 50 bis 150 KB [
 | `orders` | Befehle, die der Typ annimmt: `move`, `fight`, `patrol` bei `canMove` (auch Fabriken: Sammelpunkt); `attack` mit Waffen und `canAttack`; `repair` bei `canRepair` bzw. Bauer; `stop` immer |
 | `weapons` | Waffennamen |
 | `sensors` (opt.) | Reichweiten in Elmos laut Spieldaten: `los`, `radar`, `jammer`, `sonar`; Werte 0 entfallen, ohne jeden Wert fehlt das Feld. Es sind Typwerte; Zero-K setzt manche erst im Spiel (gemessen: Commander `dyntrainer_strike_base` mit Radar 1800, laut Spieldaten 0). Abweichungen einzelner eigener und verbündeter Einheiten meldet das Einheitenfeld [`sensors`](#laufzeit-sensorwerte-sensors) |
+| `default_spacing` (opt.) | voreingestellter Bauabstand des Gebäudes in Stufen zu 16 Elmos (`customParams.default_spacing`, ganzzahlig ab 0; 0 ist ein Wert). Fehlt das Feld, gilt wie in Zero-K 4 |
 
 `weapons` (Schlüssel Waffenname): `type`, `aoe` (Wirkradius in Elmos), opt. `color` ([r,g,b]).
 

@@ -2,7 +2,10 @@ extends Node
 # Eingabe (Maus, Trackpad, Tastatur): Kamera, Auswahl (Klick, Shift, Rahmen, Doppelklick), Befehle per
 # Rechtsklick (Mac: auch Ctrl-Klick), Zielwahl, Platzierung. Kamera: mittlere Taste, zwei Finger, Bildschirmrand
 # und die Kameratasten. Welche Taste was tut, steht in widgets/host/keys.gd (ZK-Standard).
-# Ziehen wie Zero-K: Befehlslinie (rechts; mit gewaehltem move/fight/patrol auch links) und Bauzeile (links).
+# Ziehen wie Zero-K: Befehlslinie (rechts; mit gewaehltem move/fight/patrol auch links; attack mit Alt),
+# Flaechenbefehl als Kreis (Zielwahl attack, repair, reclaim und andere Flaechenbefehle des Katalogs, links)
+# und Bauen (links: Shift Reihe, Shift+Alt Rechteck, Shift+Alt+Ctrl Rand; ohne Shift ein Gebaeude).
+# Meta (Leertaste) reiht vorn ein. Bauabstand: Z/X oder Shift+Mausrad.
 # Waehrend des Ziehens gedrueckt = Geste "drag"; was sie war, entscheidet sich beim Loslassen.
 
 signal mode_changed
@@ -20,6 +23,10 @@ const ZOOM_RATE := 8.0  # Zoomstufen je Sekunde bei gehaltener Taste
 const EDGE_PX := 4.0    # Streifen am Fensterrand, der die Kamera schiebt
 const DRAG_PX := 6.0
 const LINE_ORDERS := ["move", "fight", "patrol"]
+const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
+const WIDE_PX := 3000.0
+# Engine ZeroRadiusAllowed: nur diese Flaechenbefehle ohne eigenes Ziel wirken beim Klick auf den Boden.
+const NO_ZERO_RADIUS := ["restore"]
 # Aktion (ZK-Name) -> Befehl
 const ORDER_ACTIONS := {"rawmove": "move", "fight": "fight", "patrol": "patrol", "attack": "attack",
 	"repair": "repair", "stop": "stop"}
@@ -39,9 +46,12 @@ var mouse := Vector2.ZERO
 var hovering := false    # Zeiger wurde im Fenster bewegt und hat es nicht verlassen
 var box: Control = null  # Anzeige des Auswahlrahmens (ui/selection_box.gd)
 # Laufende Geste, leer: keine. {"button" (gedrueckte Taste), "right" (zaehlt als Rechtsklick), "type"
-# (move, fight, patrol, build), "at" (Bildschirm), "point" (Boden), "target" (Einheit), "shift",
-# "units" (Auswahl beim Druecken), "dragged", "line" (Bodenpunkte)}
+# (move, fight, patrol, attack, build oder "area"), "order" (Flaechenbefehl), "at" (Bildschirm), "point"
+# (Boden), "target" (Einheit), "shift", "alt", "ctrl" (laufend), "units" (Auswahl beim Druecken), "dragged",
+# "moved" (Mausweg in Pixeln), "last", "line" (Bodenpunkte)}
 var drag := {}
+var space := false       # Leertaste gehalten (Engine "fakemeta")
+var mouse_mods := {}  # "alt", "ctrl", "meta" des letzten Mausereignisses (auch ueber der Oberflaeche)
 
 func setup(world: WorldState, world_view: WorldView, command_source: Commands) -> void:
 	state = world
@@ -51,6 +61,14 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 	state.map_changed.connect(reset)
 	state.selection_changed.connect(_on_selection)
 	state.game_changed.connect(_on_game)
+	if keys != null:
+		# ZK-Standard (zk_keys.lua).
+		for entry in [["buildspacing_inc", ["Any+Z"], "platzierung"], ["buildspacing_dec", ["Any+X"], "platzierung"],
+				["reclaim", ["E"], "global"]]:
+			if not keys.actions.has(entry[0]):
+				var error: String = keys.define(entry[0], entry[1], entry[2], entry[2] == "global")
+				if error != "":
+					push_warning(error)
 
 func reset() -> void:
 	follow_start = true
@@ -69,6 +87,7 @@ func _on_selection() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		hovering = false
+		space = false
 		cancel_drag()
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:
 		hovering = false
@@ -99,8 +118,10 @@ func cancel_mode() -> void:
 	placement.cancel()
 	mode_changed.emit()
 
+# type: Befehlsart oder Aktionsname eines Flaechenbefehls aus dem Katalog (z. B. "reclaim").
 func start_order(type: String) -> void:
-	if not state.can_command() or commands.able(type).is_empty():
+	if not state.can_command() or commands.able(type).is_empty() and (type in ORDER_ACTIONS.values() \
+			or _area_entry(type).is_empty()):
 		return
 	if type == "stop":
 		cancel_mode()
@@ -140,6 +161,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		mouse = event.position
 		hovering = true
+		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed}
+	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
+		space = event.pressed
 	if not drag.is_empty():
 		_drag_input(event)
 	if not pressed:
@@ -166,10 +190,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
 				if event.pressed:
-					_zoom(pow(ZOOM_STEP, -strength), event.position)
+					_wheel(1, strength, event)
 			MOUSE_BUTTON_WHEEL_DOWN:
 				if event.pressed:
-					_zoom(pow(ZOOM_STEP, strength), event.position)
+					_wheel(-1, strength, event)
 	elif event is InputEventMouseMotion:
 		if panning and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			follow_start = false
@@ -197,6 +221,12 @@ func _key(action: String) -> void:
 			placement.rotate(1)
 		"buildfacing_dec":
 			placement.rotate(-1)
+		"buildspacing_inc":
+			placement.change_spacing(1)
+		"buildspacing_dec":
+			placement.change_spacing(-1)
+		"reclaim":
+			start_order(action)
 		"toggleoverview":
 			follow_start = false
 			view.camera.frame_map(state.map_size)
@@ -208,23 +238,55 @@ func _key(action: String) -> void:
 				start_order(type)
 
 func _left(event: InputEventMouseButton) -> void:
-	if event.ctrl_pressed and OS.get_name() == "macOS":
+	# Ctrl-Klick ist auf dem Mac ein Rechtsklick, ausser beim Rand-Rechteck (Shift+Alt+Ctrl).
+	if event.ctrl_pressed and OS.get_name() == "macOS" and not (placement.active() and event.shift_pressed):
 		_right(event)
 	elif placement.active():
 		if placement.lines() and state.can_command():
 			_start_drag(event, "build", false)
 		else:
-			_place(event.position, event.shift_pressed)
-	elif order in LINE_ORDERS and _ground(event.position) != null:
+			_place(event.position, event.shift_pressed, _meta(event))
+	elif _line_order(event) and _ground(event.position) != null:
 		_start_drag(event, order, false)
+	elif order != "" and not _area_entry(order).is_empty() and _ground(event.position) != null:
+		_start_drag(event, "area", false)
+		drag["order"] = order
 	elif order != "":
-		_target(event.position, event.shift_pressed)
+		_target(event.position, event.shift_pressed, _meta(event),
+			{"alt": event.alt_pressed, "ctrl": event.ctrl_pressed})
 	elif event.double_click:
 		_same_type(event.position)
 	else:
 		pressed = true
 		boxing = false
 		press_at = event.position
+
+# Zieht dieser Druck eine Befehlslinie? attack nur mit Alt (ZK "requiresAlt"), sonst ist es ein Kreis.
+func _line_order(event: InputEventMouseButton) -> bool:
+	return order in LINE_ORDERS or order == "attack" and event.alt_pressed
+
+# Katalogeintrag, wenn der Befehl als Kreis gezogen werden kann, sonst leer. attack meldet die Bridge als
+# "icon_unit_or_map"; die Engine behandelt ihn als Flaechenbefehl.
+func _area_entry(type: String) -> Dictionary:
+	var entry := state.catalog.command(Commands.ACTIONS.get(type, type))
+	if entry.is_empty() or entry["disabled"] or (type != "attack" and not "area" in entry["type"]) \
+			or not state.selected.any(func(id): return id in entry["units"]):
+		return {}
+	return entry
+
+func _meta(event: InputEvent) -> bool:
+	return context() != "fokus" and (space or event is InputEventWithModifiers and event.meta_pressed)
+
+# Wie _meta zum letzten Mausereignis; fuer Klicks, die ein Widget meldet (Minimap).
+func meta_held() -> bool:
+	return context() != "fokus" and (space or mouse_mods.get("meta", false))
+
+# Mausrad: Zoom; beim Bauen mit Shift der Bauabstand (ZK "Persistent Build Spacing").
+func _wheel(direction: int, strength: float, event: InputEventMouseButton) -> void:
+	if placement.active() and event.shift_pressed:
+		placement.change_spacing(direction)
+	else:
+		_zoom(pow(ZOOM_STEP, -direction * strength), event.position)
 
 func _release(at: Vector2, add: bool) -> void:
 	pressed = false
@@ -263,7 +325,7 @@ func _same_type(at: Vector2) -> void:
 # Gegner angreifen und reparieren wirken sofort; Fahren erst beim Loslassen (Klick oder Linie).
 func _right(event: InputEventMouseButton) -> void:
 	var at := event.position
-	if order in LINE_ORDERS and _ground(at) != null:
+	if _line_order(event) and _ground(at) != null:
 		_start_drag(event, order, true)
 		return
 	if order != "" or placement.active():
@@ -277,10 +339,10 @@ func _right(event: InputEventMouseButton) -> void:
 		_start_drag(event, "move", true)
 		drag["target"] = target
 		return
-	_context(target, _ground(at), event.shift_pressed)
+	_context(target, _ground(at), event.shift_pressed, _meta(event))
 
-func _context(target: int, point, queue: bool) -> void:
-	if commands.context(target, point, queue) != "":
+func _context(target: int, point, queue: bool, meta := false) -> void:
+	if commands.context(target, point, queue, meta) != "":
 		follow_start = false
 
 # ---- Gesten
@@ -288,57 +350,83 @@ func _context(target: int, point, queue: bool) -> void:
 func _start_drag(event: InputEventMouseButton, type: String, right: bool) -> void:
 	var point = _ground(event.position)
 	drag = {"button": event.button_index, "right": right, "type": type, "at": event.position, "point": point,
-		"target": -1, "shift": event.shift_pressed, "units": state.selected.duplicate(), "dragged": false,
+		"target": -1, "shift": event.shift_pressed, "alt": event.alt_pressed, "ctrl": event.ctrl_pressed,
+		"units": state.selected.duplicate(), "dragged": false, "moved": 0.0, "last": event.position,
 		"line": [] if point == null else [point]}
 
 func _drag_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		# Zusatztaste waehrend des Zugs: Vorschau der Bauplaetze folgt.
+		for entry in [[KEY_SHIFT, "shift_now"], [KEY_ALT, "alt"], [KEY_CTRL, "ctrl"]]:
+			if event.keycode == entry[0]:
+				drag[entry[1]] = event.pressed
+		return
 	if event is InputEventMouseMotion:
 		if not event.button_mask & (1 << (drag["button"] - 1)):
 			cancel_drag()  # Loslassen ging verloren
 			return
+		_held_keys(event)
 		_drag_to(event.position)
 	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		if event.button_index == drag["button"]:
 			if not event.pressed:
-				_finish_drag(event.position, event.shift_pressed)
+				_held_keys(event)
+				_finish_drag(event.position, event.shift_pressed, _meta(event))
 		elif event.pressed:  # andere Taste bricht die Linie ab
 			cancel_drag()
 			get_viewport().set_input_as_handled()
 
+func _held_keys(event: InputEventWithModifiers) -> void:
+	drag["shift_now"] = event.shift_pressed
+	drag["alt"] = event.alt_pressed
+	drag["ctrl"] = event.ctrl_pressed
+
 func _drag_to(at: Vector2) -> void:
+	drag["moved"] += at.distance_to(drag["last"])
+	drag["last"] = at
 	if at.distance_to(drag["at"]) > DRAG_PX:
 		drag["dragged"] = true
 	var point = _ground(at)
 	if point != null:
 		Formation.extend(drag["line"], point)
 
-func _finish_drag(at: Vector2, shift: bool) -> void:
+func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
 	_drag_to(at)
 	var done := drag
 	var end = _ground(at)
 	if end != null and not done["line"].is_empty() and done["line"][-1] != end:
 		done["line"].append(end)  # genau bis zum Loslassen
 	var row := _row()
+	var circle := _circle()
 	cancel_drag()
 	if not state.can_command():
 		return
 	if done["type"] == "build":
-		if row.is_empty():
-			_place(done["at"], shift)
+		# Reihe nur mit Shift; ohne Shift ein Gebaeude am Loslasspunkt.
+		if not row.is_empty():
+			_place_row(row, meta)
 		else:
-			_place_row(row, shift)
+			_place(at if done["dragged"] and not shift else done["at"], shift, meta)
+	elif done["type"] == "area":
+		if circle.is_empty():
+			_target(done["at"], shift, meta, done)
+		elif commands.area(done["order"], circle["center"], circle["radius"], shift,
+				{"alt": done["alt"], "ctrl": done["ctrl"], "meta": meta}) != "":
+			follow_start = false
+			if not shift:
+				cancel_mode()
 	elif done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH:
-		if commands.formation(done["type"], Formation.plan(_movers(done["type"], shift), done["line"]), shift,
-				done["right"]) > 0:
+		var plan := Formation.plan(_movers(done["type"], shift), done["line"], state.map_size)
+		if commands.formation(done["type"], plan, shift, done["right"], meta) > 0:
 			follow_start = false
 			if order != "" and not shift:
 				cancel_mode()
 	elif order == "":
-		_context(done["target"], done["point"], done["shift"])
+		_context(done["target"], done["point"], done["shift"], meta)
 	elif done["right"]:
 		cancel_mode()
 	else:
-		_target(done["at"], shift)
+		_target(done["at"], shift, meta)
 
 # Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort.
 func _movers(type: String, queue: bool) -> Array:
@@ -346,56 +434,108 @@ func _movers(type: String, queue: bool) -> Array:
 		var from := state.position_of(id)
 		if queue and state.orders.has(id):
 			from = state.orders[id][-1]["target"]
-		return {"id": id, "def": state.units[id]["defid"], "from": from})
+		var unit := {"id": id, "def": "", "from": from}
+		if type in LINE_ORDERS:
+			# Nach Typ gruppiert und nach Rang gestaffelt nur bei Bewegungsbefehlen (ZK "spreadtypes=move");
+			# die Angriffslinie verteilt alle gemeinsam.
+			unit["def"] = state.units[id]["defid"]
+			unit["rank"] = commands.rank(id)
+		return unit)
 
-# Bauzeile der laufenden Geste, leer ohne gezogene Bauzeile.
+# Bauplaetze der laufenden Geste, leer ohne gezogene Reihe (ohne Shift).
 func _row() -> Array:
-	if drag.is_empty() or drag["type"] != "build" or not drag["dragged"] or drag["line"].is_empty():
+	if drag.is_empty() or drag["type"] != "build" or not drag["dragged"] or drag["line"].is_empty() \
+			or not drag.get("shift_now", drag["shift"]):
 		return []
 	var end = _ground(mouse)
 	return placement.line(drag["point"] if drag["point"] != null else drag["line"][0],
-		end if end != null else drag["line"][-1])
+		end if end != null else drag["line"][-1], drag["alt"], drag["ctrl"])
 
-func _place_row(row: Array, keep: bool) -> void:
-	var count := 0
+# Kreis der laufenden Geste: {"center" (Druckpunkt), "radius"}, leer bei zu kurzem Mausweg.
+func _circle() -> Dictionary:
+	if drag.is_empty() or drag["type"] != "area" or drag["point"] == null:
+		return {}
+	var threshold := CIRCLE_PX * (2.0 if get_viewport().get_visible_rect().size.x > WIDE_PX else 1.0)
+	var end = view.camera.ground_point(drag["last"])
+	if drag["moved"] <= threshold or end == null:
+		return {}
+	var center: Vector3 = drag["point"]
+	return {"center": center, "radius": Vector2(end.x - center.x, end.z - center.z).length()}
+
+# Alle Plaetze anhaengen (die Reihe gibt es nur mit Shift), der Bauauftrag bleibt gewaehlt.
+func _place_row(row: Array, meta: bool) -> void:
+	if meta:
+		_no_front_build()
+		return
 	for spot in row:
-		if spot["valid"] and commands.build(placement.def, spot["position"], placement.facing,
-				keep or count > 0) != "":
-			count += 1
-	if count > 0 and not keep:
-		cancel_mode()
+		if spot["valid"]:
+			commands.build(placement.def, spot["position"], placement.facing, true)
+
+func _no_front_build() -> void:
+	print("Vorn einreihen beim Bauen: im Protokoll nicht moeglich, nichts gesendet")
 
 func _show_line() -> void:
-	if drag.is_empty() or drag["type"] == "build" or not drag["dragged"] \
+	var circle := _circle()
+	if not circle.is_empty():
+		view.formation.show_circle(circle["center"], circle["radius"], drag["order"], view.mark_scale())
+		return
+	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] \
 			or Formation.length(drag["line"]) < Formation.MIN_LENGTH:
 		view.formation.clear()
 		return
-	var count := commands.able(drag["type"]).size()
+	var movers := _movers(drag["type"], false)
 	var points: Array = []
-	if count == 1:
+	if movers.size() == 1:
 		points = Formation.path(drag["line"])
-	elif count > 1:
-		points = Formation.nodes(drag["line"], count)
+	elif movers.size() > 1:
+		var spots := Formation.rank_nodes(drag["line"],
+			movers.map(func(u): return u.get("rank", Formation.DEFAULT_RANK)), state.map_size)
+		for list in spots.values():
+			points.append_array(list)
 	view.formation.show_line(drag["line"], points, drag["type"], view.mark_scale())
 
-func _target(at: Vector2, keep: bool) -> void:
-	var picked := view.pick(at)
+func _target(at: Vector2, keep: bool, meta := false, mods := {}) -> void:
+	order_at(view.pick(at), _ground(at), keep, meta, mods)
+
+# Klick bei laufender Zielwahl auf die Einheit picked (-1: keine) am Bodenpunkt point (null: keiner), aus
+# Welt und Minimap; mods: "alt", "ctrl". true: Befehl gesendet (ohne keep endet die Zielwahl).
+func order_at(picked: int, point, keep: bool, meta: bool, mods := {}) -> bool:
 	var sent := ""
-	if order in ["attack", "repair"] and picked >= 0 \
+	if not order in ORDER_ACTIONS.values():
+		sent = _catalog_target(picked, point, keep,
+			{"meta": meta, "alt": mods.get("alt", false), "ctrl": mods.get("ctrl", false)})
+	elif order in ["attack", "repair"] and state.units.has(picked) \
 			and state.units[picked]["visibility"] in (["enemy", "radar"] if order == "attack" else ["own", "ally"]):
-		sent = commands.on_unit(order, picked, keep)
-	elif order != "repair":
-		var point = _ground(at)
-		if point != null:
-			sent = commands.ground(order, point, keep)
+		sent = commands.front(order, picked, keep) if meta else commands.on_unit(order, picked, keep)
+	elif order != "repair" and point != null:
+		sent = commands.front(order, point, keep) if meta else commands.ground(order, point, keep)
 	if sent != "" and not keep:
 		cancel_mode()
+	return sent != ""
 
-func _place(at: Vector2, keep: bool) -> void:
-	_aim(at)
+# Klick bei einem Flaechenbefehl aus dem Katalog: Einheit, sonst (nur reine Flaechenbefehle) Radius 0.
+# Ziele, die keine Einheit sind (Wracks), kennt der Client nicht.
+func _catalog_target(picked: int, point, keep: bool, options: Dictionary) -> String:
+	var entry := _area_entry(order)
+	if entry.is_empty():
+		return ""
+	if picked >= 0 and "unit" in entry["type"]:
+		return commands.cmd(entry["id"], [picked], keep, options)
+	if point == null or entry["type"] != "icon_area" or order in NO_ZERO_RADIUS:
+		return ""
+	return commands.area(order, point, 0.0, keep, options)
+
+func _place(at: Vector2, keep: bool, meta := false) -> void:
+	place_at(_ground(at), keep, meta)
+
+# Gebaeude des laufenden Bauauftrags am Bodenpunkt, aus Welt und Minimap.
+func place_at(point, keep: bool, meta := false) -> void:
+	placement.aim(point)
 	if not placement.has_position or not placement.valid:
 		return
-	if commands.build(placement.def, placement.position, placement.facing, keep) != "" and not keep:
+	if meta:
+		_no_front_build()
+	elif commands.build(placement.def, placement.position, placement.facing, keep) != "" and not keep:
 		cancel_mode()
 
 func _aim(at: Vector2) -> void:
