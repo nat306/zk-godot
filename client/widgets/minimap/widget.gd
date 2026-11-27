@@ -1,0 +1,201 @@
+extends "res://widgets/host/api_widget.gd"
+# Minimap oben links: Karte (Norden oben), Einheiten in Teamfarbe, Radarkontakte, Kamerarahmen. Links oder
+# Mitte ziehen bewegt die Kamera; Rechtsklick befiehlt; bei Zielwahl oder Platzierung gilt der Linksklick
+# dem Befehl. Gezeichnet wird nur, was sich geaendert hat.
+
+const Style := preload("res://widgets/shared/style.gd")
+const Team := preload("res://widgets/shared/team.gd")
+
+const MARGIN := 8.0
+const PAD := 6.0
+const LIMIT := Vector2(223, 180)  # groesste Kartenflaeche, Basisgroesse 1280 x 720 (Entwurf «Glas»)
+const DOT := 4.0
+const COMMANDER_DOT := 6.0
+const RADAR_RADIUS := 2.6
+const PICK := 5.0                 # Fangradius eines Klicks auf eine Einheit
+const REDRAW := 0.1               # Sekunden zwischen zwei Zeichnungen der Einheiten, mindestens
+const REDRAW_PER_UNIT := 0.00005  # bei vielen Einheiten seltener (ab 2000; 5000: 0,25 s) ...
+const REDRAW_SLOWEST := 1.0       # ... aber spaetestens nach so vielen Sekunden
+
+var panel := Control.new()  # Klickflaeche samt Rand
+var map := Control.new()    # Kartenflaeche, schneidet den Kamerarahmen ab
+var ground := Control.new()
+# Hierher kommt die Verdeckung durch Sicht und Radar (ZKG-92): zwischen Karte und Einheiten.
+var units := Control.new()
+var view := Control.new()   # Kamerarahmen
+var picture: Texture2D = null
+var frame := PackedVector2Array()  # Bildecken in Kartenkoordinaten
+var dirty := true
+var waited := 0.0
+var pause := REDRAW         # Abstand zur naechsten Zeichnung, nach der Einheitenzahl der letzten
+var held := 0               # Maustaste, die gerade die Kamera zieht
+
+func start() -> void:
+	panel.position = Vector2(MARGIN, MARGIN)
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	map.position = Vector2(PAD, PAD)
+	map.clip_contents = true
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	api.screen.add_child(panel)
+	panel.add_child(map)
+	for layer in [ground, units, view]:
+		layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map.add_child(layer)
+	panel.draw.connect(_draw_panel)
+	panel.gui_input.connect(_on_input)
+	ground.draw.connect(_draw_ground)
+	units.draw.connect(_draw_units)
+	view.draw.connect(_draw_view)
+	api.state.map_changed.connect(_on_map)
+	api.state.game_changed.connect(_on_game)
+	api.state.selection_changed.connect(_on_selection)
+	api.state.frame_changed.connect(func(_frame): dirty = true)
+	api.state.unit_added.connect(_on_unit)
+	api.state.unit_changed.connect(_on_unit)
+	api.state.unit_removed.connect(_on_unit)
+	_on_map()
+	_on_game()
+
+func _process(delta: float) -> void:
+	if not panel.visible:
+		return
+	waited += delta
+	if dirty and waited >= pause:
+		dirty = false
+		waited = 0.0
+		units.queue_redraw()
+	var now: PackedVector2Array = api.map.frame()
+	if now != frame:
+		frame = now
+		view.queue_redraw()
+	var mode: Dictionary = api.mode()
+	panel.mouse_default_cursor_shape = Control.CURSOR_ARROW if mode["order"] == "" and mode["build"] == "" \
+		else Control.CURSOR_CROSS
+
+# ---- Aufbau und Umrechnung
+
+# Flaeche im Seitenverhaeltnis der Karte.
+func _on_map() -> void:
+	var size: Vector2 = api.state.map_size
+	var area := (size * minf(LIMIT.x / size.x, LIMIT.y / size.y)).round().max(Vector2.ONE)
+	map.size = area
+	for layer in [ground, units, view]:
+		layer.size = area
+	panel.size = area + Vector2(PAD, PAD) * 2.0
+	picture = api.map.picture()
+	held = 0
+	dirty = true
+	panel.queue_redraw()
+	ground.queue_redraw()
+	view.queue_redraw()
+
+# Ohne Spiel (nicht verbunden) bleibt die Karte weg.
+func _on_game() -> void:
+	panel.visible = api.state.phase != ""
+	if not panel.visible:
+		held = 0
+	dirty = true
+
+func _on_unit(_id: int) -> void:
+	dirty = true
+
+func _on_selection() -> void:
+	dirty = true
+	waited = pause  # Auswahl sofort zeigen
+
+# Kartenkoordinaten (x, z) -> Punkt auf der Kartenflaeche.
+func to_map(at: Vector2) -> Vector2:
+	return at / api.state.map_size * map.size
+
+# Punkt der Klickflaeche -> Kartenkoordinaten, auf die Karte begrenzt.
+func to_world(at: Vector2) -> Vector2:
+	var size: Vector2 = api.state.map_size
+	return ((at - map.position) / map.size * size).clamp(Vector2.ZERO, size)
+
+# Naechste Einheit am Punkt der Klickflaeche oder -1.
+func unit_at(at: Vector2) -> int:
+	var best := -1
+	var near := PICK
+	for mark in api.state.marks():
+		var distance := to_map(Vector2(mark["pos"].x, mark["pos"].z)).distance_to(at - map.position)
+		if distance <= near:
+			near = distance
+			best = mark["id"]
+	return best
+
+# ---- Maus
+
+func _on_input(event: InputEvent) -> void:
+	if api.intents == null:
+		return
+	if event is InputEventMouseButton:
+		if not event.pressed:
+			if event.button_index == held:
+				held = 0
+		elif Rect2(map.position, map.size).has_point(event.position):
+			_press(event)
+	elif event is InputEventMouseMotion and held != 0:
+		if event.button_mask & (1 << (held - 1)):
+			api.intents.camera_to(to_world(event.position))
+		else:
+			held = 0  # Loslassen ging verloren
+
+func _press(event: InputEventMouseButton) -> void:
+	var button := event.button_index
+	if button == MOUSE_BUTTON_LEFT and event.ctrl_pressed and OS.get_name() == "macOS":
+		button = MOUSE_BUTTON_RIGHT
+	var at := to_world(event.position)
+	if button == MOUSE_BUTTON_RIGHT:
+		api.intents.map_command(at, unit_at(event.position), event.shift_pressed)
+		return
+	if not button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_MIDDLE]:
+		return
+	if button == MOUSE_BUTTON_LEFT and api.intents.map_target(at, unit_at(event.position), event.shift_pressed):
+		return
+	held = event.button_index
+	api.intents.camera_to(at)
+
+# ---- Zeichnen
+
+func _draw_panel() -> void:
+	Style.panel(panel, Rect2(Vector2.ZERO, panel.size))
+	panel.draw_rect(Rect2(map.position, map.size).grow(1.0), Style.EDGE, false, 1.0)
+
+func _draw_ground() -> void:
+	var area := Rect2(Vector2.ZERO, ground.size)
+	if picture == null:
+		ground.draw_rect(area, Style.MAP_GROUND)
+	else:
+		ground.draw_texture_rect(picture, area, false, Style.MAP_SHADE)
+
+# Eigene zuletzt, damit sie im Gedraenge sichtbar bleiben.
+func _draw_units() -> void:
+	var marks: Array = api.state.marks()
+	pause = clampf(marks.size() * REDRAW_PER_UNIT, REDRAW, REDRAW_SLOWEST)
+	var selected := {}
+	for id in api.state.selected:
+		selected[id] = true
+	for own in [false, true]:
+		for mark in marks:
+			if (mark["visibility"] == "own") != own:
+				continue
+			var at := to_map(Vector2(mark["pos"].x, mark["pos"].z))
+			var color: Color = Team.color(mark)
+			if mark["visibility"] == "radar":
+				units.draw_arc(at, RADAR_RADIUS, 0.0, TAU, 12, color, 1.1, true)
+				continue
+			var side := COMMANDER_DOT if String(mark["defid"]).begins_with("dyn") else DOT
+			var dot := Rect2(at - Vector2(side, side) / 2.0, Vector2(side, side))
+			if selected.has(mark["id"]):
+				units.draw_rect(dot.grow(1.0), Style.MAP_SELECTED)
+				dot = dot.grow(-0.5)
+			units.draw_rect(dot, color)
+
+func _draw_view() -> void:
+	if frame.size() != 4:
+		return
+	var points := PackedVector2Array()
+	for corner in frame:
+		points.append(to_map(corner))
+	points.append(points[0])
+	view.draw_polyline(points, Style.MAP_VIEW, 1.2, true)

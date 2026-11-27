@@ -13,6 +13,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet 
 | Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` oder Einfg dreht in die eine, `]` oder Entf in die andere Richtung (R ist wie in Zero-K Reparieren), Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
 | Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt vorn einreihen, Rechtsklick entfernt |
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
+| Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl ([README](widgets/minimap/README.md)) |
 | Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
 | Esc | Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
@@ -46,7 +47,7 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet | `state/`, `input/controls.gd`, `widgets/shared/` |
 | `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
-| `widgets/<id>/` | Je ein Widget mit Manifest und README: `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate, Log-Zeile `perf:`) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
+| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
 | `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`.
