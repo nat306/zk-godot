@@ -90,10 +90,13 @@ func _keys() -> void:
 	_check(["Ctrl+Meta+S", "Alt+Meta+S", "Meta+Tab", "Meta+W"].all(func(s): return keys.resolve(_event(s), "global") == ""),
 		"Meta ersetzt weder Ctrl noch Alt und macht keine andere Taste zum Befehl")
 	var own := _fresh_keys()
-	own.define("x.shift", ["Meta+S"], "global")
+	own.define("x.shift", ["Meta+S"], "global", true)
+	own.define("x.high", ["Shift+F"], "global", true)
 	own.define("x.menu", ["A", "Shift+A"], "menue")
 	own.menus["x"] = true
 	_check(own.resolve(_event("Meta+S")) == "x.shift", "eigene Belegung mit Meta geht vor")
+	_check(own.resolve(_event("Shift+Meta+S")) == "x.shift", "eigene Meta-Belegung nimmt Shift an")
+	_check(own.resolve(_event("Shift+Meta+F")) == "x.high", "eigene Shift-Belegung nimmt Meta an")
 	_check(own.resolve(_event("A")) == "x.menu" and own.resolve(_event("Meta+A")) == "" \
 		and own.resolve(_event("Shift+Meta+A")) == "" and own.resolve(_event("Meta+F")) == "attack",
 		"offenes Menue: seine Tasten loesen mit Meta keinen Befehl aus, andere schon")

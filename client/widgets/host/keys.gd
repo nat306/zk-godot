@@ -163,8 +163,9 @@ func resolve(event: InputEventKey, where := "") -> String:
 			var found := _find(ctx, code, mods, false)
 			if found == "":
 				found = _find(ctx, code, mods, true)
-			if found == "" and mods & extra:
-				found = _find(ctx, code, mods & ~extra, false, true)
+			for drop in [SHIFT, META, SHIFT | META]:  # einzeln zuerst: eine Meta-Belegung bleibt bei Shift+Meta
+				if found == "" and drop & extra == drop and mods & drop == drop:
+					found = _find(ctx, code, mods & ~drop, false, true)
 			if found != "":
 				return found
 	return ""
