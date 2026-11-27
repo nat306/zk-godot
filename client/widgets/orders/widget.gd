@@ -1,6 +1,6 @@
 extends "res://widgets/host/api_widget.gd"
-# Befehle und Zustaende der Auswahl: Grundbefehle (Zielwahl ueber die api), Sofortbefehle und Zustandsknoepfe
-# aus dem Befehlskatalog der Bridge (command_descs).
+# Befehle und Zustaende der Auswahl: Grundbefehle und Zielbefehle (Zielwahl ueber die api), Sofortbefehle und
+# Zustandsknoepfe aus dem Befehlskatalog der Bridge (command_descs).
 
 const View := preload("res://widgets/orders/panel.gd")
 const Layout := preload("res://widgets/orders/layout.gd")
@@ -75,13 +75,17 @@ func _refresh() -> void:
 						and api.setting(action) == true) and states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
 					states.append(_state(name, entry))
 					listed[name] = entry
-			# Befehle mit Ziel kann die api nicht ausloesen: nur Sofortbefehle (CMDTYPE.ICON).
-			elif entry["type"] == "icon" and not action in Layout.COVERED and not action in Layout.HIDDEN \
+			# Instant commands (CMDTYPE.ICON) and the known target commands; no other kinds.
+			elif (entry["type"] == "icon" or action in Layout.TARGETED) and not action in Layout.COVERED \
+					and (not action in Layout.HIDDEN or action in Layout.OPTIONAL and api.setting(action) == true) \
 					and not listed.has(name):
 				var key: String = api.key_label(action)
+				if key == "" and Layout.SHARED_KEYS.has(action):
+					key = api.key_label(Layout.SHARED_KEYS[action])
 				commands.append({"name": name, "action": action, "icon": "", "glyph": _glyph(action),
-					"short": entry["name"].left(4),
-					"key": key, "tip": _tip(entry["name"], key), "active": false, "disabled": entry["disabled"]})
+					"short": entry["name"].left(4), "key": key, "tip": _tip(entry["name"], key),
+					"active": action in Layout.TARGETED and api.mode()["order"] == action,
+					"disabled": entry["disabled"]})
 				listed[name] = entry
 	for action in Layout.KEYED_STATES:
 		api.enable_key("orders.state_" + action, listed.has(action) and listed[action].has("states"))
@@ -110,6 +114,9 @@ static func _tip(text: String, key: String) -> String:
 func _on_command(name: String, button: int, event: InputEventMouseButton) -> void:
 	if Layout.CORE.has(name):
 		if button == MOUSE_BUTTON_LEFT:
+			api.intents.start_order(name)
+	elif name in Layout.TARGETED:
+		if button == MOUSE_BUTTON_LEFT and listed.has(name) and not listed[name]["disabled"]:
 			api.intents.start_order(name)
 	elif listed.has(name) and not listed[name]["disabled"]:
 		api.intents.cmd(listed[name]["id"], event.shift_pressed, {"alt": event.alt_pressed,

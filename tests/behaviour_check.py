@@ -80,13 +80,30 @@ STRAFE_OFF_MAX, STRAFE_ON_MIN = 25, 60  # elmos flown per second while attacking
 SCENES = {"basic": (OWN, TARGETS, {}), "orders": (ORDERS_OWN, ORDERS_TARGETS, JUMPS)}
 FUNCTIONS = {"basic": 10, "orders": 7}
 
+# Scene "targets" (tests/couple_run.py targets, client/targets_couple_test.gd): the commands with a target.
+TARGETS_OWN = (
+    ("gunshiptrans", 1900, 900), ("shieldraid", 2100, 900), ("shieldraid", 2100, 1000),
+    ("striderdante", 900, 1800), ("striderdante", 900, 2400),
+    ("bomberassault", 900, 3200), ("bomberassault", 900, 3500),
+    ("cloakcon", 4500, 800), ("athena", 4500, 1400), ("cloakcon", 4500, 3000),
+)
+# Units the probe destroys at once: their wrecks are what reclaim and resurrect areas work on.
+TARGETS_WRECKS = (("shieldraid", 4750, 780), ("shieldraid", 4800, 850), ("shieldraid", 4730, 880),
+                  ("shieldraid", 4750, 1380), ("shieldraid", 4810, 1460))
+TARGETS_ENEMY = (("energypylon", 1350, 2400), ("energypylon", 1500, 3500))
+TARGETS_JUMPERS = ("jumpraid", 10, 3000, 2000)  # unit, count, wanted area; the probe picks the spot
+
 def scene_lua(name="basic"):
-    own, targets, marks = SCENES[name]
     def block(units):
-        return "".join('    { "%s", %d, %d },\n' % u for u in units.values())
+        return "".join('    { "%s", %d, %d },\n' % u for u in units)
+    if name == "targets":
+        return ('return {\n  report = true,\n  own = {\n%s  },\n  targets = {\n%s  },\n  marks = {},\n'
+                '  wrecks = {\n%s  },\n  group = { def = "%s", count = %d, x = %d, z = %d },\n}\n') % (
+            (block(TARGETS_OWN), block(TARGETS_ENEMY), block(TARGETS_WRECKS)) + TARGETS_JUMPERS)
+    own, targets, marks = SCENES[name]
     spots = "".join("    { %d, %d },\n" % m for m in marks.values())
     return "return {\n  own = {\n%s  },\n  targets = {\n%s  },\n  marks = {\n%s  },\n}\n" % (
-        block(own), block(targets), spots)
+        block(own.values()), block(targets.values()), spots)
 
 def point(x, z):
     return [x, 0, z]

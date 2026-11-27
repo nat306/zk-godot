@@ -654,6 +654,12 @@ local function buildCatalog()
     -- Voreingestellter Bauabstand (ZK "Persistent Build Spacing"); auch 0 zaehlt.
     local spacing = tonumber(ud.customParams.default_spacing)
     if spacing and spacing >= 0 then entry[#entry + 1] = field("default_spacing", jsonNum(math.floor(spacing))) end
+    -- Jump jets (LuaRules/Configs/jump_defs.lua): range and arc height for the client's jump arc.
+    local jumpRange, jumpHeight = tonumber(ud.customParams.jump_range), tonumber(ud.customParams.jump_height)
+    if ud.customParams.canjump == "1" and jumpRange and jumpHeight then
+      entry[#entry + 1] = field("jump", jsonObj({ field("range", jsonNum(jumpRange)),
+        field("height", jsonNum(jumpHeight)) }))
+    end
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
@@ -846,6 +852,21 @@ local function queueJson(id)
   return jsonList(items)
 end
 
+local CMD_JUMP = 38521 -- LuaRules/Configs/customcmds.lua
+local MAX_JUMP_QUEUE = 128
+
+-- Targets {x, z} of the jump commands in the unit's command queue, in order: the client's jump marks follow it (a
+-- landing may miss the target widely, a refused target never gets here). nil if the queue is too long to read.
+local function jumpsJson(id)
+  local list = {}
+  for i = 1, MAX_JUMP_QUEUE + 1 do
+    local cmdID, _, _, x, _, z = Spring.GetUnitCurrentCommand(id, i)
+    if not cmdID then return jsonList(list) end
+    if cmdID == CMD_JUMP and x and z then list[#list + 1] = jsonList({ jsonNum(x), jsonNum(z) }) end
+  end
+  return nil
+end
+
 local function unitJson(id, visibility, typed)
   local x, y, z = Spring.GetUnitPosition(id)
   if not x then return nil end
@@ -908,6 +929,10 @@ local function unitJson(id, visibility, typed)
           idle = Spring.GetUnitCommandCount(id) == 0
         end
         if idle then fields[#fields + 1] = field("idle", jsonBool(true)) end
+      end
+      if ud and ud.customParams.canjump == "1" then
+        local jumps = jumpsJson(id)
+        if jumps then fields[#fields + 1] = field("jumps", jumps) end
       end
     end
   end

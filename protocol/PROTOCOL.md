@@ -108,6 +108,7 @@ Static data on unit and weapon types. Expected size 50 to 150 KB [open]; it must
 | `commander`, `aircraft`, `transport` (opt.) | commander (`commtype` or `dynamic_comm`), aircraft (`canFly`), transporter (`isTransport`) |
 | `sensors` (opt.) | ranges in elmos according to the game data: `los`, `radar`, `jammer`, `sonar`; values 0 are omitted; without any value the field is missing. These are type values; Zero-K sets some only in the game (measured: commander `dyntrainer_strike_base` with radar 1800, according to the game data 0). Deviations of individual own and allied units are reported by the unit field [`sensors`](#runtime-sensor-values-sensors) |
 | `default_spacing` (opt.) | default build spacing of the building in steps of 16 elmos (`customParams.default_spacing`, integer from 0; 0 is a value). If the field is missing, 4 applies as in Zero-K |
+| `jump` (opt.) | only types with jump jets (`customParams.canjump` = 1): `{"range", "height"}` in elmos (`jump_range`, `jump_height`; Zero-K `LuaRules/Configs/jump_defs.lua`). The client draws the jump arc from it. The range multiplier of a single unit (unit rules param `jumpRangeMult`) is not transmitted |
 
 `weapons` (key weapon name): `type`, `aoe` (effect radius in elmos), opt. `color` ([r,g,b]).
 
@@ -202,6 +203,7 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 | `producing` | own factories only with a running build: `{def, build}` |
 | `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |
 | `idle` | own only, only `true`: finished and without a command (`Spring.GetUnitCommandCount` = 0), factories without build queue; otherwise the field is missing |
+| `jumps` | own jump units only (unit type with `jump` jets): `[[x,z], ...]`, the targets of the jump commands in the engine's command queue in order, `[]` without one. A jump stays listed while the unit approaches, loads its jets and flies, and until the game finishes the command after landing; a target the game rules refuse (impassable ground) never appears although the command is accepted. Missing if the queue is longer than 128 commands. The client ends a jump mark when its target leaves the list, or when it never appeared 90 frames after the accepted command; without the field it falls back to the distance to the target |
 | `sensors` | own and allied only, only on deviation from the catalog: [runtime sensor values](#runtime-sensor-values-sensors) |
 
 #### Runtime sensor values `sensors`

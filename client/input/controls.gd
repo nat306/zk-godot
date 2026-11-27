@@ -40,7 +40,13 @@ const ALT_LINES := ["attack", "manualfire", "airmanualfire", "unloadunits", "set
 const MOVEMENT := ["move", "fight", "patrol", "unloadunits", "jump", "placebeacon"]
 # Map target commands of the catalog the client can aim (besides area commands).
 const TARGET_ORDERS := ["jump", "placebeacon", "manualfire", "airmanualfire", "settarget", "settargetcircle"]
-const FIRE_ORDERS := ["manualfire", "airmanualfire", "placebeacon"]  # share the key D (zk_keys.lua)
+# Keys shared by several commands (zk_keys.lua): the first one the selection offers starts.
+const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "placebeacon"],  # D
+	"settargetcircle": ["settargetcircle", "resurrect"]}  # T
+# Target commands of the catalog and their ZK standard key; without one they only follow a shared key.
+const TARGET_KEYS := [["manualfire", ["D"]], ["settargetcircle", ["T"]], ["jump", ["J"]], ["unloadunits", ["U"]],
+	["loadunits", ["L"]], ["areaguard", ["G"]], ["areamex", ["W"]], ["resurrect", []], ["airmanualfire", []],
+	["placebeacon", []]]
 const PATH_STEP := 50.0   # elmos between two waypoints of path mode (ZK "minPathSpacingSq")
 const GUARD_NODES := 8    # fewer mouse positions: a drag over a guardable unit stays a guard order
 const MAP_DRAG_PX := 5.0  # ZK ignores smaller mouse movement on the minimap
@@ -57,8 +63,8 @@ const SETTINGS := [
 ]
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
 const WIDE_PX := 3000.0
-# Engine ZeroRadiusAllowed: nur diese Flaechenbefehle ohne eigenes Ziel wirken beim Klick auf den Boden.
-const NO_ZERO_RADIUS := ["restore"]
+# Engine ZeroRadiusAllowed (GuiHandler.cpp): these area commands do nothing on a click on empty ground.
+const NO_ZERO_RADIUS := ["capture", "guard", "loadunits", "reclaim", "repair", "restore", "resurrect"]
 # Aktion (ZK-Name) -> Befehl
 const ORDER_ACTIONS := {"rawmove": "move", "fight": "fight", "patrol": "patrol", "attack": "attack",
 	"repair": "repair", "stop": "stop"}
@@ -114,8 +120,8 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 		for number in 10:
 			_define("group%d" % number, ["Any+%d" % number])
 		_define("groupclear", ["Shift+Q"])
-		for entry in [["manualfire", "D"], ["settargetcircle", "T"], ["jump", "J"], ["unloadunits", "U"]]:
-			_define(entry[0], [entry[1]], "global", true)
+		for entry in TARGET_KEYS:
+			_define(entry[0], entry[1], "global", true)
 	if OS.get_name() == "macOS" and is_inside_tree():
 		get_window().window_input.connect(mac.adapt)
 
@@ -235,18 +241,21 @@ func _process(delta: float) -> void:
 	view.ghost.show_row(placement, row)
 	view.ghost.show_placement(placement if placement.active() and row.is_empty() else null)
 	_show_line()
+	_show_jump()
 
 # Rahmen ziehen und Loslassen zaehlen auch ueber der Oberflaeche.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouse:
 		mouse = event.position
 		hovering = true
-		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed}
+		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed,
+			"shift": event.shift_pressed}
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
 	if event is InputEventKey:
 		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.
 		mouse_mods["meta"] = event.pressed if event.keycode == KEY_META else event.meta_pressed
+		mouse_mods["shift"] = event.pressed if event.keycode == KEY_SHIFT else event.shift_pressed
 	if shift_kept and event is InputEventKey and event.keycode == KEY_SHIFT and not event.pressed:
 		cancel_mode()
 	if not drag.is_empty():
@@ -310,14 +319,13 @@ func _key(action: String, event: InputEventKey) -> void:
 			placement.change_spacing(1)
 		"buildspacing_dec":
 			placement.change_spacing(-1)
-		"reclaim":
-			start_order(action)
-		"manualfire":
-			for type in FIRE_ORDERS:
-				if not _target_entry(type).is_empty():
+		"manualfire", "settargetcircle":
+			for type in SHARED_KEYS[action]:
+				if not _target_entry(type).is_empty() or not _area_entry(type).is_empty():
 					start_order(type)
 					break
-		"settargetcircle", "jump", "unloadunits":
+		"reclaim", "jump", "unloadunits", "loadunits", "areaguard", "areamex", "resurrect", "airmanualfire", \
+				"placebeacon":
 			start_order(action)
 		"toggleoverview":
 			follow_start = false
@@ -806,6 +814,28 @@ func _show_line() -> void:
 		{"line": drag["path"] or mode != "dots", "width": option("line_width") / 2.0,
 		"dot": option("dot_size"), "dashed": true})
 
+# ZK gui_jumpjets.lua: while jump is the active command, one arc per selected jumper from the unit to the
+# ground under the pointer; with Shift from its last open target (estimate: not a movement order).
+func _show_jump() -> void:
+	var aim = _ground(mouse) if order == "jump" and hovering and state.can_command() else null
+	var jumpers := []
+	if aim != null:
+		for id in commands.line_units("jump"):
+			var jump: Dictionary = state.catalog.info(state.units[id]["defid"]).get("jump", {})
+			if jump.is_empty():
+				continue
+			var start: Vector3 = state.units[id]["pos"]
+			var estimate := false
+			if mouse_mods.get("shift", false) and state.orders.has(id):
+				var last: Dictionary = state.orders[id][-1]
+				start = view.ground(last["target"])
+				estimate = not last["type"] in ["move", "fight", "jump"]
+			jumpers.append({"start": start, "range": jump["range"], "height": jump["height"], "estimate": estimate})
+	if jumpers.is_empty():
+		view.jump.clear()
+	else:
+		view.jump.show_arcs(jumpers, view.ground(aim), view.mark_scale())
+
 # Line of the running gesture for the minimap: {"line", "targets", "type"}, empty without one.
 func dragged_line() -> Dictionary:
 	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] or not view.formation.visible:
@@ -831,21 +861,21 @@ func order_at(picked: int, point, keep: bool, meta: bool, mods := {}) -> bool:
 		cancel_mode()
 	return sent != ""
 
-# Klick bei einem Flaechenbefehl aus dem Katalog: Einheit, sonst (nur reine Flaechenbefehle) Radius 0.
-# Ziele, die keine Einheit sind (Wracks), kennt der Client nicht.
+# Click with a target command of the catalog: the unit (never for resurrect: the engine takes wrecks only),
+# else the map point, else radius 0 where the engine allows it. Wrecks are unknown to the client.
 func _catalog_target(picked: int, point, keep: bool, options: Dictionary) -> String:
 	var entry := _area_entry(order)
 	if entry.is_empty():
 		entry = _target_entry(order)
 	if entry.is_empty():
 		return ""
-	if picked >= 0 and "unit" in entry["type"]:
+	if picked >= 0 and "unit" in entry["type"] and order != "resurrect":
 		return commands.cmd(entry["id"], [picked], keep, options)
 	if point == null:
 		return ""
 	if "map" in entry["type"]:
 		return commands.cmd(entry["id"], [point.x, point.y, point.z], keep, options)
-	if entry["type"] != "icon_area" or order in NO_ZERO_RADIUS:
+	if not "area" in entry["type"] or order in NO_ZERO_RADIUS:
 		return ""
 	return commands.area(order, point, 0.0, keep, options)
 

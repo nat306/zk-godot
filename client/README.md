@@ -89,6 +89,25 @@ Deviations from Zero-K: no automatic groups (Alt+digit), no `selectmissiles`, no
 
 Right drag over something guardable draws a line; only releasing without a line guards (`cmd_customformations2.lua:95-109, 182-184`). On the metal spot the press already builds; dragging draws no line there. A short drag over a guardable unit stays a guard order, see [Line formation](#line-formation) for the guard override.
 
+## Target commands
+
+A button of the orders widget or the key starts the target selection; a left click gives the target, a drag draws a circle (area commands), right click or Esc cancels, Shift appends and keeps the selection.
+
+| Key | Command | Click on a unit | Click on empty ground | Drag |
+| --- | --- | --- | --- | --- |
+| J | jump | ground under it | jump there | line (several jumpers) |
+| G | area guard | the unit | circle of radius 0 | circle |
+| E | reclaim | the unit | nothing, as the engine | circle |
+| T | set target circle, else resurrect | set target circle: the unit; resurrect: nothing | set target circle: radius 0; resurrect: nothing | line with Alt for set target circle, else circle |
+| L | load units | the unit | nothing, as the engine | circle |
+| U | unload units | the unit | radius 0 | circle (line with Alt) |
+| D | manual fire, else air manual fire, else place beacon | the unit (beacon: the ground) | the point | line (Alt for the weapons) |
+| W | mex | circle of radius 0 | circle of radius 0 | circle |
+
+While jump is selected and the pointer is over the world, `view/jump_arc.gd` shows what Zero-K's `gui_jumpjets.lua` shows: per selected jumper the arc to the pointer and the range circle (catalog field `jump`). Green in range, dull red out of range, red from where terrain blocks the arc. With Shift the arc starts at the unit's last open target; the circle is orange if that is only an estimate (not a move, fight or jump).
+
+The target marks of jumps follow the jump queue of the unit (snapshot field `jumps`), not the distance to the target: group jumps land beside it and the game drops refused targets. A mark ends when its jump has been in the queue and left it, or when the queue has not shown it within 90 frames after the command was accepted. Without the field (units that cannot jump, an older bridge) the distance rule applies.
+
 ## Line formation
 
 After `cmd_customformations2.lua`. A line gives every unit its own point at equal spacing with short ways; it is visible from the start of the drag and fades after release. Under 20 elmos it counts as a click; another button or Esc discards it.
@@ -128,6 +147,7 @@ Signals of the state: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 ## Tests and pictures
 
 - `GODOT=<path> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) plays via mouse and keyboard events against `mock_bridge.py --scene skirmish`. `--ui-shots=<folder>` saves pictures of the menus with graphics. `commander_test.gd` (`--commander-test`) likewise checks the commander choice against `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) start position, start countdown and pause against `mock_bridge.py --scene skirmish --pregame 240 --startpos --countdown 5`.
+- The same call checks with `targets_test.gd` (`--targets-test`, `mock_bridge.py --scene targets`) the target commands: button, key, click, circle, cancel, Shift queue and the data of the jump arc.
 - The same call checks with `host_test/run.gd` without bridge the widget host, settings storage and key binding (test widgets in `host_test/`).
 - The same call checks with `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 units) command lines, send rhythm and the gestures (build row, rectangle, build spacing, area commands, formation ranks, front queueing, split from 256 units, commands from the minimap, compute time of the build row). It also covers the unit assignment, path mode, group speed, target commands as lines, guard override, line settings and minimap lines.
 - `GODOT=<path> python3 -B tests/test_ranges.py`: range rings (`host_test/ranges_run.gd`), see [tests](../tests/README.md).

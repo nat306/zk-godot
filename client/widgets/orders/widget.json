@@ -13,7 +13,9 @@
 		{"aktion": "orders.state_wantonoff", "taste": "O", "kontext": "global"}
 	],
 	"einstellungen": [
-		{"schluessel": "formation_rank", "typ": "bool", "standard": false, "pfad": "Befehle", "quelle": "godot"}
+		{"schluessel": "formation_rank", "typ": "bool", "standard": false, "pfad": "Befehle", "quelle": "godot"},
+		{"schluessel": "areaguard", "typ": "bool", "standard": false, "pfad": "Befehle", "quelle": "godot"},
+		{"schluessel": "settargetcircle", "typ": "bool", "standard": false, "pfad": "Befehle", "quelle": "godot"}
 	],
 	"vorlage": {
 		"dateien": ["LuaUI/Widgets/gui_chili_integral_menu.lua", "LuaUI/Configs/zk_keys.lua"],
