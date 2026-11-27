@@ -353,7 +353,8 @@ func _right(event: InputEventMouseButton) -> void:
 	if state.selected.is_empty():
 		return
 	var target := view.pick(at)
-	if not pressed and state.can_command() and commands.context_type(target) == "move" \
+	# Ziehen faehrt auch ueber Bewachenswertem (cmd_customformations2.lua:95-109, 182-184); ein Klick bewacht.
+	if not pressed and state.can_command() and commands.context_type(target, _ground(at)) in ["move", "guard"] \
 			and not commands.able("move").is_empty() and _ground(at) != null:
 		_start_drag(event, "move", true)
 		drag["target"] = target

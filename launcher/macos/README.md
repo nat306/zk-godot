@@ -72,7 +72,7 @@ Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beend
 | Was | Wie |
 | --- | --- |
 | Einheit waehlen | Linksklick; mit Umschalt dazu; Rahmen ziehen; Doppelklick = alle gleichen |
-| Bewegen, Angreifen, Reparieren | Rechtsklick (Mac: auch Control-Klick) auf Boden, Gegner oder eigene Einheit; mit Umschalt anhaengen |
+| Bewegen, Angreifen, Reparieren, Bewachen | Rechtsklick (Mac: auch Control-Klick) auf Boden, Gegner oder eigene Einheit; mit Umschalt anhaengen. Auf Fabrik oder Bauer bewacht er; mit Bauern auf einen freien Metallpunkt baut er den Extraktor |
 | Gruppe auf einer Linie verteilen | rechte Taste gedrueckt halten und eine Linie ziehen (Mac: auch mit Control, am Trackpad der bequemere Weg): jede ausgewaehlte Einheit bekommt einen eigenen Punkt, die Ringe zeigen die Ziele schon beim Ziehen; mit Umschalt beim Loslassen anhaengen. Fuer Kampfbewegung oder Patrouille erst F oder P, dann mit linker oder rechter Taste ziehen. Eine einzelne Einheit faehrt die Linie als Weg ab. Andere Maustaste oder Esc verwirft die Linie |
 | Befehle | Knoepfe unten links oder Tasten M (bewegen), F (Kampfbewegung), P (Patrouille), T (angreifen), R (reparieren), X (halt) |
 | Bauen | Bauer waehlen, Gebaeude im Menue anklicken, auf die Karte linksklicken; Umschalt = mehrere; `[` `]` oder R dreht; Rechtsklick oder Esc bricht ab |
