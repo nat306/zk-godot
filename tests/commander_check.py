@@ -14,7 +14,7 @@ from e2e_driver import Bridge, results, verdict
 DEFAULT = "dyntrainer_strike"
 
 def ask(b, commander):
-    b.conn.sendall(json.dumps({"protocol_version": 3, "msg": "commander", "commander": commander}).encode() + b"\n")
+    b.conn.sendall(json.dumps({"protocol_version": 4, "msg": "commander", "commander": commander}).encode() + b"\n")
 
 def error(b, commander, code):
     ask(b, commander)
@@ -60,7 +60,7 @@ def run(port, choose):
             time.monotonic() - opened, time.monotonic() - start)):
         return
     b.sleep(8)
-    verdict("Wahl geschlossen", seen and seen[-1][1] == {"protocol_version": 3, "msg": "commanders",
+    verdict("Wahl geschlossen", seen and seen[-1][1] == {"protocol_version": 4, "msg": "commanders",
                                                           "open": False, "options": []}, json.dumps(seen[-1][1]))
     if not choose:
         verdict("ohne Wahl nie chosen", all("chosen" not in m for _, m in seen))

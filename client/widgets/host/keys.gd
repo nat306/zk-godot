@@ -26,6 +26,7 @@ const CORE := [
 	["attack", ["F"], "global", true],
 	["repair", ["R"], "global", true],
 	["stop", ["S"], "global", true],
+	["pause", ["Pause"], "global", false],
 	["buildfacing_inc", ["Insert", "[", "Shift+["], "platzierung", false],
 	["buildfacing_dec", ["Delete", "]", "Shift+]"], "platzierung", false],
 	["toggleoverview", ["Ctrl+Tab"], "global", false],

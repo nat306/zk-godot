@@ -1,0 +1,14 @@
+{
+	"id": "start_position",
+	"api": 1,
+	"platz": "start_position",
+	"ebene": 40,
+	"default": true,
+	"rechte": ["zustand", "welt"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/minimap_startbox_new.lua"],
+		"version": "v1.14.10.3"
+	}
+}

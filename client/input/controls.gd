@@ -232,6 +232,8 @@ func _key(action: String) -> void:
 			view.camera.frame_map(state.map_size)
 		"camera_selection":
 			_home()
+		"pause":
+			commands.pause(not state.paused)
 		_:
 			var type: String = ORDER_ACTIONS.get(action, "")
 			if type in state.catalog.common_orders(state.selected_defs()):
@@ -254,6 +256,10 @@ func _left(event: InputEventMouseButton) -> void:
 	elif order != "":
 		_target(event.position, event.shift_pressed, _meta(event),
 			{"alt": event.alt_pressed, "ctrl": event.ctrl_pressed})
+	elif state.start_box.open and not state.spectator:
+		var at = _ground(event.position)  # vor Spielbeginn waehlt der Klick die Startposition
+		if at != null:
+			commands.start_at(Vector2(at.x, at.z))
 	elif event.double_click:
 		_same_type(event.position)
 	else:

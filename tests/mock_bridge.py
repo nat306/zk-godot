@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v3, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v4, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
-command und select, mit --pregame zuvor die Commanderwahl (commanders, commander).
+command, select und pause, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
+dazu die Wahl der Startposition (startbox, startpos).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 3
+VERSION = 4
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -32,6 +33,9 @@ COMMANDERS = tuple({"id": "dyntrainer_" + c, "name": n, "def": "dyntrainer_%s_ba
                    for c, n in (("assault", "Guardian"), ("recon", "Recon"), ("strike", "Strike"),
                                 ("support", "Engineer")))
 DEFAULT_COMMANDER = "dyntrainer_strike"
+# Startflaeche (zwei Dreiecke) und empfohlener Punkt des eigenen Teams, wie protocol/examples/startbox.json.
+START_BOXES = (((0.0, 0.0), (2048.0, 0.0), (2048.0, 4096.0)), ((0.0, 0.0), (2048.0, 4096.0), (0.0, 4096.0)))
+START_POINTS = ((900.0, 3300.0),)
 
 def command_desc(cid, name, action, kind, fits, states=None, value=0, hidden=False, tooltip=""):
     return {"id": cid, "name": name, "action": action, "type": kind, "fits": fits, "states": states,
@@ -62,6 +66,13 @@ def is_number(v):
 
 def is_integer(v):
     return is_number(v) and v == int(v)
+
+def inside(polygon, x, z):
+    """Punkt im Vieleck (gerade-ungerade)."""
+    hit = False
+    for (ax, az), (bx, bz) in zip(polygon, polygon[1:] + polygon[:1]):
+        if (az > z) != (bz > z) and x < ax + (z - az) / (bz - az) * (bx - ax): hit = not hit
+    return hit
 
 def reject_constant(name):
     raise ValueError(name)  # NaN/Infinity sind kein JSON
@@ -137,6 +148,8 @@ class Bridge:
         self.next_id = 1000
         self.selected, self.states, self.last_descs = None, {}, None  # select; (unit, cmd) -> Wert
         self.chosen, self.sent_commanders, self.later = None, None, None
+        self.choose_start, self.start_at, self.sent_startbox = False, None, None
+        self.paused, self.sent_paused = False, False
 
     def scene(self):
         return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
@@ -147,9 +160,10 @@ class Bridge:
 
     # ---- Commanderwahl vor Spielbeginn
 
-    def pregame(self):
-        """Stand vor Spielbeginn: noch keine Einheiten, die Wahl ist offen."""
-        self.phase, self.frame = "pregame", 0
+    def pregame(self, startpos=False):
+        """Stand vor Spielbeginn: noch keine Einheiten, die Wahl ist offen. startpos: Die Partie verlangt
+        eine Startposition."""
+        self.phase, self.frame, self.choose_start = "pregame", 0, startpos
         self.later, self.units = self.units, {}
         for o in COMMANDERS:
             self.types.setdefault(o["def"], unit_type(o["name"] + " Trainer", 1200, 4200, (48, 48), "builder",
@@ -162,6 +176,9 @@ class Bridge:
         self.units = self.later
         if OWN in self.units and self.units[OWN]["defid"] == "dyntrainer_strike_base":
             self.units[OWN]["defid"] = (self.chosen or DEFAULT_COMMANDER) + "_base"
+        if OWN in self.units and self.choose_start:
+            x, z = (self.start_at[0], self.start_at[2]) if self.start_at else START_POINTS[0]
+            self.units[OWN]["pos"] = [x, self.ground(x, z), z]
         return self.game()
 
     def window(self):
@@ -182,6 +199,30 @@ class Bridge:
         self.sent_commanders = now
         return [now]
 
+    # ---- Startposition vor Spielbeginn
+
+    def ground(self, x, z):
+        y = self.y(x, z)
+        return 50.0 if y is None else y
+
+    def start_window(self):
+        return self.choose_start and self.window()
+
+    def startbox(self):
+        if not self.start_window():
+            return msg("startbox", open=False, boxes=[], points=[])
+        chosen = {"chosen": list(self.start_at)} if self.start_at else {}
+        return msg("startbox", open=True, boxes=[[list(c) for c in box] for box in START_BOXES],
+                   points=[list(c) for c in START_POINTS], **chosen)
+
+    def startbox_change(self):
+        """Wie die Bridge: bei Aenderung; geschlossen nur nach einer gemeldeten offenen Wahl."""
+        if not self.start_window() and self.sent_startbox is None: return []
+        now = self.startbox()
+        if now == self.sent_startbox: return []
+        self.sent_startbox = now
+        return [now]
+
     # ---- Nachrichten Bridge -> Client
 
     def hello(self):
@@ -197,7 +238,7 @@ class Bridge:
         return msg("mex_spots", spots=[s for s in MEX_SPOTS if s[0] <= self.MAP[0] and s[2] <= self.MAP[1]])
 
     def game(self):
-        m = msg("game", frame=self.frame, phase=self.phase, paused=False, speed=1.0)
+        m = msg("game", frame=self.frame, phase=self.phase, paused=self.paused, speed=1.0)
         if self.phase == "over":
             m["winners"] = self.winners
             m["result"] = "won" if 0 in self.winners else "draw" if 2 in self.winners else "lost"
@@ -230,8 +271,12 @@ class Bridge:
         return out
 
     def tick(self):
-        """Nachrichten eines Takts: commanders, unit_removed, unit_created, snapshot, events."""
-        out = self.commanders_change()
+        """Nachrichten eines Takts: commanders, startbox, game (Pause), unit_removed, unit_created, snapshot,
+        events."""
+        out = self.commanders_change() + self.startbox_change()
+        if self.paused != self.sent_paused:
+            self.sent_paused = self.paused
+            out.append(self.game())
         for uid in sorted(self.known - self.units.keys()):
             extra = {"reason": "destroyed"} if uid in self.destroyed else {}
             out.append(msg("unit_removed", frame=self.frame, id=uid, **extra))
@@ -251,6 +296,10 @@ class Bridge:
         return out
 
     # ---- Auswahl und Befehlskatalog
+
+    def on_map(self, target):
+        return (isinstance(target, list) and len(target) == 3 and all(map(is_number, target))
+                and 0 <= target[0] <= self.MAP[0] and 0 <= target[2] <= self.MAP[1])
 
     def own(self, ids):
         return [i for i in ids if i in self.units and self.units[i]["visibility"] == "own"]
@@ -299,7 +348,7 @@ class Bridge:
     # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile (None: angenommene Commanderwahl hat keine); Reihenfolge der
+        """Antwort auf eine Client-Zeile (None: commander, startpos und pause haben angenommen keine); Reihenfolge der
         Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
@@ -321,6 +370,19 @@ class Bridge:
             if m.get("commander") not in [o["id"] for o in COMMANDERS]: return error("bad_commander")
             self.chosen = m["commander"]
             return None
+        if m.get("msg") == "startpos":
+            if not self.start_window(): return error("no_choice")
+            target = m.get("target")
+            if not self.on_map(target): return error("bad_target")
+            x, z = target[0], target[2]
+            if any(inside(box, x, z) for box in START_BOXES):  # sonst verwerfen die Spielregeln still
+                self.start_at = [x, self.ground(x, z), z]
+            return None
+        if m.get("msg") == "pause":
+            if self.phase != "running" or self.spectator: return error("not_running")
+            if not isinstance(m.get("paused"), bool): return error("bad_param")
+            self.paused = m["paused"]
+            return None
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", cid): return error("bad_id")
@@ -340,9 +402,7 @@ class Bridge:
             if ("target" in m) == ("target_unit" in m): return error("bad_target", cid)
             ground = "target" in m
         target = m.get("target")
-        if ground and not (isinstance(target, list) and len(target) == 3 and all(map(is_number, target))
-                           and 0 <= target[0] <= self.MAP[0] and 0 <= target[2] <= self.MAP[1]):
-            return error("bad_target", cid)
+        if ground and not self.on_map(target): return error("bad_target", cid)
         other = None
         if kind == "repair" or (kind == "attack" and not ground):
             allowed = ("own", "ally") if kind == "repair" else ("enemy", "radar")
@@ -489,7 +549,7 @@ class Bridge:
     # ---- Simulation
 
     def step(self, dist):
-        if self.phase == "pregame": return
+        if self.phase == "pregame" or self.paused: return
         self.ticks += 1
         self.frame += 30 // SNAPSHOT_HZ
         for res in self.economy.values():
@@ -748,18 +808,20 @@ def connect(port, wait):
             time.sleep(0.1)
 
 def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, end_after=None,
-        result="won", spectator=False, pregame=None):
+        result="won", spectator=False, pregame=None, startpos=False):
     """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt. pregame: so viele
-    Snapshots vor Spielbeginn mit offener Commanderwahl."""
+    Snapshots vor Spielbeginn mit offener Commanderwahl; mit startpos beginnt das Spiel danach erst, wenn
+    eine Startposition angenommen ist."""
     bridge, buf = create(scene, assets, spectator), b""
-    if pregame is not None: bridge.pregame()
+    if pregame is not None: bridge.pregame(startpos)
     with connect(port, wait) as s:
         try:
-            for m in (bridge.hello(), bridge.catalog(), *bridge.commanders_change(), bridge.mex_spots(),
-                      bridge.game()):
+            for m in (bridge.hello(), bridge.catalog(), *bridge.commanders_change(), *bridge.startbox_change(),
+                      bridge.mex_spots(), bridge.game()):
                 s.sendall(line(m))
             for f in range(frames):
-                if f == pregame:
+                if (bridge.phase == "pregame" and pregame is not None and f >= pregame
+                        and (not startpos or bridge.start_at)):
                     s.sendall(line(bridge.start()))
                 if f % SNAPSHOT_HZ == 0:
                     s.sendall(line(msg("status", text="frame %d" % bridge.frame, frame=bridge.frame)))
@@ -801,6 +863,9 @@ if __name__ == "__main__":
     ap.add_argument("--result", choices=["won", "lost", "draw"], default="won", help="Ausgang bei --end-after")
     ap.add_argument("--spectator", action="store_true", help="Zuschauer: keine Befehle, keine economy")
     ap.add_argument("--pregame", type=int, help="so viele Snapshots vor Spielbeginn mit Commanderwahl")
+    ap.add_argument("--startpos", action="store_true",
+                    help="mit --pregame: die Partie verlangt eine Startposition, Spielbeginn erst nach der Wahl")
     a = ap.parse_args()
+    if a.startpos and a.pregame is None: ap.error("--startpos braucht --pregame")
     run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator,
-        a.pregame)
+        a.pregame, a.startpos)

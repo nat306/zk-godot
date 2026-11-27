@@ -1,1 +1,1 @@
-{"protocol_version":3,"msg":"command","id":"g1764180000-1","seq":1,"type":"move","units":[312,313],"target":[1400.0,50.0,2900.0]}
+{"protocol_version":4,"msg":"command","id":"g1764180000-1","seq":1,"type":"move","units":[312,313],"target":[1400.0,50.0,2900.0]}

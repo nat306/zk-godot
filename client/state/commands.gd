@@ -1,5 +1,5 @@
 extends RefCounted
-# Erzeugt command- und select-Nachrichten (Vertrag v3) aus der Auswahl und merkt offene Ziele im Zustand.
+# Erzeugt command- und select-Nachrichten (Vertrag v4) aus der Auswahl und merkt offene Ziele im Zustand.
 # Jede Befehlsfunktion liefert die Befehls-id, leer wenn nichts gesendet wurde. Jede Auswahlaenderung
 # geht als select an die Bridge (ADR 0011 W12), immer vor spaeteren Befehlen.
 
@@ -58,6 +58,17 @@ func _mirrored() -> Array:
 
 func _def(id: int) -> String:
 	return str(state.units.get(id, {}).get("defid", ""))
+
+# Spiel anhalten oder weiterlaufen lassen, ohne Befehls-id; false: nichts gesendet.
+func pause(on: bool) -> bool:
+	return _direct(state.pause_message(on))
+
+# Startposition vor Spielbeginn an der Kartenstelle (x, z); false: nichts gesendet.
+func start_at(at: Vector2) -> bool:
+	return _direct(state.startpos_message(at))
+
+func _direct(msg: Dictionary) -> bool:
+	return not msg.is_empty() and send.is_valid() and send.call(msg)
 
 # Neue oder verlorene Verbindung.
 func reset() -> void:

@@ -1,6 +1,7 @@
--- ZKG Bridge (Protokoll v3, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v4, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
--- command_descs, status, error; nimmt command und select fuer eigene Einheiten an. Nur LuaUI,
+-- command_descs, status, error; nimmt command und select fuer eigene Einheiten an, dazu commander und
+-- startpos vor Spielbeginn und pause. Nur LuaUI,
 -- nichts Synchronisiertes.
 -- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 
@@ -19,7 +20,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 3
+local PROTOCOL_VERSION = 4
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -54,6 +55,7 @@ local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Du
 local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 local DEFAULT_COMMANDER = "dyntrainer_strike" -- DEFAULT_UNIT in LuaRules/Configs/start_setup.lua
+local START_CHOOSE = 2                -- startPosType: die Spieler waehlen ihre Startposition
 
 local client = nil
 local connecting = false
@@ -73,6 +75,7 @@ local catalogSent, mexSent = false, false
 local lastGame = nil                  -- zuletzt gemeldeter Spielzustand
 local winners = nil                   -- nur wenn GameOver in dieser Verbindung kam
 local lastCommanders = nil            -- zuletzt gemeldete Commanderwahl, nil: nie eine offene
+local lastStartbox = nil              -- zuletzt gemeldete Startpositionswahl, nil: nie eine offene
 local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
 local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local events, eventMuzzles, eventsDropped = {}, {}, 0
@@ -116,7 +119,7 @@ local function resetSession()
   lastSeq = 0
   seenIds, idRing, idPos = {}, {}, 0
   catalogSent, mexSent = false, false
-  lastGame, winners, lastCommanders = nil, nil, nil
+  lastGame, winners, lastCommanders, lastStartbox = nil, nil, nil, nil
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sight = newSight()
@@ -767,12 +770,14 @@ local function updateGame()
 end
 
 local updateCommanders                -- Abschnitt "Commanderwahl"
+local updateStartbox                  -- Abschnitt "Startposition"
 
 local function greet()
   sendHello()
   updateGame()
   sendCatalog()
   updateCommanders()
+  updateStartbox()
   sendMexSpots()
 end
 
@@ -1622,6 +1627,94 @@ local function handleCommander(msg)
   sendError("bad_commander", "commander: eine id aus commanders.options")
 end
 
+---------------------------------------------------------------------------
+-- Startposition vor Spielbeginn (wie LuaUI/Widgets/minimap_startbox_new.lua) und Pause
+---------------------------------------------------------------------------
+
+-- Eigenes Team, solange die Partie eine Startposition verlangt und sie waehlbar ist (startPosType 2,
+-- nicht fixedstartpos, kein Zuschauer, keine Wiederholung, vor Spielbeginn). Sonst nil.
+local function startWindow()
+  local teamID = ownTeam()
+  if not teamID or Spring.IsReplay() or phase() ~= "pregame" or Game.startPosType ~= START_CHOOSE
+    or tostring((Spring.GetModOptions() or {}).fixedstartpos) == "1" then return nil end
+  return teamID
+end
+
+local function point(x, z) return jsonList({ jsonNum(x), jsonNum(z) }) end
+
+-- Flaeche und empfohlene Punkte des eigenen Teams aus den GameRulesParams von start_boxes.lua; ohne
+-- start_box_id oder mit shuffleMode "disable" ist keine Flaeche vorgeschrieben.
+local function startArea(teamID)
+  local boxes, points = {}, {}
+  local box = Spring.GetTeamRulesParam(teamID, "start_box_id")
+  if not box then return boxes, points end
+  local get = Spring.GetGameRulesParam
+  if get("shuffleMode") ~= "disable" then
+    for i = 1, get("startbox_n_" .. box) or 0 do
+      local suffix = box .. "_" .. i
+      local polygon = {}
+      for j = 1, get("startbox_polygon_" .. suffix) or 0 do
+        local x, z = get("startbox_polygon_x_" .. suffix .. "_" .. j), get("startbox_polygon_z_" .. suffix .. "_" .. j)
+        if x and z then polygon[#polygon + 1] = point(x, z) end
+      end
+      if #polygon >= 3 then boxes[#boxes + 1] = jsonList(polygon) end
+    end
+  end
+  for i = 1, get("startpos_n_" .. box) or 0 do
+    local x, z = get("startpos_x_" .. box .. "_" .. i), get("startpos_z_" .. box .. "_" .. i)
+    if x and z then points[#points + 1] = point(x, z) end
+  end
+  return boxes, points
+end
+
+local function startboxMessage(open, boxes, points, chosen)
+  local fields = { field("open", jsonBool(open)), field("boxes", jsonList(boxes)), field("points", jsonList(points)) }
+  if chosen then fields[#fields + 1] = field("chosen", chosen) end
+  return message("startbox", fields)
+end
+
+-- startbox bei jeder Aenderung; chosen ist die von den Spielregeln angenommene Position.
+function updateStartbox()
+  local teamID = startWindow()
+  if not teamID then
+    if lastStartbox and lastStartbox ~= "closed" then
+      lastStartbox = "closed"
+      queueLine(startboxMessage(false, {}, {}))
+    end
+    return
+  end
+  local chosen
+  if Spring.GetTeamRulesParam(teamID, "valid_startpos") == 1 then
+    local x, y, z = Spring.GetTeamStartPosition(teamID)
+    if x and not (x == 0 and z == 0) and x >= 0 and z >= 0 then chosen = jsonPos(x, y, z) end
+  end
+  local boxes, points = startArea(teamID)
+  local line = startboxMessage(true, boxes, points, chosen)
+  if line == lastStartbox then return end
+  lastStartbox = line
+  queueLine(line)
+end
+
+-- ready = false: Zero-K meldet den Spieler mit Position selbst bereit (init_auto_ready.lua); bis zum
+-- Start darf er neu waehlen. Ausserhalb der Flaeche verwerfen die Spielregeln (AllowStartPosition).
+local function handleStartpos(msg)
+  if not startWindow() then
+    return sendError("no_choice", "Startposition nur vor Spielbeginn und wenn die Partie sie verlangt")
+  end
+  local x, _, z = parseTarget(msg.target)
+  if not x then return sendError("bad_target", "target: drei endliche Zahlen innerhalb der Karte") end
+  Spring.RequestStartPosition(x, Spring.GetGroundHeight(x, z), z, false)
+end
+
+-- Absoluter Wert, deshalb wiederholbar; die Bestaetigung ist game.paused.
+local function handlePause(msg)
+  if not ownTeam() or phase() ~= "running" then
+    return sendError("not_running", "Pause nur im laufenden Spiel und nicht als Zuschauer")
+  end
+  if type(msg.paused) ~= "boolean" then return sendError("bad_param", "paused: true oder false") end
+  Spring.SendCommands(msg.paused and "pause 1" or "pause 0")
+end
+
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
   if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
@@ -1633,7 +1726,9 @@ local function handleLine(line)
   if msg.msg == "command" then return handleCommand(msg) end
   if msg.msg == "select" then return handleSelect(msg) end
   if msg.msg == "commander" then return handleCommander(msg) end
-  sendError("bad_message", "nur command, select und commander sind erlaubt")
+  if msg.msg == "startpos" then return handleStartpos(msg) end
+  if msg.msg == "pause" then return handlePause(msg) end
+  sendError("bad_message", "nur command, select, commander, startpos und pause sind erlaubt")
 end
 
 local function receive()
@@ -1723,6 +1818,7 @@ function widget:Update(dt)
     if not connected then return end
     updateGame()
     updateCommanders()
+    updateStartbox()
     if not mexSent then
       sinceMex = sinceMex + dt
       if sinceMex >= MEX_INTERVAL then sinceMex = 0; sendMexSpots() end
