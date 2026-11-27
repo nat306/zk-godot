@@ -3,13 +3,15 @@ extends "res://widgets/host/api_widget.gd"
 # Weiterspielen, "Maus festhalten" und Beenden samt Rueckfrage. Tasten wie ZK: F10 und Shift+Escape oeffnen
 # und schliessen, Ctrl+Shift+Escape beendet sofort. Escape ohne Zusatztaste gehoert dem Menue nur, wenn es
 # nichts abzubrechen gibt (keine Zielwahl oder Platzierung) und das Menue offen oder nichts gewaehlt ist;
-# sonst behaelt die Taste ihre Bedeutung (input/controls.gd).
+# sonst behaelt die Taste ihre Bedeutung (input/controls.gd). Eine laufende Befehlslinie bricht es auch dann
+# zuerst ab. Ohne Fokus der Anwendung ist der Zeiger frei.
 
 const View := preload("res://widgets/menu/panel.gd")
 const GRAB := "maus_festhalten"
 
 var panel: View
 var page := ""  # "" zu, "menu", "confirm"
+var focused := true  # Fokus der Anwendung; ohne ihn haelt nichts den Zeiger fest
 
 func start() -> void:
 	panel = View.new()
@@ -21,7 +23,7 @@ func start() -> void:
 	panel.declined.connect(_show.bind(""))
 	panel.confirmed.connect(_quit)
 	api.bind("menu.toggle", _toggle)
-	api.bind("menu.escape", _toggle)  # in der Rueckfrage heisst es Nein
+	api.bind("menu.escape", _escape)
 	api.bind("menu.quitforce", _quit)
 	api.state.selection_changed.connect(_claim_escape)
 	api.mode_changed.connect(_claim_escape)
@@ -34,12 +36,19 @@ func stop() -> void:
 	if api.intents != null:
 		api.intents.confine_mouse(false)
 
+# Nicht jedes System loest den Fang beim Wechsel der Anwendung selbst (macOS).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
+		if api != null:
+			_apply_grab()
+
 func _grab() -> bool:
 	return api.setting(GRAB) != false
 
 func _apply_grab() -> void:
 	if api.intents != null:
-		api.intents.confine_mouse(_grab())
+		api.intents.confine_mouse(focused and _grab())
 
 func _on_setting(_key: String) -> void:
 	_apply_grab()
@@ -60,6 +69,11 @@ func _claim_escape() -> void:
 
 func _toggle() -> void:
 	_show("menu" if page == "" else "")
+
+# Escape: erst eine laufende Befehlslinie abbrechen, sonst oeffnen oder schliessen (Rueckfrage: Nein).
+func _escape() -> void:
+	if api.intents == null or not api.intents.cancel_drag():
+		_toggle()
 
 func _quit() -> void:
 	if api.intents != null:

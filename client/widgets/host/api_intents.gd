@@ -37,6 +37,14 @@ func set_state(key, value: int) -> void:
 func cancel() -> void:
 	_controls.cancel_mode()
 
+# Nur die laufende Ziehgeste (Befehlslinie, Kreis, Bauzeile) verwerfen, Zielwahl und Platzierung bleiben;
+# false: es lief keine.
+func cancel_drag() -> bool:
+	if _controls.drag.is_empty():
+		return false
+	_controls.cancel_drag()
+	return true
+
 # Commander des eigenen Spielers vor Spielbeginn waehlen; false: nichts gesendet (Zuschauer, Wahl
 # geschlossen, id nicht angeboten, keine Verbindung). Bestaetigt ist die Wahl erst in commanders().chosen.
 func choose_commander(id: String) -> bool:
@@ -61,8 +69,7 @@ func choose_start(at: Vector2) -> bool:
 func quit() -> void:
 	_controls.get_tree().quit()
 
-# Mauszeiger im Fenster festhalten (ZK "grabinput"); Godot loest ihn selbst, solange das Fenster den Fokus
-# nicht hat.
+# Mauszeiger im Fenster festhalten (ZK "grabinput"). Beim Fokusverlust loest ihn das Widget selbst.
 func confine_mouse(on: bool) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if on else Input.MOUSE_MODE_VISIBLE
 

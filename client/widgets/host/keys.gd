@@ -137,8 +137,9 @@ func label(action: String) -> String:
 func current() -> String:
 	return context.call() if context.is_valid() else "global"
 
-# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Mit Ctrl geht eine Belegung
-# mit genau diesen Zusatztasten jeder "Any"-Belegung vor (Ctrl+X vor Any+X). Sonst gewinnt der engere Kontext; je
+# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Mit Ctrl (bei Escape auch mit
+# Shift) geht eine Belegung mit genau diesen Zusatztasten jeder "Any"-Belegung vor (Ctrl+X vor Any+X,
+# Shift+Escape vor Any+Escape). Sonst gewinnt der engere Kontext; je
 # Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen) und Meta (vorn
 # einreihen). Tasten eines offenen Menues loesen mit Meta keinen Befehl aus.
 func resolve(event: InputEventKey, where := "") -> String:
@@ -253,9 +254,10 @@ static func _chain(where: String) -> Array:
 		return ["fokus"]  # Texteingabe: sonst greift keine Taste
 	return ["global"] if where == "global" else [where, "global"]
 
-# Belegung mit genau diesen Zusatztasten samt Ctrl in einem laufenden Kontext, leer ohne Ctrl oder Treffer.
+# Belegung mit genau diesen Zusatztasten samt Ctrl (bei Escape auch samt Shift) in einem laufenden Kontext,
+# leer ohne diese Zusatztaste oder Treffer.
 func _exact(where: String, code: int, mods: int) -> String:
-	if mods & CTRL:
+	if mods & CTRL or code == KEY_ESCAPE and mods & SHIFT:
 		for ctx in _chain(where):
 			var found := _find(ctx, code, mods, false)
 			if found != "":

@@ -14,10 +14,10 @@ Zero-K v1.14.10.3: `LuaUI/Widgets/gui_epicmenu.lua` (Menüleiste `MakeMenuBar`, 
 - Menü in der Bildmitte mit drei Kacheln ohne Beschriftung (Hinweis beim Zeigen): Weiterspielen, «Maus im Fenster festhalten», Beenden. Daneben bleibt die Karte bedienbar.
 - Beenden fragt nach (Ja / Nein) und beendet dann den Godot-Client (`api.intents.quit`). Die Partie und die Bridge laufen weiter.
 - F10 und Shift+Escape (`menu.toggle`) öffnen und schließen. Ctrl+Shift+Escape (`menu.quitforce`) beendet ohne Rückfrage.
-- Escape (`menu.escape`) behält seine bisherigen Bedeutungen und gehört dem Menü nur, wenn es nichts abzubrechen gibt: keine Zielwahl oder Platzierung, und das Menü ist offen oder nichts gewählt. Offen schließt es das Menü (in der Rückfrage: Nein). Mit Auswahl und geschlossenem Menü hebt das erste Escape die Auswahl auf, das nächste öffnet das Menü. Ist ein Baureiter offen, schließt Escape erst diesen ([build_menu](../build_menu/README.md)).
-- Einstellung `menu.maus_festhalten` (ab Werk an wie in Zero-K): der Zeiger verlässt das Fenster nicht, solange es den Fokus hat; mit dem Widget endet auch das.
+- Escape (`menu.escape`) behält seine bisherigen Bedeutungen und gehört dem Menü nur, wenn es nichts abzubrechen gibt: keine Zielwahl oder Platzierung, und das Menü ist offen oder nichts gewählt. Läuft eine Befehlslinie, bricht Escape zuerst nur sie ab, auch bei offenem Menü (`api.intents.cancel_drag`). Offen schließt es das Menü (in der Rückfrage: Nein). Mit Auswahl und geschlossenem Menü hebt das erste Escape die Auswahl auf, das nächste öffnet das Menü. Ist ein Baureiter offen, schließt Escape erst diesen ([build_menu](../build_menu/README.md)); Shift+Escape und Ctrl+Shift+Escape wirken auch dann.
+- Einstellung `menu.maus_festhalten` (ab Werk an wie in Zero-K): der Zeiger verlässt das Fenster nicht, solange die Anwendung den Fokus hat; beim Fokusverlust löst das Widget den Fang ausdrücklich und setzt ihn beim Zurückkommen wieder; mit dem Widget endet er. Auf einem echten Mac (Cmd+Tab) ungeprüft.
 
-Rechte: `zustand` (Auswahl für Escape), `absichten` (`quit`, `confine_mouse`).
+Rechte: `zustand` (Auswahl für Escape), `absichten` (`quit`, `confine_mouse`, `cancel_drag`).
 
 ## Abweichung
 

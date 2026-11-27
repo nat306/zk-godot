@@ -32,7 +32,7 @@ class Menu(unittest.TestCase):
         self.assertIn("MENU OK:", self.check(self.run_godot(SCRIPT + ["--headless"])))
 
     def test_quit(self):
-        for way in ("confirm", "force", "end"):
+        for way in ("confirm", "force", "force_tab", "end"):
             with self.subTest(way):
                 out = self.check(self.run_godot(SCRIPT + ["--headless", "--", "--quit=" + way]))
                 self.assertIn("MENU beende\n", out)
