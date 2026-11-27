@@ -1,0 +1,106 @@
+extends "res://widgets/host/api_widget.gd"
+# Befehle und Zustaende der Auswahl: Grundbefehle (Zielwahl ueber die api), Sofortbefehle und Zustandsknoepfe
+# aus dem Befehlskatalog der Bridge (command_descs).
+
+const View := preload("res://widgets/orders/panel.gd")
+const Layout := preload("res://widgets/orders/layout.gd")
+
+var panel: View
+var stale := true
+var listed := {}  # gezeigte Katalogbefehle und Zustaende: Name -> Eintrag aus command_list
+
+func start() -> void:
+	panel = View.new()
+	api.screen.add_child(panel)
+	panel.command_clicked.connect(_on_command)
+	panel.state_clicked.connect(_on_state)
+	for action in Layout.KEYED_STATES:
+		api.bind("orders.state_" + action, _cycle.bind(action, 1))
+	api.state.selection_changed.connect(_refresh)
+	api.state.commands_changed.connect(_refresh)
+	api.state.game_changed.connect(_refresh)
+	api.state.catalog_changed.connect(_refresh)
+	api.state.unit_removed.connect(_mark.unbind(1))
+	api.state.unit_added.connect(_mark.unbind(1))
+	api.mode_changed.connect(_refresh)
+	api.keys_changed.connect(_refresh)
+	api.menu.tab_changed.connect(_refresh)
+	_refresh()
+
+func _process(_delta: float) -> void:
+	if stale:
+		_refresh()
+	if panel.visible:
+		panel.place()
+
+func _mark() -> void:
+	stale = true
+
+func _refresh() -> void:
+	stale = false
+	listed.clear()
+	var selected: Array = api.state.selected
+	var open: bool = not selected.is_empty() and api.state.can_command()
+	var commands := []
+	var states := []
+	if open:
+		var defs := {}
+		for id in selected:
+			defs[api.state.unit(id)["defid"]] = true
+		for order in api.state.common_orders(defs.keys()):
+			var action: String = Layout.CORE[order]
+			var key: String = api.key_label(action)
+			commands.append({"name": order, "action": action, "icon": order, "short": "", "key": key,
+				"tip": _tip(Layout.NAMES[order], key), "active": api.mode()["order"] == order, "disabled": false})
+		for entry in api.state.command_list():
+			# Der Katalog folgt der Auswahl verzoegert: nur Knoepfe, die eine gewaehlte Einheit anbietet.
+			if entry["hidden"] or not entry["units"].any(func(id): return id in selected):
+				continue
+			var action: String = entry["action"]
+			var name: String = action if action != "" else "cmd%d" % entry["id"]
+			if entry.has("states"):
+				if states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
+					states.append(_state(name, entry))
+					listed[name] = entry
+			# Befehle mit Ziel kann die api nicht ausloesen: nur Sofortbefehle (CMDTYPE.ICON).
+			elif entry["type"] == "icon" and not action in Layout.COVERED and not action in Layout.HIDDEN \
+					and not listed.has(name):
+				var key: String = api.key_label(action)
+				commands.append({"name": name, "action": action, "icon": "", "short": entry["name"].left(4),
+					"key": key, "tip": _tip(entry["name"], key), "active": false, "disabled": entry["disabled"]})
+				listed[name] = entry
+	for action in Layout.KEYED_STATES:
+		api.enable_key("orders.state_" + action, listed.has(action) and listed[action].has("states"))
+	panel.show_menu(open, api.menu.tab == "", Layout.place(commands), states)
+	if open:
+		panel.place()
+
+func _state(name: String, entry: Dictionary) -> Dictionary:
+	var values: Array = entry["states"]
+	var value := clampi(entry["value"], 0, values.size() - 1)
+	var key: String = api.key_label("orders.state_" + name)
+	var tip: String = "%s: %s%s" % [entry["name"], values[value], " (gemischt)" if entry["mixed"] else ""]
+	return {"name": name, "icon": Layout.STATE_ICONS.get(name, "state"), "key": key.replace("Ctrl+", "^"),
+		"tip": _tip(tip, key), "value": value, "states": values.size(), "mixed": entry["mixed"],
+		"disabled": entry["disabled"]}
+
+static func _tip(text: String, key: String) -> String:
+	return text if key == "" else "%s (%s)" % [text, key]
+
+func _on_command(name: String, button: int, event: InputEventMouseButton) -> void:
+	if Layout.CORE.has(name):
+		if button == MOUSE_BUTTON_LEFT:
+			api.intents.start_order(name)
+	elif listed.has(name) and not listed[name]["disabled"]:
+		api.intents.cmd(listed[name]["id"], event.shift_pressed, {"alt": event.alt_pressed,
+			"ctrl": event.ctrl_pressed, "meta": event.meta_pressed, "right": button == MOUSE_BUTTON_RIGHT})
+
+# Linksklick und Taste: naechster Wert, Rechtsklick: voriger.
+func _on_state(name: String, button: int) -> void:
+	_cycle(name, -1 if button == MOUSE_BUTTON_RIGHT else 1)
+
+# Absoluter Zielwert aus dem gemeldeten Wert (bei gemischter Auswahl dem der ersten Einheit).
+func _cycle(name: String, step: int) -> void:
+	if listed.has(name) and listed[name].has("states") and not listed[name]["disabled"]:
+		var entry: Dictionary = listed[name]
+		api.intents.set_state(entry["id"], posmod(entry["value"] + step, entry["states"].size()))

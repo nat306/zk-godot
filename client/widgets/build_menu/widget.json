@@ -1,0 +1,39 @@
+{
+	"id": "build_menu",
+	"api": 1,
+	"platz": "build_menu",
+	"ebene": 12,
+	"default": true,
+	"rechte": ["zustand", "absichten", "bilder"],
+	"tasten": [
+		{"aktion": "build_menu.tab_economy", "taste": ["X", "Shift+X"], "kontext": "global"},
+		{"aktion": "build_menu.tab_defence", "taste": ["C", "Shift+C"], "kontext": "global"},
+		{"aktion": "build_menu.tab_special", "taste": ["V", "Shift+V"], "kontext": "global"},
+		{"aktion": "build_menu.tab_factory", "taste": ["B", "Shift+B"], "kontext": "global"},
+		{"aktion": "build_menu.tab_units", "taste": ["N", "Shift+N"], "kontext": "global"},
+		{"aktion": "build_menu.close", "taste": "Any+Escape", "kontext": "menue"},
+		{"aktion": "build_menu.grid_11", "taste": ["Q", "Shift+Q", "Alt+Q", "Alt+Shift+Q"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_12", "taste": ["W", "Shift+W", "Alt+W", "Alt+Shift+W"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_13", "taste": ["E", "Shift+E", "Alt+E", "Alt+Shift+E"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_14", "taste": ["R", "Shift+R", "Alt+R", "Alt+Shift+R"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_15", "taste": ["T", "Shift+T", "Alt+T", "Alt+Shift+T"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_16", "taste": ["Y", "Shift+Y", "Alt+Y", "Alt+Shift+Y"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_21", "taste": ["A", "Shift+A", "Alt+A", "Alt+Shift+A"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_22", "taste": ["S", "Shift+S", "Alt+S", "Alt+Shift+S"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_23", "taste": ["D", "Shift+D", "Alt+D", "Alt+Shift+D"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_24", "taste": ["F", "Shift+F", "Alt+F", "Alt+Shift+F"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_25", "taste": ["G", "Shift+G", "Alt+G", "Alt+Shift+G"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_26", "taste": ["H", "Shift+H", "Alt+H", "Alt+Shift+H"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_31", "taste": ["Z", "Shift+Z", "Alt+Z", "Alt+Shift+Z"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_32", "taste": ["X", "Shift+X", "Alt+X", "Alt+Shift+X"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_33", "taste": ["C", "Shift+C", "Alt+C", "Alt+Shift+C"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_34", "taste": ["V", "Shift+V", "Alt+V", "Alt+Shift+V"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_35", "taste": ["B", "Shift+B", "Alt+B", "Alt+Shift+B"], "kontext": "menue"},
+		{"aktion": "build_menu.grid_36", "taste": ["N", "Shift+N", "Alt+N", "Alt+Shift+N"], "kontext": "menue"}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_integral_menu.lua", "LuaUI/Configs/zk_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}

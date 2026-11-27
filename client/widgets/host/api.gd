@@ -3,6 +3,7 @@ extends RefCounted
 
 signal mode_changed
 signal setting_changed(key: String)
+signal keys_changed
 
 var id := ""
 var state: RefCounted = null    # api_state.gd, Recht "zustand"
@@ -13,6 +14,9 @@ var pictures: Node = null       # widgets/shared/portraits.gd, Recht "bilder"
 var engine_options = null       # Recht "engine_optionen": noch nicht vorhanden (W11)
 var screen: Control = null      # eigene Flaeche auf der Ebene des Widgets
 var anchor := Control.PRESET_TOP_LEFT  # Anker des Platzes (Control.LayoutPreset)
+var menu: RefCounted = null     # api_menu.gd, gemeinsamer Reiter des Befehlsmenues, Recht "zustand"
+var _keys: RefCounted = null
+var _modifiers := {}  # Zusatztasten des laufenden Tastendrucks
 var _controls: Node = null
 var _settings: RefCounted = null
 var _actions := {}   # Aktion aus dem Manifest -> Callable oder leer
@@ -35,14 +39,48 @@ func bind(action: String, callable: Callable) -> bool:
 	_actions[action] = callable
 	return true
 
-func attach(controls: Node, settings: RefCounted) -> void:
+# Erste Taste einer Aktion (auch des Kerns) fuer die Beschriftung, leer ohne; folgt keys_changed.
+func key_label(action: String) -> String:
+	return "" if _keys == null else _keys.label(action)
+
+# Zusatztasten des Tastendrucks, der gerade eine gebundene Funktion ruft: {"shift", "ctrl", "alt", "meta"}.
+func modifiers() -> Dictionary:
+	return _modifiers.duplicate()
+
+# Eigene Aktion ein- oder ausschalten; ausgeschaltet faellt ihre Taste an die naechste Aktion.
+func enable_key(action: String, on: bool) -> void:
+	if _keys == null or not _actions.has(action):
+		return
+	if on:
+		_keys.off.erase(action)
+	else:
+		_keys.off[action] = true
+
+# Eigenes Menue offen: die Tasten im Kontext "menue" gelten, vor allen anderen.
+func menu_keys(open: bool) -> void:
+	if _keys == null:
+		return
+	if open:
+		_keys.menus[id] = true
+	else:
+		_keys.menus.erase(id)
+
+func attach(controls: Node, settings: RefCounted, keys: RefCounted = null) -> void:
 	_controls = controls
 	_settings = settings
+	_keys = keys
+	if _keys != null:
+		_keys.changed.connect(_rebound)
 	if _controls != null:
 		_controls.mode_changed.connect(_mode)
 	_settings.changed.connect(_setting)
 
 func close() -> void:
+	if _keys != null:
+		menu_keys(false)
+		for action in _actions:
+			_keys.off.erase(action)
+		_keys.changed.disconnect(_rebound)
 	if _controls != null:
 		_controls.mode_changed.disconnect(_mode)
 	if _settings != null:
@@ -61,10 +99,15 @@ func close() -> void:
 	world = null
 	pictures = null
 	screen = null
+	menu = null
 	_controls = null
 	_settings = null
+	_keys = null
 
 # Weiterleitungen als Methoden: eine Lambda hielte die api selbst am Leben.
+func _rebound() -> void:
+	keys_changed.emit()
+
 func _mode() -> void:
 	mode_changed.emit()
 

@@ -10,11 +10,13 @@ const ApiState := preload("res://widgets/host/api_state.gd")
 const ApiIntents := preload("res://widgets/host/api_intents.gd")
 const ApiMap := preload("res://widgets/host/api_map.gd")
 const ApiWidget := preload("res://widgets/host/api_widget.gd")
+const ApiMenu := preload("res://widgets/host/api_menu.gd")
 const ROOT := "res://widgets"
 const NO_WIDGET := ["host", "shared"]
 
 var keys := Keys.new()
 var settings := Settings.new()
+var menu := ApiMenu.new()  # offener Reiter des Befehlsmenues, allen Widgets mit Zustand gemeinsam
 var errors: Array = []     # Ladefehler als Text
 var state: RefCounted = null
 var controls: Node = null
@@ -163,6 +165,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		var callable: Callable = entry["api"]._actions.get(action, Callable())
 		if callable.is_valid():
 			get_viewport().set_input_as_handled()
+			entry["api"]._modifiers = {"shift": event.shift_pressed, "ctrl": event.ctrl_pressed,
+				"alt": event.alt_pressed, "meta": event.meta_pressed}
 			callable.call()
 			return
 
@@ -179,6 +183,7 @@ func _api(id: String, manifest: Dictionary) -> Api:
 	if "zustand" in rights and state != null:
 		api.state = ApiState.new(state)
 		api.map = ApiMap.new(state, world, "bilder" in rights)
+		api.menu = menu
 	if "absichten" in rights and controls != null:
 		api.intents = ApiIntents.new(state, controls, commands)
 	if "welt" in rights and world != null:
@@ -189,7 +194,7 @@ func _api(id: String, manifest: Dictionary) -> Api:
 		api.pictures = pictures
 	for entry in manifest["tasten"]:
 		api._actions[entry["aktion"]] = Callable()
-	api.attach(controls, settings)
+	api.attach(controls, settings, keys)
 	return api
 
 func _place(id: String, screen: Control) -> void:

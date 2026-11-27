@@ -1,6 +1,5 @@
 extends RefCounted
 # Absichten eines Widgets (ADR 0011 W2): der Host reicht sie an input/controls.gd und die Befehle weiter.
-# set_state(name, wert) reicht die api noch nicht durch (state/commands.gd kann es seit Protokoll v2).
 
 var _state: RefCounted
 var _controls: Node
@@ -23,6 +22,14 @@ func start_build(def: String) -> void:
 
 func factory(def: String, anzahl: int, remove := false, front := false) -> void:
 	_commands.factory(def, anzahl, remove, front)
+
+# Befehl aus dem Befehlskatalog (ID); options: "alt", "ctrl", "meta", "right".
+func cmd(command: int, queue := false, options := {}) -> void:
+	_commands.cmd(command, [], queue, options)
+
+# Zustandsknopf absolut setzen (ID oder Aktionsname).
+func set_state(key, value: int) -> void:
+	_commands.set_state(key, value)
 
 func cancel() -> void:
 	_controls.cancel_mode()

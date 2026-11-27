@@ -26,6 +26,7 @@ const MAP_GROUND := Color(0.10, 0.14, 0.19)      # Minimap ohne Kartenbild
 const MAP_SHADE := Color(0.80, 0.82, 0.86)       # Kartenbild leicht abgedunkelt, damit Punkte tragen
 const MAP_VIEW := Color(1.0, 1.0, 1.0, 0.92)     # Kamerarahmen
 const MAP_SELECTED := Color(1.0, 1.0, 1.0)       # Rand ausgewaehlter Einheiten
+const OFF := Color(0.45, 0.45, 0.45, 0.7)         # Bild eines gesperrten Knopfes
 
 const RADIUS := 10        # Flaechen
 const TILE_RADIUS := 6    # Kacheln
@@ -33,4 +34,12 @@ const SHADOW_SIZE := 9
 const SHADOW_DROP := 3.0
 const EMBOLDEN := 0.6     # fette Schrift aus der Standardschrift
 const EDGE_GAP := 8.0     # Abstand der Menues zum Bildrand und zueinander
-const MENU_WIDTH := 360.0 # Befehlsmenue unten links; die Auswahl steht rechts daneben
+const MENU_WIDTH := 400.0 # Befehlsmenue unten links; die Auswahl steht rechts daneben
+# Aufteilung wie das Chili Integral Menu: oben die Reiterleiste, darunter links 3 x 6 Befehle oder Bauplaetze
+# (Widgets orders und build_menu), rechts 4 x 3 Zustaende.
+const MENU_PAD := 5.0
+const MENU_SPACE := 3.0   # Abstand der Kacheln
+const MENU_SPLIT := 4.0   # Abstand der Flaechen
+const MENU_TILE := 45.0   # Befehl oder Bauplatz
+const MENU_GRID := Vector2(6 * MENU_TILE + 5 * MENU_SPACE + 2 * MENU_PAD, 3 * MENU_TILE + 2 * MENU_SPACE + 2 * MENU_PAD)
+const MENU_TABS := 28.0   # Hoehe der Reiterleiste

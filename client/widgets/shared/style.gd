@@ -23,6 +23,7 @@ const MAP_GROUND := UiTheme.MAP_GROUND
 const MAP_SHADE := UiTheme.MAP_SHADE
 const MAP_VIEW := UiTheme.MAP_VIEW
 const MAP_SELECTED := UiTheme.MAP_SELECTED
+const OFF := UiTheme.OFF
 const RADIUS := UiTheme.RADIUS
 const TILE_RADIUS := UiTheme.TILE_RADIUS
 
@@ -168,6 +169,44 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 			poly.call([-0.5, -0.75, 0.5, -0.75, 0.5, 0.15, -0.5, 0.15])
 			line.call([-0.35, 0.15, -0.6, 0.85, -0.85, 0.85])
 			line.call([0.35, 0.15, 0.6, 0.85, 0.85, 0.85])
+		"orders":
+			for x in [-0.8, 0.12]:
+				for y in [-0.8, 0.12]:
+					poly.call([x, y, x + 0.68, y, x + 0.68, y + 0.68, x, y + 0.68])
+		"cloak":  # Auge, durchgestrichen
+			line.call([-0.95, 0.0, -0.5, -0.45, 0.0, -0.58, 0.5, -0.45, 0.95, 0.0, 0.5, 0.45, 0.0, 0.58, -0.5, 0.45, -0.95, 0.0])
+			canvas.draw_circle(at, r * 0.22, color)
+			line.call([-0.7, 0.8, 0.7, -0.8])
+		"retreat":  # Pfeil zurueck
+			line.call([0.7, 0.75, 0.7, -0.3, -0.35, -0.3])
+			poly.call([-0.9, -0.3, -0.25, -0.8, -0.25, 0.2])
+		"priority":
+			line.call([-0.7, 0.0, 0.0, -0.65, 0.7, 0.0])
+			line.call([-0.7, 0.65, 0.0, 0.0, 0.7, 0.65])
+		"assist":  # zwei verbundene Ringe
+			canvas.draw_arc(p.call(-0.35, 0.0), r * 0.5, 0.0, TAU, 24, color, w, true)
+			canvas.draw_arc(p.call(0.35, 0.0), r * 0.5, 0.0, TAU, 24, color, w, true)
+		"repeat":
+			canvas.draw_arc(at, r * 0.68, -1.2, 4.2, 28, color, w, true)
+			poly.call([0.05, -0.98, 0.65, -0.66, 0.05, -0.3])
+		"movestate":
+			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				var side := Vector2(-d.y, d.x)
+				canvas.draw_line(at, at + d * r * 0.7, color, w, true)
+				canvas.draw_polyline(PackedVector2Array([at + (d * 0.55 + side * 0.3) * r, at + d * r * 0.9,
+					at + (d * 0.55 - side * 0.3) * r]), color, w, true)
+		"firestate":  # Flamme
+			poly.call([0.05, -0.95, 0.5, -0.25, 0.68, 0.25, 0.45, 0.75, 0.0, 0.92, -0.45, 0.75, -0.65, 0.25, -0.3, -0.35, -0.12, 0.05])
+		"onoff":
+			canvas.draw_arc(at, r * 0.7, -1.0, 4.14, 28, color, w, true)
+			line.call([0.0, -0.95, 0.0, -0.15])
+		"idle":  # Landen
+			line.call([-0.8, 0.75, 0.8, 0.75])
+			line.call([0.0, -0.85, 0.0, 0.2])
+			poly.call([-0.45, -0.05, 0.45, -0.05, 0.0, 0.5])
+		"state":
+			canvas.draw_arc(at, r * 0.66, 0.0, TAU, 28, color, w, true)
+			canvas.draw_circle(at, r * 0.26, color)
 		"won":
 			line.call([-0.8, 0.0, -0.25, 0.55, 0.85, -0.6])
 		"lost":

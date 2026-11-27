@@ -1,0 +1,20 @@
+{
+	"id": "orders",
+	"api": 1,
+	"platz": "orders",
+	"ebene": 11,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [
+		{"aktion": "orders.state_wantcloak", "taste": "K", "kontext": "global"},
+		{"aktion": "orders.state_movestate", "taste": "H", "kontext": "global"},
+		{"aktion": "orders.state_repeat", "taste": "Ctrl+R", "kontext": "global"},
+		{"aktion": "orders.state_priority", "taste": "Ctrl+Q", "kontext": "global"},
+		{"aktion": "orders.state_wantonoff", "taste": "O", "kontext": "global"}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_integral_menu.lua", "LuaUI/Configs/zk_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}

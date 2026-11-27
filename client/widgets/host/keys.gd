@@ -6,7 +6,9 @@ extends RefCounted
 signal changed
 
 const Store := preload("res://widgets/host/store.gd")
-const CONTEXTS := ["global", "zielwahl", "platzierung", "fokus"]
+# "menue": Tasten eines offenen Menues (Bauraster); gelten vor allen anderen, solange ein Widget sein Menue
+# offen meldet (menus), und zaehlen nach der Lage der Taste (US-Belegung), also auch auf QWERTZ und AZERTY.
+const CONTEXTS := ["global", "zielwahl", "platzierung", "fokus", "menue"]
 const SECTION := "tasten"
 const CTRL := 1
 const ALT := 2
@@ -43,6 +45,8 @@ var context := Callable()    # liefert den laufenden Kontext (input/controls.gd)
 var actions := {}            # Name -> {"context", "defaults", "bindings", "shift"}
 var problems: Array = []     # nicht anwendbare Eintraege des Nutzers
 var user := ConfigFile.new()
+var menus := {}              # Widgets mit offenem Menue: id -> true
+var off := {}                # zurzeit ohne Wirkung: Aktion -> true (die Taste faellt an die naechste Aktion)
 
 func define_core() -> void:
 	for entry in CORE:
@@ -118,7 +122,15 @@ func specs(action: String) -> Array:
 # Erste Taste fuer die Anzeige, leer ohne Belegung.
 func label(action: String) -> String:
 	var list := specs(action)
-	return "" if list.is_empty() else str(list[0]).trim_prefix("Any+")
+	if list.is_empty():
+		return ""
+	var first: Dictionary = actions[action]["bindings"][0]
+	if actions[action]["context"] == "menue" and first["mods"] == 0 and not first["any"] \
+			and DisplayServer.get_name() != "headless":
+		var printed := DisplayServer.keyboard_get_keycode_from_physical(first["code"])
+		if printed != KEY_NONE:
+			return OS.get_keycode_string(printed)
+	return str(list[0]).trim_prefix("Any+")
 
 func current() -> String:
 	return context.call() if context.is_valid() else "global"
@@ -126,10 +138,18 @@ func current() -> String:
 # Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Engerer Kontext gewinnt;
 # je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen).
 func resolve(event: InputEventKey, where := "") -> String:
-	if where == "":
+	var live := where == ""
+	if live:
 		where = current()
 	var mods := (CTRL if event.ctrl_pressed else 0) | (ALT if event.alt_pressed else 0) \
 		| (SHIFT if event.shift_pressed else 0) | (META if event.meta_pressed else 0)
+	if live and where != "fokus" and not menus.is_empty():
+		var place := event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+		var menu := _find("menue", place, mods, false)
+		if menu == "":
+			menu = _find("menue", place, mods, true)
+		if menu != "":
+			return menu
 	var codes := [event.keycode]
 	if event.physical_keycode in BRACKETS.values():  # Klammern auch auf anderen Tastaturlayouts
 		codes.append(event.physical_keycode)
@@ -216,7 +236,7 @@ static func _chain(where: String) -> Array:
 func _find(ctx: String, code: int, mods: int, any: bool, shift_only := false) -> String:
 	for action in actions:
 		var entry: Dictionary = actions[action]
-		if entry["context"] != ctx or shift_only and not entry["shift"]:
+		if entry["context"] != ctx or off.has(action) or shift_only and not entry["shift"]:
 			continue
 		for binding in entry["bindings"]:
 			if binding["code"] == code and binding["any"] == any and (any or binding["mods"] == mods):

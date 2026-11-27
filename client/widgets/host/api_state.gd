@@ -16,6 +16,7 @@ signal events_received(events: Array)
 signal selection_changed
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)
+signal commands_changed
 
 var _world: RefCounted
 var _links: Array = []  # [Signalname, Weiterleitung]
@@ -57,6 +58,7 @@ func _init(world: RefCounted) -> void:
 	_link("selection_changed", func(): selection_changed.emit())
 	_link("orders_changed", func(unit): orders_changed.emit(unit))
 	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))
+	_link("commands_changed", func(): commands_changed.emit())
 
 func close() -> void:
 	for link in _links:
@@ -110,6 +112,10 @@ func info(defid: String) -> Dictionary:
 
 func human(defid: String) -> String:
 	return _world.catalog.human(defid)
+
+# Befehlsknoepfe der Auswahl laut Bridge (command_descs), Kopie; Felder siehe protocol/PROTOCOL.md.
+func command_list() -> Array:
+	return _world.catalog.commands.duplicate(true)
 
 func common_orders(defids: Array) -> Array:
 	return _world.catalog.common_orders(defids).duplicate()

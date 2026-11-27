@@ -6,7 +6,7 @@
 	"default": true,
 	"rechte": ["zustand"],
 	"tasten": [
-		{"aktion": "debug_perf.toggle", "taste": "B", "kontext": "global"}
+		{"aktion": "debug_perf.toggle", "taste": "Ctrl+Shift+B", "kontext": "global"}
 	],
 	"einstellungen": [],
 	"vorlage": {
