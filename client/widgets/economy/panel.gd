@@ -8,7 +8,8 @@ const ROW := 23.0
 const TOP := 7.0
 const GAP := 4.0  # Abstand des Warnschilds zur Leiste
 
-# Warnschild: Dreieck und ein Wort, der Rat als Tooltip.
+# Warnschild: Dreieck und ein Wort. Es liegt ueber der Welt und laesst die Maus durch; der Rat steht im
+# Tooltip der betroffenen Zeile.
 class Note extends Control:
 	const WORDS := {"metal": "Metallüberschuss", "energy": "Energiemangel"}
 	const HINTS := {"metal": "Mehr Bauleistung einsetzen.", "energy": "Mehr Kraftwerke bauen."}
@@ -16,7 +17,7 @@ class Note extends Control:
 	var kind := ""
 
 	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_STOP
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		visible = false
 
 	func show_kind(fresh: String) -> void:
@@ -25,7 +26,6 @@ class Note extends Control:
 			return
 		kind = fresh
 		if visible:
-			tooltip_text = HINTS[kind]
 			size = Vector2(Style.text_width(WORDS[kind], 12, true) + 40.0, 24)
 		queue_redraw()
 
@@ -87,7 +87,8 @@ func _get_tooltip(at: Vector2) -> String:
 	if values.size() != 2:
 		return ""
 	var key := "metal" if at.y < TOP + ROW else "energy"
-	return Rules.tooltip(key, values[key])
+	var tip := Rules.tooltip(key, values[key])
+	return tip + "\n" + Note.HINTS[key] if note.kind == key else tip
 
 # Farbe des Metallbalkens; blinkend zwischen blass und Warnfarbe.
 func metal_color() -> Color:
@@ -133,9 +134,13 @@ func _bar(key: String, rect: Rect2, part: float) -> void:
 	if state["blink_energy"] != Rules.OFF:
 		Style.box(self, rect, Color(Style.BAD, Rules.glow(state["blink_energy"], step)), ceili(rect.size.y / 2.0))
 
-# Statt des Balkens: Linie mit "Kein Lager", bei Warnung rot und pulsierend.
+# Farbe der Linie bei "Kein Lager"; mit flash pulsiert sie zur Warnfarbe.
+func line_color(flash: bool) -> Color:
+	return Style.DIM.lerp(Style.BAD, Rules.line_glow(step)) if flash else Style.DIM
+
+# Statt des Balkens: Linie mit "Kein Lager", mit flash rot und pulsierend.
 func _no_storage(rect: Rect2, flash: bool) -> void:
-	var line := Style.DIM.lerp(Style.BAD, Rules.line_glow(step)) if flash else Style.DIM
+	var line := line_color(flash)
 	var wide := Style.text_width("Kein Lager", 11) + 12.0
 	var side := (rect.size.x - wide) / 2.0
 	var middle := rect.position.y + 10.0

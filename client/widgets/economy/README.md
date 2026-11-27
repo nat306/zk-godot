@@ -10,12 +10,16 @@ Metall und Energie des eigenen Teams oben in der Mitte, mit Warnung bei Metallü
 
 ## Funktion
 
+Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Chili Economy Panel Default».
+
+Rechte: `zustand`. Keine Tasten, keine Einstellungen.
+
 - Sichtbar, sobald Metall und Energie gemeldet sind.
 - Je Zeile: Symbol, Vorrat (ganzzahlig), Balken Vorrat/Speicher, Speichergröße, Einnahmen, Ausgaben, Saldo (Einnahmen minus Ausgaben, rot ab -0,05).
 - Blinken des Balkens und Warnschild nach den Schwellen unten (`rules.gd`); Test: `tests/test_economy.py`.
-- Warnschild unter der Leiste, Metall links, Energie rechts, nie beide; die Mitte bleibt für die Hinweiszeile frei. Es zeigt ein Dreieck und ein Wort, der Rat steht im Tooltip.
-- Ohne Lager ersetzt eine Linie mit "Kein Lager" den Balken; bei Warnung wird sie rot und pulsiert.
-- Tooltip je Zeile: Einkommen, Nötig (Bedarf), Bauarbeiten (Metall) bzw. Ausgaben (Energie), Gelagert/Speicher. Kurzschreibweise ab 1000 mit "k".
+- Warnschild unter der Leiste, Metall links, Energie rechts, nie beide; die Mitte bleibt für die Hinweiszeile frei. Es zeigt ein Dreieck und ein Wort und lässt die Maus durch. Die Leiste selbst fängt die Maus ab.
+- Ohne Lager ersetzt eine Linie mit "Kein Lager" den Balken. Sie wird rot und pulsiert: ohne Metalllager bei Metallwarnung, ohne Energielager nach der Deckung des Bedarfs (siehe Schwellen), unabhängig vom Warnschild.
+- Tooltip je Zeile: Einkommen, Nötig (Bedarf), Bauarbeiten (Metall) bzw. Ausgaben (Energie), Gelagert/Speicher; steht ein Warnschild, endet der Tooltip der betroffenen Zeile mit dem Rat. Kurzschreibweise ab 1000 mit "k".
 
 ## Schwellen
 
@@ -30,7 +34,7 @@ Werkseinstellungen von Zero-K; Zeilen der Vorlage (SHA-256 `df2f978b…2d5d`). S
 | Warnung Energie | Vorrat < 10 % (`energyWarning` 0.1); ohne Lager: Einnahmen Energie < Einnahmen Metall und keine Metallwarnung | `:394-399`, `:904`, `:906` |
 | Kein Lager | Speicher <= 1 (mindestens `MIN_STORAGE` 0.5) | `:21`, `:844-845`, `:908-926` |
 | Linie ohne Metalllager pulsiert | Metallwarnung | `:914` |
-| Linie ohne Energielager pulsiert | Energie knapp und zu größerem Anteil gedeckt als Metall, oder Metall gedeckt (Formel unverändert) | `:736-750`, `:922` |
+| Linie ohne Energielager pulsiert | Energiebedarf nicht gedeckt, und Metall gedeckt oder zu kleinerem Anteil gedeckt als Energie (Anteil = Einnahmen / Bedarf, ohne Bedarf gedeckt) | `:736-750`, `:922` |
 | Blinktakt | Schritt 0,06 s, Index 0 bis 23; Stärke langsam Periode 12, schnell Periode 8, Linie Periode 12 | `:98`, `:671-709`, `:1223-1232` |
 | Kurzschreibweise | `Format` | `:187-211` |
 

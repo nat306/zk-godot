@@ -46,22 +46,22 @@ static func judge(metal: Dictionary, energy: Dictionary) -> Dictionary:
 		"blink_metal": metal_blink, "blink_energy": energy_blink,
 		"no_metal": no_metal, "no_energy": no_energy,
 		"flash_metal": no_metal and metal_warns,
-		"flash_energy": no_energy and _stalls_unstored(metal["income"], m_pull, energy["income"], e_pull)}
+		"flash_energy": no_energy and _energy_is_bottleneck(coverage(metal["income"], m_pull),
+			coverage(energy["income"], e_pull))}
 
 # Bedarf je Sekunde; ohne gueltigen Wert zaehlt der Verbrauch.
 static func pull(r: Dictionary) -> float:
 	var v = r.get("pull")
 	return float(v) if (v is float or v is int) and is_finite(v) else float(r["expense"])
 
-# Ohne Energielager: Mangel, wenn Energie staerker fehlt als Metall.
-static func _stalls_unstored(m_in: float, m_pull: float, e_in: float, e_pull: float) -> bool:
-	if e_in >= e_pull:
-		return false
-	if m_in >= m_pull:
-		return true
-	if e_pull == 0.0 or m_pull == 0.0:
-		return false
-	return e_in / e_pull > m_in / m_pull
+# Anteil 0..1 des Bedarfs, den die Einnahmen decken; ohne Bedarf gilt er als gedeckt.
+static func coverage(income: float, demand: float) -> float:
+	return 1.0 if income >= demand else income / demand
+
+# Linie ohne Energielager: Energie fehlt, waehrend Metall gedeckt ist oder zu einem kleineren Anteil gedeckt ist
+# als Energie (so verhaelt sich die Vorlage).
+static func _energy_is_bottleneck(metal_share: float, energy_share: float) -> bool:
+	return energy_share < 1.0 and (metal_share >= 1.0 or energy_share > metal_share)
 
 # Staerke 0..1 des Blinkens im Schritt index (0..PERIOD-1).
 static func glow(status: int, index: int) -> float:
