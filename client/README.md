@@ -98,12 +98,12 @@ After `cmd_customformations2.lua`. A line gives every unit its own point at equa
 | Right drag, or left drag with M, A, P, J (jump), placing a beacon | line order; Shift on release appends and keeps the targeting mode until Shift is released |
 | Alt + drag with attack, manual fire (D), unload (U), set target, set target circle (T) | the targets are spread along the line |
 | One unit, or Alt with a movement order | path mode: waypoints while dragging, at least 50 elmos apart; Esc only stops further ones |
-| Ctrl with a line, a movement click or a targeting click | group speed: the units drive at the pace of the slowest one (Zero-K wanted speed); counts at release, in path mode when the first waypoint is sent |
+| Ctrl with a line; with a right click that moves; with a targeting click for move, fight, patrol, jump or placing a beacon; for attack, manual fire, unload, set target and set target circle only if Alt is held too | group speed: the units drive at the pace of the slowest one (Zero-K wanted speed); counts at release, in path mode when the first waypoint is sent |
 | Space (Meta) | insert at the front of the queue |
 | Drag starting on a guardable unit | a long drag becomes a movement line (setting `override_guard`), a click or short drag guards |
 | Drag on the minimap | the same line, shown on the minimap |
 
-A line, movement click or targeting click without Ctrl lifts the cap again, only for selected units this client has capped. Other orders leave it (a right click that attacks, guards or repairs at once, area circles, building, command buttons). After a new connection the client no longer knows which units it capped.
+Such a line or click without Ctrl lifts the cap again, only for selected units this client has capped. Other orders leave it: an attack, manual fire, unload or set target click without Alt, a right click that attacks, guards or repairs at once, area circles, building, command buttons. Unlike Zero-K, an Alt right click on an enemy also attacks at once here (Zero-K handles it in the line widget, with group speed). After a new connection the client no longer knows which units it capped.
 
 Units with another formation rank (state button, 0 to 3) get their own line per rank, offset by `rank_gap` per step below the highest rank (movement orders only). With an active targeting mode the right button cancels, as in Zero-K, unless `right_line` is set.
 

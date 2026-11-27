@@ -1425,6 +1425,20 @@ func _guard_override() -> void:
 		return accepted.has(m["id"])).size() + rejected.size() >= sent.size() - first, "guard commands answered")
 	rejected.clear()
 
+# The band is one quad (six vertices: 0 start edge, 2 end edge) per drawn terrain step along a straight
+# line. Dashed (ZK): several separate dashes covering about two thirds of the length.
+func _check_dashed(mesh: Mesh, what: String) -> void:
+	var drawn: PackedVector3Array = RenderingServer.mesh_surface_get_arrays(mesh.get_rid(), 0)[Mesh.ARRAY_VERTEX]
+	var flat := func(i: int): return Vector2(drawn[i].x, drawn[i].z)
+	var gaps := 0
+	var covered := 0.0
+	for i in range(0, drawn.size(), 6):
+		covered += flat.call(i).distance_to(flat.call(i + 2))
+		if i > 0 and flat.call(i).distance_to(flat.call(i - 4)) > 0.01:
+			gaps += 1
+	var share: float = covered / maxf(flat.call(0).distance_to(flat.call(drawn.size() - 4)), 0.01)
+	_check(gaps >= 10 and share > 0.5 and share < 0.8, "%s: %d gaps, %.2f drawn" % [what, gaps, share])
+
 func _line_settings() -> void:
 	await _look(Vector3(2200, 0, 2450), 2600.0)
 	var group := _army().slice(0, 12)
@@ -1442,6 +1456,8 @@ func _line_settings() -> void:
 		at = await _pull(line, RIGHT)
 		_check(view.formation.band.visible == (mode != "dots") \
 			and view.formation.points.size() == (0 if mode == "lines" else 12), "draw mode %s" % mode)
+		if mode != "dots":
+			_check_dashed(view.formation.ribbon, "dragged line is dashed (%s)" % mode)
 		controls.cancel_drag()
 		_button(at, RIGHT, false)
 		await _frames()
@@ -1451,6 +1467,8 @@ func _line_settings() -> void:
 	var before := sent.size()
 	await _sweep(line, RIGHT)
 	_check(not view.formation.visible and view.formation.fading.size() == 1, "released line fades out")
+	if view.formation.fading.size() == 1:
+		_check_dashed(view.formation.fading[0].mesh, "fading line is dashed")
 	await _until(func(): return view.formation.fading.is_empty(), "faded line removed", 5.0)
 	await _answered_all(before)
 	_setting("spread", "never")
