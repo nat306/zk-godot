@@ -2,13 +2,13 @@ Starter for macOS (test machine).
 
 # Play against the bot with a double-click (ZKG-57)
 
-Status: tested on Linux with imitated Mac commands (`python3 tests/test_zkg_spiel.py`), and the start file once with the real Linux engine without a window (`tests/zkg_spiel_run.py`). Earlier versions ran during play tests on the Mac; **this version, with the engine without a window, has never been run there.** The Mac engine in this package has so far only been asked for its version number on the Mac (inside a sandbox); it has never computed a game.
+Status: tested on Linux with imitated Mac commands (`python3 tests/test_zkg_spiel.py`), and the start file once with the real Linux engine without a window (`tests/zkg_spiel_run.py`). Earlier versions ran during play tests on the Mac. About the previous package, the first with the engine without a window, the user reported on 2026-11-27 that the matter with the window now worked (the team reads this as: the game starts without the Zero-K window) and that the mouse stutters badly while "Keep mouse in window" is on. No logs reached the team, so how much else works there is open. **This version has never been run there.** The team itself has only asked the Mac engine in this package for its version number on the Mac (inside a sandbox).
 
 `zkg-spiel.command` starts a game of 1 against a bot on Red Comet: the 3D window (Godot) and, in the background, the Zero-K engine **without a window of its own** (`spring-headless`, built by the team). The original Zero-K window no longer opens. You start it in your own account, without sudo and without a password. The messages in the Terminal window are in German; this guide quotes them with their meaning.
 
 ## Before you use it: what you allow by doing this
 
-- **New in this version: the package contains an engine program that the team built itself** (`engine/spring-headless` and the libraries in `engine/lib`). It is not an official Zero-K build, it is not signed by a known developer and not checked by Apple. It runs **without a sandbox, with all rights of your account**. It was compiled on this Mac from the published sources of a third-party Mac version of the engine (see `engine/SOURCE.txt`) with one small change by the team; the libraries are copies from Homebrew on this Mac. Nobody has reviewed the whole engine source or those libraries.
+- **The package contains an engine program that the team built itself** (`engine/spring-headless` and the libraries in `engine/lib`). It is not an official Zero-K build, it is not signed by a known developer and not checked by Apple. It runs **without a sandbox, with all rights of your account**. It was compiled on this Mac from the published sources of a third-party Mac version of the engine (see `engine/SOURCE.txt`) with one small change by the team; the libraries are copies from Homebrew on this Mac. Nobody has reviewed the whole engine source or those libraries.
 - The start file, the 3D window, the engine and the opponent bot run **without a sandbox** (without an isolated area) **with all rights of your account**. Technically they could read, change and delete your files and send them over the network. That they do not do this is a promise by the team, not a technical lock.
 - The account `teambuild`, through which the team works, may still write into parts of your account. It **can therefore still have programs run in your account**. Checksum and lock only protect against the start file being confused with another one or replaced without being noticed, not against this.
 
@@ -16,7 +16,7 @@ Status: tested on Linux with imitated Mac commands (`python3 tests/test_zkg_spie
 
 - Zero-K is in Applications (`/Applications/Zero-K.app`) and has been started normally at least once. The engine of that app must have version 2026.07.04, the same as the engine in the package: base content and opponent come from the app.
 - The test setup from last time is still installed (`/usr/local/share/zkg-gui`, version c2b18a0). Only Godot, the map, and the graphics data and models come from it. It is not changed.
-- The team has put the package at `/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz`. It contains the start file, the engine without a window with its license and source notice (folder `engine`), the new version of the 3D window and the bridge (the connecting piece inside Zero-K), and the original Zero-K build pictures and command icons with their legal notice (`legal.txt`).
+- The team has put the package at `/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz`. It contains the start file, the engine without a window with its license and source notice (folder `engine`), a new version of the 3D window and of the bridge (the connecting piece inside Zero-K) compared with the previous package (see "What is still missing"), and the original Zero-K build pictures and command icons with their legal notice (`legal.txt`).
 
 ## Set up once
 
@@ -68,10 +68,10 @@ What the block does: it copies the package into a folder that belongs to you, re
 5. **First the commander, then the start position** (both in the 3D window, you do not need any menu of Zero-K):
    - The commander selection appears in the middle: click a tile. It then folds away. The cross closes it without a choice (then you get the Strike); the tile at the right edge opens it again.
    - A hint says `Startposition anklicken` ("click a start position"). Left-click the ground **inside the marked start area** (lines on the terrain, rings are recommended points; move the camera there if necessary). A green ring with a mast shows the accepted spot. A click outside the area does nothing.
-   - **Without a start position the game does not begin**, so you can take your time. It begins about 20 seconds after the first accepted click. Until then you can still change the position and the commander.
+   - **Without a start position the game does not begin**, so you can take your time. It begins about 20 seconds after the first accepted click. Until then you can still change the position and the commander. Below the hint, the 3D window shows what the game is waiting for (`Starting`, `Waiting for players`) and then `Game starts in` with the remaining seconds.
 6. To quit: use the menu in the 3D window (below), **or** close the 3D window, **or** press Control-C in the Terminal, **or** close the Terminal window. The engine is ended as well; it has no window of its own. **When the game is over**, Zero-K ends the engine by itself about 10 seconds later, and the 3D window closes with it, so the end screen is only visible that long (the Terminal says `Das Spiel ist vorbei`, "the game is over"). Wait for `Fertig` ("finished").
 
-If the Terminal was force-quit or crashed, the engine may keep computing invisibly. The next double-click on `zkg-spiel.command` ends it (it says `Eine Simulation aus einem frueheren Lauf rechnet noch`, "a simulation of an earlier run is still computing") and then starts a new game. You can also end `spring-headless` in the program "Activity Monitor".
+If the Terminal was force-quit or crashed, **first close the old 3D window if it is still open**. The engine may keep computing invisibly. The next double-click on `zkg-spiel.command` ends it (it says `Eine Simulation aus einem frueheren Lauf rechnet noch`, "a simulation of an earlier run is still computing") and then starts a new game. If the old 3D window is still open, that double-click ends the leftover engine and then aborts with `Zero-K oder ein Testlauf laeuft bereits` ("Zero-K or a test run is already running"): close the 3D window and double-click again. You can also end `spring-headless` in the program "Activity Monitor".
 
 If Zero-K or another engine is already running, the start aborts with a message. Nothing is ended that the file did not start itself; the one exception is that leftover engine: only the program `ZKG-Spiel/engine/spring-headless`, only in your account and only if the start file that launched it is gone.
 
@@ -85,12 +85,14 @@ touch ~/ZKG-Spiel/daten/zk-fenster
 
 Back to the engine without a window: `rm ~/ZKG-Spiel/daten/zk-fenster`. In window mode you can also quit Zero-K itself to end the game; do not minimise it if the game stutters.
 
+**Window mode also needs the folder `ZKG-Spiel/engine`**: the start file checks that it is there, yours and locked in both modes. The fallback does not help if that folder is missing or its permissions are wrong; repeat the setup block then.
+
 ## Menu and Esc
 
 The menu is modelled on Zero-K's: open it with the button in the top right corner, with F10 or with Shift+Esc. It shows three tiles without labels; hold the pointer over a tile to see its name:
 
 - **Resume** closes the menu.
-- **Keep mouse in window** is on by default: the pointer does not leave the window while the game is in front. How this behaves with Cmd+Tab has not been checked on a Mac.
+- **Keep mouse in window** is off by default on macOS: the pointer can leave the window. The tile switches it on and off at once; while it is on, the pointer does not leave the window while the game is in front. On the Mac the pointer stuttered badly with it on (your report), so leave it off. That the new default ends the stutter, and how the setting behaves with Cmd+Tab when on, has not been checked on a Mac. If you switched it off before, it stays off.
 - **Quit** asks `Quit?` (`Yes, quit` or `No`) and closes the 3D window; the start file then ends the engine too.
 
 Ctrl+Shift+Esc quits at once, without asking. Opening the menu does not pause the game. There is no way to resign and there are no settings or volume controls in the menu.
@@ -114,14 +116,14 @@ Right-click means the right mouse button or a two-finger click. On the Mac, **Co
 | Find constructors | Control+C commander; Control+B all idle constructors; Z next idle constructor |
 | Right-click | attack an enemy, reclaim, guard a factory or constructor, repair a damaged unit, build an extractor near a free metal spot, otherwise move; Shift appends |
 | Command buttons and keys | buttons bottom left, or M move, A fight (attack-move), P patrol, F attack, R repair, S stop, E reclaim. Target commands wait for a left-click; Shift appends; holding Space puts the command at the front of the queue |
-| Unit states | K cloak, H movement, Control+R repeat, Control+Q priority, O on/off |
-| Spread a group along a line | hold the right button and drag a line (after M, A or P the left button works too): every selected unit gets its own point, rings show the targets while you drag; Shift on release appends. A single unit follows the line as a path. For an attack line, press F and drag with Alt held. Another mouse button or Esc discards the line |
+| Unit states | K cloak, H movement, Control+R repeat, Control+Q priority, O on/off; the state buttons bottom left do the same. Movement behaviour (including roam) and fire behaviour (including return fire) step through all three values. The retreat button is switched off with a right click only |
+| Spread a group along a line | hold the right button and drag a line (after M, A or P the left button works too): every selected unit gets its own point, rings show the targets while you drag; Shift on release appends. A single unit follows the line as a path (Alt with a movement command does the same for a group). Control with the line: group speed, all move at the pace of the slowest; a later line without Control lifts this again. For an attack line, press F and drag with Alt held. A right drag that starts on a unit you could guard becomes a movement line. The line can also be dragged on the minimap. Another mouse button or Esc discards the line |
 | Area commands | press F, R or E, then drag a circle with the left button |
 | Build | select a constructor, choose a tab (X economy, C defence, V special, B factories, N mobile builds) or click it, pick a building (in an open tab the keys QWERTY / ASDFGH / ZXCVBN pick the buttons, by their position: on a German keyboard Y and Z are swapped, the buttons show your letter), left-click the map; Shift = several. `[` / `]` rotate (also by position: Ü and + on a German keyboard), as do Insert / forward delete (Fn+Delete on a Mac keyboard); R does not rotate. Right-click or Esc cancels |
 | Build several | Shift-drag with the left button for a row (with Control straight, with Alt a filled rectangle, with Alt+Control only its border; occupied places are skipped). Without Shift, dragging places one building where you release. Z / X or Shift+wheel change the spacing. Metal extractors snap to metal spots and are placed one at a time |
 | Factory | selecting a factory opens its units (N); click a unit: +1, with Shift +5, with Control or Command +20 (with Control and Shift +100), with Alt directly after the unit being built; right-click removes |
 | Camera | arrow keys or the pointer at the window edge; drag with the middle button; two fingers on the trackpad; wheel, pinch or Page Up / Page Down to zoom; Alt+Left / Alt+Right rotate; Control+Tab shows the whole map. W A S D do not move the camera |
-| Minimap | top left (the arrow button moves it to the bottom right): left or middle button, also dragged, moves the camera; right-click gives commands; the eye button switches the fog on the minimap |
+| Minimap | top left (the arrow button moves it to the bottom right): left or middle button, also dragged, moves the camera; right-click or a dragged line gives commands; the eye button switches the fog on the minimap |
 | Fog | Control+L |
 | Pause | the tile left of the game clock; resume with the same tile or by clicking the `PAUSE` banner (Mac keyboards have no Pause key) |
 | Show frame rate | Control+Shift+B (top right, below the clock; again to hide it) |
@@ -132,8 +134,10 @@ At the top: metal and energy in the middle; game clock, pause tile and menu butt
 
 - Menu bar, game menu and build menu follow Zero-K but are rebuilt, with differences. Build pictures and command icons are Zero-K's originals.
 - There are **no animations from Zero-K**. Walking units show only a simple rebuilt walk cycle; wind generator and radar turn.
-- The engine without a window has never played a game on your Mac. Whether it starts there outside the sandbox, loads its libraries, runs the opponent bot, connects to the 3D window, needs less memory and ends the mouse stutter is **not known**. That the stutter came from the second window or its load is only a suspicion. In a test on Linux the engine without a window (together with CircuitAI) kept about one processor core busy and used up to about 4.7 GB of memory, which is a lot for 8 GB; the Mac may differ. Tell the team what you see.
-- The new functions of this version (among them commander and start position selection, pause, lines dragged with the mouse, range rings, economy warnings, new right-click commands, the away signal to Zero-K, the game menu with keeping the mouse in the window, the build menu with the original pictures, and a second start) have not been tried on your Mac yet. Tell the team what does not work, is too small or stutters (with the numbers shown by Control+Shift+B).
+- Of the engine without a window on your Mac, the team only has the short report named at the top. Whether it loads and computes a whole game reliably, whether the opponent bot plays and how much memory it needs there is **not known**. The mouse stutter was reported with "Keep mouse in window" on; the team's explanation (the way Godot 4.7.2 keeps the pointer inside a window on macOS) is read from the code, not measured. In a test on Linux the engine without a window (together with CircuitAI) kept about one processor core busy and used up to about 4.8 GB of memory. **The engine needs a lot of working memory** and the Mac has only 8 GB, which the 3D window and everything else share; the Mac may differ. Tell the team what you see.
+- **Compared with the previous package, the 3D window and the bridge are new** (zk-godot e75470d; before: 7ade937). The engine and the data taken from the test setup are the same. New are: "Keep mouse in window" is now off by default on macOS, the display of the time until the game starts, an extended line formation (for example group speed, targets spread along a line, lines on the minimap), roam and return fire now arriving in the engine, and less computing time for unit icons and standing units (the gain has not been measured on a Mac). The game is still played on Red Comet only; other matchmaker maps cannot be chosen.
+- The end screen is visible for only about 10 seconds; then the engine and the 3D window close.
+- The new functions of this and earlier versions (among them the time until the game starts, the extended line formation, roam and return fire, commander and start position selection, pause, range rings, economy warnings, new right-click commands, the away signal to Zero-K, the game menu with its new default for keeping the mouse in the window, the build menu with the original pictures, and a second start) have not been confirmed on your Mac yet. Tell the team what does not work, is too small or stutters (with the numbers shown by Control+Shift+B).
 
 ## Check before a start (if you want to be sure)
 
@@ -143,7 +147,7 @@ shasum -a 256 ~/ZKG-Spiel/zkg-spiel.command
 
 The long string must be exactly the one in the team's message. The file also shows a checksum itself when it starts; a replaced file could fake that display, however. Rely on the command above.
 
-The start file checks the folders `programm` and `engine` itself against its built-in lists at every start (`engine` only when it is used, that is, not in window mode).
+The start file checks the folders `programm` and `engine` itself at every start. The file contents of `engine` are compared with the built-in list only when the engine is used (not in window mode); the folder itself, its owner, rights and lock are checked in both modes.
 
 Whether folder and file are still locked is shown, as a substitute, by this command (it changes nothing):
 
@@ -155,7 +159,7 @@ The line for `ZKG-Spiel` should say `uchg` (locked), and no line with `allow` sh
 
 ## Opponent (Gegner)
 
-If present in Zero-K.app, CircuitAI (level Normal) plays. It has never been started on this Mac with the engine without a window. If the opponent stays idle or the engine ends by itself, switch to the simpler bot CAI:
+If present in Zero-K.app, CircuitAI (level Normal) plays. The team has no confirmation that it has played on this Mac with the engine without a window. If the opponent stays idle or the engine ends by itself, switch to the simpler bot CAI:
 
 ```bash
 touch ~/ZKG-Spiel/daten/bot-cai
@@ -195,7 +199,7 @@ Delivering a new version:
 1. If client, widget or asset list change: set `STAND` in `launcher/macos/paket.py` to the new commit, and in the start file update `PAKET_SUM` (`paket.py` prints the value) together with commit and protocol version in the comment above it. `paket.py` also puts the folders named in `ICONS` (build pictures, command icons, `legal.txt`) into the package.
 2. Commit, then `python3 launcher/macos/paket.py <new folder> --engine <spring-headless-2026.07.04-macos-arm64.tar.gz from ZKG-80> --installiert <folder branch/ from zkg-bundle.sh>`. A new engine archive needs `ENGINE_ARCHIV` and `ENGINE_VERSION` in `paket.py`, `ENGINE_SUM` and `ENGINE_VERSION` in the start file and `engine/SOURCE.txt`. The folder holds package, checksums, user block and this guide (`ANLEITUNG.md`).
 3. If a copy script sits next to the package, compare `sha256sum kopieren.sh` with the sum in the copy plan before the first call: `SHA256SUMS` covers neither script nor plan. Copy `zkg-spiel-paket.tar.gz` to `/Users/teambuild/zk-godot-test/start/` and read the checksum back there (copy plan; addition to ADR 0007 in ADR 0009, the user has agreed to this location).
-4. Send the user `nutzer-block.sh` in the chat, plus the two points from "Before you use it" word for word.
+4. Send the user `nutzer-block.sh` in the chat, plus the section "Before you use it" word for word.
 
 Checks during the first play test on the Mac (can only be settled there):
 
@@ -205,8 +209,8 @@ Checks during the first play test on the Mac (can only be settled there):
   ls -l ~/ZKG-Spiel/daten/zk-write/fontcache ~/ZKG-Spiel/daten/zk-write/cache
   ```
 
-- Engine without a window (never run there): does the Terminal reach `Spiel und 3D-Fenster sind verbunden`; does macOS block the program or a library; does CircuitAI move; do commander and start position selection work and does the game start; mouse behaviour and frame rate (Control+Shift+B); after quitting, no `spring-headless` left in Activity Monitor; Control-C and closing the Terminal end it; if possible the CPU and memory of `spring-headless` from Activity Monitor. The log folder holds `infolog.txt` and `zero-k.log`.
+- Engine without a window (no logs from the Mac yet): does the Terminal reach `Spiel und 3D-Fenster sind verbunden`; does macOS block the program or a library; does CircuitAI move; do commander and start position selection work and does the game start; mouse behaviour and frame rate (Control+Shift+B); after quitting, no `spring-headless` left in Activity Monitor; Control-C and closing the Terminal end it; if possible the CPU and memory of `spring-headless` from Activity Monitor. The log folder holds `infolog.txt` and `zero-k.log`.
 - Commander and start position selection are verified only with the Linux engine without a window. If the game does not start after the click in the 3D window, tell the team.
-- Game menu: whether "Keep mouse in window" releases the pointer on Cmd+Tab and grabs it again on return.
+- Game menu: "Keep mouse in window" is off at the first start (unless a choice was stored) and the pointer moves smoothly. Only with the setting switched on: whether it releases the pointer on Cmd+Tab and grabs it again on return.
 
 The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed.
