@@ -783,20 +783,20 @@ func _front() -> void:
 	await _frames(20)
 	var spot := Vector3(2400, 0, 2300)
 	var at := _screen_of(spot)
+	main.set_process(false)  # ohne Snapshots: die Einheiten erreichen ihr Ziel nicht, bevor verglichen ist
 	var before := sent.size()
 	await _click(at, RIGHT)
-	await _answered_all(before)
 	var planned: String = _last()["id"]
 	var open := group.filter(func(id): return state.orders.has(id))
 	_hold(KEY_SPACE, true)
-	before = sent.size()
 	await _click(at, RIGHT)
-	await _answered_all(before)
-	_check(sent.size() == before + 1 and _cmd_message(group, 31109, spot, {"right": true}, _since(before)[0]),
-		"Leertaste+Rechtsklick: rawmove mit meta %s" % [_since(before)])
 	var kept := open.filter(func(id): return state.orders.has(id))
 	_check(not kept.is_empty() and kept.all(func(id):
 		return state.orders[id].map(func(o): return o["command"]) == [planned]), "vorhandene Ziele bleiben")
+	main.set_process(true)
+	await _answered_all(before)
+	_check(sent.size() == before + 2 and _cmd_message(group, 31109, spot, {"right": true}, _since(before)[1]),
+		"Leertaste+Rechtsklick: rawmove mit meta %s" % [_since(before)])
 	before = sent.size()
 	await _click(at, RIGHT, {"shift": true})
 	await _answered_all(before)
