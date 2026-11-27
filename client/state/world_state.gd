@@ -46,7 +46,7 @@ var result := ""     # won, lost, draw (nur bei over, opt.)
 var paused := false
 var spectator := false
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
-var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing"}
+var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
 var orders := {}     # id -> [{"command", "type", "target", opt. "target_unit", "def", "facing", "age", "still", "last"}]
 var selected: Array = []  # eigene Einheiten-IDs
 var snapshot_at := 0          # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
@@ -199,6 +199,9 @@ static func parse_unit(u) -> Dictionary:
 	var making = u.get("producing")
 	if making is Dictionary and making.get("def") is String and _is_number(making.get("build")):
 		out["producing"] = {"def": making["def"], "build": clampf(making["build"], 0.0, 1.0)}
+	# Laufzeitwerte der Sensoren gelten nur fuer eigene und verbuendete Einheiten.
+	if u.get("sensors") is Dictionary and visibility in ["own", "ally"]:
+		out["sensors"] = Catalog.parse_sensors(u["sensors"])
 	return out
 
 static func _is_number(v) -> bool:

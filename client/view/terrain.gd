@@ -20,6 +20,7 @@ var sun: DirectionalLight3D
 var fill: DirectionalLight3D
 var flat: MeshInstance3D
 var relief: Node3D = null
+var surface: ShaderMaterial = null  # Material des gezeigten Bodens (Ringe, range_rings.gd)
 var heights := PackedFloat32Array()
 var grid := Vector2i.ZERO  # Hoehenpunkte je Achse
 var step := 8.0
@@ -42,7 +43,7 @@ func setup(external: RefCounted) -> void:
 	fill.shadow_enabled = false
 	fill.light_energy = 0.0
 	add_child(fill)
-	var surface := ShaderMaterial.new()
+	surface = ShaderMaterial.new()
 	surface.shader = preload("res://view/ground.gdshader")
 	flat = MeshInstance3D.new()
 	flat.mesh = PlaneMesh.new()
@@ -67,6 +68,7 @@ func set_map(name: String, size: Vector2) -> void:
 		return
 	heights = PackedFloat32Array()
 	flat.visible = true
+	surface = flat.material_override
 	# Rand um die Karte, damit die Kartengrenze sichtbar bleibt.
 	(flat.mesh as PlaneMesh).size = size * 3.0
 	flat.position = Vector3(size.x / 2.0, 0, size.y / 2.0)
@@ -160,6 +162,7 @@ func _build(m: Dictionary) -> bool:
 			node.mesh = _chunk(cx, cz, mini(CHUNK, cells.x - cx), mini(CHUNK, cells.y - cz))
 			node.material_override = material
 			relief.add_child(node)
+	surface = material
 	var rim := MeshInstance3D.new()
 	rim.mesh = _rim()
 	var rock: ShaderMaterial = material.duplicate()

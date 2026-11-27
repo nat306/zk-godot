@@ -4,6 +4,7 @@ extends RefCounted
 const TABS := ["economy", "defence", "special", "factory", "units_factory", "units_mobile"]
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
 const COLUMNS := 6
+const MAX_SENSOR := 100000.0
 
 var units := {}    # defid -> Typ (opt. "default_spacing")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
@@ -40,7 +41,8 @@ func load_catalog(msg: Dictionary) -> void:
 				"energy": _float(t.get("energy")), "health": _float(t.get("health")), "footprint": size,
 				"mobile": t.get("mobile") == true, "builder": t.get("builder") == true,
 				"factory": t.get("factory") == true, "extractor": t.get("extractor") == true,
-				"build_options": _strings(t.get("build_options")), "orders": _strings(t.get("orders"))}
+				"build_options": _strings(t.get("build_options")), "orders": _strings(t.get("orders")),
+				"sensors": parse_sensors(t.get("sensors"))}
 			var spacing = t.get("default_spacing")
 			if _num(spacing) and spacing >= 0 and spacing == floorf(spacing):
 				units[defid]["default_spacing"] = int(spacing)
@@ -61,6 +63,15 @@ func load_catalog(msg: Dictionary) -> void:
 			if e is Dictionary and e.get("tab") in TABS and _num(e.get("row")) and _num(e.get("col")):
 				menu[defid] = {"tab": e["tab"], "factory": str(e.get("factory", "")),
 					"row": int(e["row"]), "col": int(e["col"])}
+
+# Sensorreichweiten in Elmos (los, radar, jammer, sonar); Unpassendes entfaellt.
+static func parse_sensors(v) -> Dictionary:
+	var out := {}
+	if v is Dictionary:
+		for key in ["los", "radar", "jammer", "sonar"]:
+			if _num(v.get(key)) and v[key] >= 0:
+				out[key] = minf(v[key], MAX_SENSOR)
+	return out
 
 func load_spots(msg: Dictionary) -> void:
 	spots.clear()

@@ -3,6 +3,7 @@ render_mode cull_back, specular_disabled;
 uniform vec2 map_size = vec2(8192.0);
 varying vec3 world;
 #include "res://view/fog.gdshaderinc"
+#include "res://view/range_rings.gdshaderinc"
 
 float hash(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -41,6 +42,7 @@ void fragment() {
 	// Immer rechnen und danach mischen: die Ableitungen der Nebellinien gelten in keinem bildpunktabhaengigen Zweig.
 	vec3 fogged = albedo;
 	fog_apply(p, true, fogged, shine, spec);
+	rings_apply(p, fogged, shine, spec);
 	ALBEDO = mix(albedo, fogged, inside);
 	shine *= inside;
 	EMISSION = shine;
