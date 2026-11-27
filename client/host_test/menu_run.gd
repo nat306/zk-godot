@@ -15,6 +15,10 @@ const SIZE := Vector2(6144, 4096)
 const GRAB := "confine_mouse"
 const FROM := Vector2(340, 300)  # command line on open map, clear of menu and panels
 const TO := Vector2(600, 380)
+const BEYOND := Vector2(700, 440)  # the drag of a single unit goes on to here after the key
+const PAIR := [1, 2]  # two units: a command line sends nothing before the release
+const SINGLE := [1]   # one unit: a command line sends waypoints while it is dragged (path mode)
+const STEPS := 8      # mouse positions of _drag, each more than 50 elmos from the one before
 # Drag gestures: name -> [mouse button, order or build started before the drag, drag type in controls]
 const GESTURES := {
 	"right line": [MOUSE_BUTTON_RIGHT, "", "move"],
@@ -38,6 +42,7 @@ var controls: Controls
 var commands: Commands
 var host: Host
 var menu: Node
+var sent: Array = []  # messages handed to the bridge
 
 func _init() -> void:
 	_run.call_deferred()
@@ -90,7 +95,9 @@ func _setup() -> void:
 	view = WorldView.new()
 	controls = Controls.new()
 	commands = Commands.new(world)
-	commands.send = func(_msg): return true
+	commands.send = func(msg):
+		sent.append(msg)
+		return true
 	host = Host.new()
 	var hud := CanvasLayer.new()
 	controls.keys = host.keys
@@ -144,6 +151,36 @@ func _click(control: Control, button := MOUSE_BUTTON_LEFT) -> void:
 		root.push_input(e, true)
 	await _frames()
 
+# Adds a second builder of the first type (PAIR).
+func _second_unit() -> void:
+	world.apply_unit({"id": 2, "defid": "builder0", "team": 0, "visibility": "own", "dir": 0.0,
+		"pos": Vector3(1100, 0, 1100)})
+
+# Command messages from index from on, after the send queue (rate limit of the bridge) has run empty.
+func _commands_since(from: int) -> Array:
+	while not commands.outbox.is_empty():
+		commands.pump()
+		await process_frame
+	return sent.slice(from).filter(func(m): return m["msg"] == "command")
+
+# Waypoints of path mode for one unit (client/README.md, "Line formation"): one per mouse position of _drag, each
+# on the ground under it and more than 50 elmos after the one before; the first replaces the queue unless Shift,
+# the others are appended.
+func _check_waypoints(list: Array, type: String, right: bool, shift: bool, text: String) -> void:
+	_check(list.size() == STEPS, "%s: %d waypoints while dragging" % [text, list.size()])
+	var wrong := []
+	var last = null
+	for i in list.size():
+		var m: Dictionary = list[i]
+		var spot: Vector3 = view.camera.ground_point(FROM.lerp(TO, float(i + 1) / STEPS))
+		var at := Vector2(m["target"][0], m["target"][2])
+		if m["type"] != type or m["units"] != SINGLE or at.distance_to(Vector2(spot.x, spot.z)) > 0.5 \
+				or last != null and at.distance_to(last) <= 50.0 or m.get("queue", false) != (shift or i > 0) \
+				or m.get("right", false) != right or m.has("meta"):
+			wrong.append(m)
+		last = at
+	_check(wrong.is_empty(), "%s: waypoints along the drag %s" % [text, wrong.slice(0, 2)])
+
 # Press the button at FROM and drag to TO; _drop releases it there.
 func _drag(button := MOUSE_BUTTON_RIGHT, shift := false) -> void:
 	var press := InputEventMouseButton.new()
@@ -155,21 +192,25 @@ func _drag(button := MOUSE_BUTTON_RIGHT, shift := false) -> void:
 	press.pressed = true
 	root.push_input(press, true)
 	var last := FROM
-	for step in 8:
-		var motion := InputEventMouseMotion.new()
-		motion.position = FROM.lerp(TO, (step + 1) / 8.0)
-		motion.global_position = motion.position
-		motion.relative = motion.position - last
-		last = motion.position
-		motion.button_mask = 1 << (button - 1)
-		motion.shift_pressed = shift
-		root.push_input(motion, true)
+	for step in STEPS:
+		var at := FROM.lerp(TO, float(step + 1) / STEPS)
+		_motion(last, at, button, shift)
+		last = at
 	await _frames()
 
-func _drop(button := MOUSE_BUTTON_RIGHT, shift := false) -> void:
+func _motion(from: Vector2, to: Vector2, button: MouseButton, shift: bool) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = to
+	motion.global_position = to
+	motion.relative = to - from
+	motion.button_mask = 1 << (button - 1)
+	motion.shift_pressed = shift
+	root.push_input(motion, true)
+
+func _drop(button := MOUSE_BUTTON_RIGHT, shift := false, at := TO) -> void:
 	var release := InputEventMouseButton.new()
-	release.position = TO
-	release.global_position = TO
+	release.position = at
+	release.global_position = at
 	release.button_index = button
 	release.shift_pressed = shift
 	release.pressed = false
@@ -324,54 +365,76 @@ func _leave() -> void:
 	await _frames()
 
 # Escape cancels a running drag gesture first, also with the menu open; Shift+Escape (Shift queues commands and
-# draws build rows) cancels it as well while opening or closing the menu. Nothing is sent on release. Without a
-# cancel key the same gesture is sent (control case), F10 included. Menu and map stay usable side by side.
+# draws build rows) cancels it as well while opening or closing the menu. With two units nothing is sent, neither
+# while dragging nor on release. One unit has already sent its waypoints while dragging (path mode, as in
+# Zero-K): they stay, no further ones follow. Without a cancel key the same gesture is sent (control case), F10
+# included. Menu and map stay usable side by side.
 func _gesture_checks() -> void:
-	world.select([1])
+	_second_unit()
 	await _frames(60)  # camera at rest
 	for gesture in GESTURES:
-		var button: MouseButton = GESTURES[gesture][0]
-		var mode: String = GESTURES[gesture][1]
-		for state in ["closed", "open", "confirm", "tab"]:
-			for cancel in ["", "F10", "Escape", "Shift+Escape"]:
-				# A build row needs Shift, so Escape without it cannot occur there.
-				var shift: bool = cancel != "Escape"
-				if not shift and gesture == "build row":
-					continue
-				var text := "%s, menu %s, %s" % [gesture, state, cancel if cancel != "" else "no key"]
-				await _enter(state)
-				if mode == "fight":
-					controls.start_order(mode)
-				elif mode != "":
-					controls.start_build(mode)
-				await _frames()
-				var page: String = menu.page
-				var toggled := "menu" if page == "" else ""
-				var before: int = commands.seq
-				await _drag(button, shift)
-				_check(controls.drag.get("type") == GESTURES[gesture][2] and controls.drag.get("dragged") == true,
-					text + ": running")
-				if cancel == "F10":
-					await _key(KEY_F10)
-					_check(not controls.drag.is_empty(), text + ": still running")
-					_page(toggled, text)
-				elif cancel != "":
-					await _key(KEY_ESCAPE, false, shift)
-					_check(controls.drag.is_empty() and world.selected == [1], text + ": cancelled, selection kept")
-					# As without the widget: only the gesture goes, target selection and placement stay; in an open
-					# build tab Escape ends them as well.
-					var kept: bool = state != "tab"
-					_check(controls.order == (mode if mode == "fight" and kept else "") \
-						and controls.placement.active() == (gesture == "build row" and kept),
-						text + ": mode " + ("kept" if kept else "ended"))
-					_page(page if cancel == "Escape" else toggled, text)
-				await _drop(button, shift)
-				var sent: int = commands.seq - before
-				var cancelled: bool = cancel in ["Escape", "Shift+Escape"]
-				_check(sent == 0 if cancelled else sent > 0, text + ": %d commands" % sent)
-				await _leave()
-				_check(world.selected == [1], text + ": selection kept afterwards")
+		# A build row has no path mode.
+		for chosen in [PAIR] if gesture == "build row" else [PAIR, SINGLE]:
+			await _gesture(gesture, chosen)
 	world.select([])
+
+func _gesture(gesture: String, chosen: Array) -> void:
+	var button: MouseButton = GESTURES[gesture][0]
+	var mode: String = GESTURES[gesture][1]
+	var path := chosen == SINGLE
+	world.select(chosen)
+	await _frames()
+	for state in ["closed", "open", "confirm", "tab"]:
+		for cancel in ["", "F10", "Escape", "Shift+Escape"]:
+			# A build row needs Shift, so Escape without it cannot occur there.
+			var shift: bool = cancel != "Escape"
+			if not shift and gesture == "build row":
+				continue
+			var text := "%s, %d units, menu %s, %s" % [gesture, chosen.size(), state,
+				cancel if cancel != "" else "no key"]
+			await _enter(state)
+			if mode == "fight":
+				controls.start_order(mode)
+			elif mode != "":
+				controls.start_build(mode)
+			await _frames()
+			var page: String = menu.page
+			var toggled := "menu" if page == "" else ""
+			var before := sent.size()
+			await _drag(button, shift)
+			_check(controls.drag.get("type") == GESTURES[gesture][2] and controls.drag.get("dragged") == true,
+				text + ": running")
+			var early := await _commands_since(before)
+			if path:
+				_check_waypoints(early, GESTURES[gesture][2], button == MOUSE_BUTTON_RIGHT, shift, text)
+			else:
+				_check(early.is_empty(), text + ": %d commands while dragging" % early.size())
+			var during := sent.size()
+			if cancel == "F10":
+				await _key(KEY_F10)
+				_check(not controls.drag.is_empty(), text + ": still running")
+				_page(toggled, text)
+			elif cancel != "":
+				await _key(KEY_ESCAPE, false, shift)
+				_check(controls.drag.is_empty() and world.selected == chosen, text + ": cancelled, selection kept")
+				# As without the widget: only the gesture goes, target selection and placement stay; in an open
+				# build tab Escape ends them as well.
+				var kept: bool = state != "tab"
+				_check(controls.order == (mode if mode == "fight" and kept else "") \
+					and controls.placement.active() == (gesture == "build row" and kept),
+					text + ": mode " + ("kept" if kept else "ended"))
+				_page(page if cancel == "Escape" else toggled, text)
+			var end := TO
+			if path:
+				end = BEYOND
+				_motion(TO, end, button, shift)
+				await _frames()
+			await _drop(button, shift, end)
+			var later := (await _commands_since(during)).size()
+			var cancelled: bool = cancel in ["Escape", "Shift+Escape"]
+			_check(later == 0 if cancelled else later > 0, text + ": %d commands afterwards" % later)
+			await _leave()
+			_check(world.selected == chosen, text + ": selection kept afterwards")
 
 # Shift+Escape without a running gesture ends target selection and placement like Escape and toggles the menu.
 func _mode_checks() -> void:
@@ -415,14 +478,29 @@ func _tab_checks() -> void:
 		_page(page, "Shift+Escape in the build tab")
 		_check(tabs.tab == tab, "... tab kept")
 	await _key(KEY_F10)
-	var before: int = commands.seq
-	await _drag()
-	_check(not controls.drag.is_empty(), "line with tab and menu open")
-	await _key(KEY_ESCAPE)
-	_check(controls.drag.is_empty() and tabs.tab == "", "Escape: line gone, tab closed")
-	_page("menu", "... menu stays")
-	await _drop()
-	_check(commands.seq == before, "... %d commands" % (commands.seq - before))
+	for chosen in [PAIR, SINGLE]:
+		world.select(chosen)
+		if tabs.tab == "":
+			await _key(KEY_N)
+		var text := "line with tab and menu open, %d units" % chosen.size()
+		_check(tabs.tab == tab and menu.page == "menu", text)
+		var before := sent.size()
+		await _drag()
+		_check(not controls.drag.is_empty(), text + ": running")
+		var early := await _commands_since(before)
+		if chosen == SINGLE:
+			_check_waypoints(early, "move", true, false, text)
+		else:
+			_check(early.is_empty(), text + ": %d commands while dragging" % early.size())
+		var during := sent.size()
+		await _key(KEY_ESCAPE)
+		_check(controls.drag.is_empty() and tabs.tab == "", text + ": Escape: line gone, tab closed")
+		_page("menu", "... menu stays")
+		_motion(TO, BEYOND, MOUSE_BUTTON_RIGHT, false)
+		await _frames()
+		await _drop(MOUSE_BUTTON_RIGHT, false, BEYOND)
+		var later := (await _commands_since(during)).size()
+		_check(later == 0, text + ": %d commands afterwards" % later)
 	await _key(KEY_F10)
 	world.select([])
 
