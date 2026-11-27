@@ -1,4 +1,4 @@
-Widget-Host nach ADR 0011 (W1–W8, W11 ohne Engine-Optionen). `main.gd` ruft `setup` und `load_all`; der Host liest `res://widgets/<id>/` (nie `user://`), startet die eingeschalteten Widgets und kennt keines beim Namen. Widgets (je mit README): [Minimap](../minimap/README.md), `economy`, `game_end`, `debug_perf`; die übrige Oberfläche liegt noch in `ui/`.
+Widget-Host nach ADR 0011 (W1–W8, W11 ohne Engine-Optionen). `main.gd` ruft `setup` und `load_all`; der Host liest `res://widgets/<id>/` (nie `user://`), startet die eingeschalteten Widgets und kennt keines beim Namen. Widgets (je mit README): [Minimap](../minimap/README.md), `economy`, `game_end`, `debug_perf`, `selection`; die übrige Oberfläche liegt noch in `ui/`.
 
 | Datei | Aufgabe |
 | --- | --- |
