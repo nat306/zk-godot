@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v5.
+"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v6.
 Spielt den Client auf 127.0.0.1:47800: jede Nachricht wird gegen den Vertrag und die Sichtregeln
 geprueft; dazu Negativfaelle, jeder Befehlstyp, Befehlskatalog und Zustandsbefehle, Bauen (Fabrik, Solar,
 Mex), abgebrochene Baustelle fortsetzen, Produktion, Angriff, Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
@@ -147,7 +147,7 @@ class Bridge:
     def line(self, kind, units, **fields):
         self.seq += 1
         Bridge.next_id += 1
-        m = {"protocol_version": 5, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
+        m = {"protocol_version": 6, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
              "type": kind, "units": units}
         m.update(fields)
         return json.dumps({k: v for k, v in m.items() if v is not DROP}).encode()
@@ -157,7 +157,7 @@ class Bridge:
 
     def select(self, units, **change):
         """select senden; Antwort ist command_descs fuer genau diese Einheiten oder error."""
-        m = {"protocol_version": 5, "msg": "select", "units": units}
+        m = {"protocol_version": 6, "msg": "select", "units": units}
         m.update(change)
         self.conn.sendall(json.dumps(m).encode() + b"\n")
         r = self.until(lambda m: m["msg"] == "error" and "command_id" not in m
@@ -183,6 +183,51 @@ class Bridge:
 
 DROP = object()  # Feld aus dem Befehl weglassen
 
+def groups(b, number):
+    return sorted(u["id"] for u in b.of("own") if u.get("group") == number)
+
+def set_group(b, units, number, add=False):
+    b.conn.sendall(json.dumps({"protocol_version": 6, "msg": "group", "units": units, "group": number,
+                               "add": add}).encode() + b"\n")
+
+def group_tests(b, com, other):
+    """Kontrollgruppen ueber die Engine; Rueckgelesen wird das Snapshot-Feld group. other: zweite eigene Einheit."""
+    for name, args, one, two in (
+            ("group setzen", ([com], 1), [com], []),
+            ("group anhaengen", ([other], 1, True), sorted([com, other]), []),
+            ("group ersetzen", ([other], 1), [other], []),
+            ("group Wechsel", ([other], 2), [], [other]),
+            ("group loesen", ([other], -1), [], [])):
+        set_group(b, *args)
+        ok = b.wait(lambda: groups(b, 1) == one and groups(b, 2) == two, 8)
+        verdict(name + " wirkt", ok, "Gruppe 1 %s, Gruppe 2 %s" % (groups(b, 1), groups(b, 2)))
+    set_group(b, [com], 0)
+    verdict("group 0 wirkt", b.wait(lambda: groups(b, 0) == [com], 8), str(groups(b, 0)))
+    set_group(b, [], 0)
+    verdict("group leeren", b.wait(lambda: not groups(b, 0), 8), str(groups(b, 0)))
+    set_group(b, [com], 4)
+    b.wait(lambda: groups(b, 4) == [com], 8)
+    for code, args in (("bad_param", ([com], 10)), ("bad_param", ([com], -2)),
+                       ("bad_units", ([com, com], 4)), ("bad_units", ([], 4, True))):
+        set_group(b, *args)
+        r = b.until(lambda m: m["msg"] == "error" and "command_id" not in m, 8)
+        b.sleep(1)
+        verdict("group %s: %s ohne Wirkung" % (args, code), bool(r) and r["code"] == code and groups(b, 4) == [com],
+                "%s, Gruppe 4 %s" % (json.dumps(r), groups(b, 4)))
+    set_group(b, [31999, other], 4, True)
+    ok = b.wait(lambda: groups(b, 4) == sorted([com, other]), 8)
+    verdict("group uebergeht unbekannte Einheiten", ok, "Gruppe 4 %s" % groups(b, 4))
+    set_group(b, [], 4)
+    b.command("stop", [com])
+    ok = b.wait(lambda: b.units[com].get("idle") is True, 15)
+    verdict("idle ohne Befehl", ok, json.dumps(b.units[com]))
+    here = b.units[com]["pos"]
+    b.command("move", [com], target=[here[0] + 250, 0, here[2]])
+    ok = b.wait(lambda: "idle" not in b.units[com], 8)
+    verdict("idle faellt mit Befehl weg", ok, json.dumps(b.units[com]))
+    b.command("stop", [com])
+    b.wait(lambda: b.units[com].get("idle") is True, 8)
+
 def accepted(name, r, units=None):
     # Uebernimmt ein Widget, nennt die Antwort offered statt units.
     ok = r.get("text") == "accepted" and (units is None or r.get("units", r.get("offered")) == units)
@@ -196,12 +241,12 @@ def negatives(b, com, enemy_start):
         ("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b"null"), ("bad_json", b"[" * 100),
         ("bad_version", b.line("move", [com], target=far, protocol_version=1)),
         # Nach Spielbeginn gibt es keine Commanderwahl mehr.
-        ("no_choice", b'{"protocol_version":5,"msg":"commander","commander":"dyntrainer_recon"}'),
+        ("no_choice", b'{"protocol_version":6,"msg":"commander","commander":"dyntrainer_recon"}'),
         ("bad_message", b.line("move", [com], target=far, msg="status")),
         ("bad_id", b.line("move", [com], target=far, id="a b")),
         ("bad_id", b.line("move", [com], target=far, id="x" * 65)),
         ("bad_seq", b.line("stop", [com], seq=0)),
-        ("bad_seq", b'{"protocol_version":5,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
+        ("bad_seq", b'{"protocol_version":6,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
         ("bad_type", b.line("selfd", [com])),
         ("bad_units", b.line("stop", [])), ("bad_units", b.line("stop", [com, com])),
         ("bad_units", b.line("stop", [-1])), ("bad_units", b.line("stop", list(range(257)))),
@@ -773,7 +818,7 @@ def stalled_select(b, units, seconds=60):
     before = b.frame
     b.conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     time.sleep(seconds)
-    b.conn.sendall(json.dumps({"protocol_version": 5, "msg": "select", "units": units}).encode() + b"\n")
+    b.conn.sendall(json.dumps({"protocol_version": 6, "msg": "select", "units": units}).encode() + b"\n")
     frames = [before]
     def reply(m):
         if m["msg"] == "snapshot":
@@ -860,7 +905,7 @@ def run(args, srv):
     b = Bridge(srv)
     first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
     print("hello:", json.dumps(b.hello))
-    verdict("hello", b.hello["protocol_version"] == 5 and not b.hello["spectator"], "")
+    verdict("hello", b.hello["protocol_version"] == 6 and not b.hello["spectator"], "")
     types = b.catalog["units"]
     com_types = [n for n in types if n.startswith("dyn")]
     print("catalog: %d Bytes, %d Typen (%d dyn*), %d Waffen, %d Menueplaetze" % (
@@ -871,6 +916,14 @@ def run(args, srv):
     menu = b.catalog.get("menu", {})
     sample = {n: menu.get(n) for n in ("staticmex", "energysolar", "factoryshield", "shieldraid", "striderhub",
                                         "turretlaser", "striderfunnelweb", "athena")}
+    commander = types[com_types[0]] if com_types else {}
+    verdict("catalog Auswahlfelder", types["staticmex"].get("rank") == 1 and types["shieldraid"].get("rank") == 3
+            and types["shieldcon"].get("rank") == 2 and types[args.factory].get("rank") == 2
+            and commander.get("commander") is True and commander.get("rank") == 3
+            and types["planescout"].get("aircraft") is True and types["gunshiptrans"].get("transport") is True,
+            json.dumps({n: {k: types.get(n, {}).get(k) for k in ("rank", "commander", "aircraft", "transport")}
+                        for n in ("staticmex", "shieldraid", "shieldcon", args.factory, "planescout",
+                                  "gunshiptrans")}))
     verdict("catalog menu", all(menu.get(n) for n in ("staticmex", "energysolar", args.factory)), json.dumps(sample))
     for n in ("staticmex", "energysolar", args.factory, "shieldcon", "shieldraid"):
         print("typ", n, json.dumps(types.get(n)))
@@ -905,9 +958,19 @@ def run(args, srv):
                 facing=0 if toward > 0 else 2)
     raider = None
     if fac:
+        ok = b.wait(lambda: b.units.get(fac, {}).get("idle") is True, 15)
+        verdict("idle: Fabrik mit leerer Schlange", ok, json.dumps(b.units.get(fac)))
+        group_tests(b, com, fac)
+        set_group(b, [fac], 3)
+        b.wait(lambda: groups(b, 3) == [fac], 8)
         raider = factory_tests(b, com, fac, types[args.factory]["build_options"])
         r = b.command("build", [com], target=b.units[fac]["pos"], **{"def": "energysolar"})
         verdict("build_blocked auf der Fabrik", r.get("code") == "build_blocked", json.dumps(r))
+    if raider:
+        # Zero-K "Inherit Factory Control Group" steht ab Werk aus (unit_start_state.lua:1212-1230).
+        verdict("group: Fabrik behaelt ihre Gruppe, neue Einheiten erben sie nicht", groups(b, 3) == [fac]
+                and bool(b.of("own", raider, True)), "Gruppe 3 %s" % groups(b, 3))
+        set_group(b, [], 3)
     spots = sorted(b.mex["spots"], key=lambda s: dist(s, b.units[com]["pos"]))
     mex = build(b, "build Mex auf Metallpunkt", com, "staticmex", [s[:3] for s in spots[:3]])
     if mex:

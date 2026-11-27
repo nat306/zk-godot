@@ -38,7 +38,7 @@ Genau die Felder `id`, `api` (1), `platz`, `ebene` (Ganzzahl, höher liegt vorn)
 
 ## Tasten
 
-Schreibweise `A`, `Up`, `[`, `Ctrl+Tab`, `Shift+]`, `Any+PageUp` (mit jeder Zusatztaste). Kontexte `global`, `zielwahl`, `platzierung`, `fokus` (Texteingabe: nur `fokus`-Tasten), `menue` (offenes Menü: geht allen außer `fokus` vor, gilt nach der Lage der Taste); der engere gewinnt, dieselbe Taste zweimal im selben Kontext ist ein Fehler. Bei Befehlen heißt Shift «anhängen» und Meta «vorn einreihen»; beides trifft dieselbe Aktion (eine genaue Belegung geht vor; Tasten eines offenen Menüs lösen mit Meta keinen Befehl aus). `[` und `]` gelten auch nach der Lage der Taste.
+Schreibweise `A`, `Up`, `[`, `Ctrl+Tab`, `Shift+]`, `Any+PageUp` (mit jeder Zusatztaste). Kontexte `global`, `zielwahl`, `platzierung`, `fokus` (Texteingabe: nur `fokus`-Tasten), `menue` (offenes Menü: geht allen außer `fokus` vor, gilt nach der Lage der Taste); der engere gewinnt (Ausnahme: eine Belegung mit genau den gedrückten Zusatztasten samt Ctrl geht jeder `Any`-Belegung vor, etwa `Ctrl+X` vor `Any+X`), dieselbe Taste zweimal im selben Kontext ist ein Fehler. Bei Befehlen heißt Shift «anhängen» und Meta «vorn einreihen»; beides trifft dieselbe Aktion (eine genaue Belegung geht vor; Tasten eines offenen Menüs lösen mit Meta keinen Befehl aus). `[` und `]` gelten auch nach der Lage der Taste.
 
 `keys.rebind(aktion, [tasten])`, `reset(aktion)`, `reset_all()` und `settings.set_value`, `reset`, `reset_widget` liefern einen Fehlertext oder `""`; bei einem Fehler bleibt alles, wie es war.
 

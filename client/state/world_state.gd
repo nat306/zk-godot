@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v5), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v6), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -24,7 +24,7 @@ const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
-const PROTOCOL_VERSION := 5
+const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -196,6 +196,11 @@ static func parse_unit(u) -> Dictionary:
 			if e is Dictionary and e.get("def") is String and _is_integer(e.get("count")) and e["count"] > 0:
 				queue.append({"def": e["def"], "count": int(e["count"])})
 		out["queue"] = queue
+	var group = u.get("group")
+	if _is_integer(group) and group >= 0 and group <= 9:
+		out["group"] = int(group)
+	if u.get("idle") == true:
+		out["idle"] = true
 	var making = u.get("producing")
 	if making is Dictionary and making.get("def") is String and _is_number(making.get("build")):
 		out["producing"] = {"def": making["def"], "build": clampf(making["build"], 0.0, 1.0)}
@@ -335,6 +340,21 @@ func select(ids: Array) -> void:
 
 func toggle(id: int) -> void:
 	select(selected.filter(func(i): return i != id) if id in selected else selected + [id])
+
+# Kontrollgruppe vorab setzen (number -1: loesen; ohne add verlassen die bisherigen Mitglieder die Gruppe);
+# massgeblich bleibt der naechste Snapshot.
+func set_group(ids: Array, number: int, add: bool) -> void:
+	if number >= 0 and not add:
+		for id in units:
+			if units[id].get("group", -1) == number:
+				units[id].erase("group")
+	for id in ids:
+		if not is_own(id):
+			continue
+		if number < 0:
+			units[id].erase("group")
+		else:
+			units[id]["group"] = number
 
 func selected_defs() -> Array:
 	var defs := []

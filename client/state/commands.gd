@@ -71,6 +71,19 @@ func start_at(at: Vector2) -> bool:
 func _direct(msg: Dictionary) -> bool:
 	return not msg.is_empty() and send.is_valid() and send.call(msg)
 
+# Kontrollgruppe der Engine setzen (number 0..9, add: dazu) oder die Einheiten aus ihren Gruppen nehmen (-1).
+# Mehr als MAX_UNITS Einheiten gehen in mehreren Nachrichten; ab der zweiten wird angehaengt.
+func group(ids: Array, number: int, add := false) -> void:
+	var replace := number >= 0 and not add
+	if state.spectator or ids.is_empty() and not replace:
+		return
+	var list := ids.duplicate()
+	for from in range(0, maxi(list.size(), 1), MAX_UNITS):
+		outbox.append({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "group",
+			"units": list.slice(from, from + MAX_UNITS), "group": number, "add": add or from > 0})
+	state.set_group(list, number, add)
+	pump()
+
 # Neue oder verlorene Verbindung.
 func reset() -> void:
 	seq = 0
@@ -84,7 +97,7 @@ func reset() -> void:
 func pump(now := Time.get_ticks_msec()) -> void:
 	while not outbox.is_empty():
 		var msg: Dictionary = outbox[0]
-		if msg["msg"] == "select":
+		if msg["msg"] in ["select", "group"]:
 			if not _take(msg, now):
 				return
 			outbox.pop_front()

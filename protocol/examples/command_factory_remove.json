@@ -1,1 +1,1 @@
-{"protocol_version":5,"msg":"command","id":"g1764180000-10","seq":10,"type":"factory","units":[140],"def":"shieldraid","count":1,"remove":true}
+{"protocol_version":6,"msg":"command","id":"g1764180000-10","seq":10,"type":"factory","units":[140],"def":"shieldraid","count":1,"remove":true}
