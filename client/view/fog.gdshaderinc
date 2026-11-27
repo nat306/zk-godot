@@ -15,31 +15,66 @@ global uniform bool zkg_fog_explored;  // "erkundet" heller zeigen als unbekannt
 const float FOG_EXPLORED = 0.65;
 const float FOG_UNKNOWN = 0.53;
 
-// Quadratische B-Spline ueber 3 x 3 Zellen (jetzt und vorher gemischt): runde Konturen und stetige Ableitung,
-// unabhaengig von der Rechengenauigkeit der Texturfilter, damit die Kanten auch ganz nah geschlossen bleiben.
+// Quadratische B-Spline ueber 3 x 3 Zellen (jetzt und vorher gemischt): runde Konturen und stetige Ableitung.
+// 4 lineare Abfragen statt 9 einzelner (beim Ueberblenden 8): je Achse fasst eine Abfrage zwei Nachbarzellen
+// zusammen, die mittlere Zelle ist im Verhaeltnis a : 1 - a aufgeteilt. Mit a = 0.5 - f liegt an der Zellgrenze das
+// ganze Gewicht auf einer Abfrage an derselben Stelle, so bleibt das Bild dort auch bei grob gerundeten
+// Filtergewichten stetig.
 vec4 fog_cells(vec2 map_pos) {
+	vec2 at = map_pos / zkg_sight_cell - 0.5;
+	vec2 mid = floor(at + 0.5);
+	vec2 f = at - mid;
+	vec2 a = 0.5 - f;
+	vec2 w1 = 0.75 - f * f;
+	vec2 w2 = 0.5 * (0.5 + f) * (0.5 + f);
+	vec2 g0 = 0.5 * a * a + a * w1;
+	vec2 g1 = w2 + (1.0 - a) * w1;
+	vec2 texel = 1.0 / vec2(textureSize(zkg_sight, 0));
+	vec2 p0 = (mid - 0.5 + a * w1 / max(g0, vec2(0.00001))) * texel;
+	vec2 p1 = (mid + 0.5 + w2 / max(g1, vec2(0.00001))) * texel;
+	vec4 weight = vec4(g0.x * g0.y, g1.x * g0.y, g0.x * g1.y, g1.x * g1.y);
+	vec4 sum = mat4(
+		textureLod(zkg_sight, p0, 0.0), textureLod(zkg_sight, vec2(p1.x, p0.y), 0.0),
+		textureLod(zkg_sight, vec2(p0.x, p1.y), 0.0), textureLod(zkg_sight, p1, 0.0)) * weight;
+	if (zkg_sight_blend < 1.0) {
+		vec4 before = mat4(
+			textureLod(zkg_sight_prev, p0, 0.0), textureLod(zkg_sight_prev, vec2(p1.x, p0.y), 0.0),
+			textureLod(zkg_sight_prev, vec2(p0.x, p1.y), 0.0), textureLod(zkg_sight_prev, p1, 0.0)) * weight;
+		sum = mix(before, sum, zkg_sight_blend);
+	}
+	return sum;
+}
+
+// Deckung der duennen Linien (rund 2 Bildpunkte) bei 0.5, r Sicht, g Radar: dieselbe B-Spline einzeln aus den
+// Zellen, mit gerechneter Ableitung. Nur nahe an einer Linie noetig; die gefilterten Werte aus fog_cells taugen dafuer
+// nicht, ganz nah werden ihre gerundeten Filtergewichte zu Stufen und die Linie reisst. Flache Bereiche (Ableitung 0)
+// haben keine Linie, sonst leuchtete beim Ueberblenden eine ganze Flaeche auf, die gerade genau bei 0.5 steht.
+// step_x, step_y: ein Bildpunkt weiter, in Zellen.
+vec2 fog_lines(vec2 map_pos, vec2 step_x, vec2 step_y) {
 	ivec2 last = textureSize(zkg_sight, 0) - 1;
 	vec2 at = map_pos / zkg_sight_cell - 0.5;
 	vec2 mid = floor(at + 0.5);
 	vec2 f = at - mid;
 	vec2 w[3] = { 0.5 * (0.5 - f) * (0.5 - f), 0.75 - f * f, 0.5 * (0.5 + f) * (0.5 + f) };
-	vec4 sum = vec4(0.0);
+	vec2 d[3] = { f - 0.5, -2.0 * f, f + 0.5 };
+	vec2 sum = vec2(0.0);
+	vec2 slope_x = vec2(0.0);
+	vec2 slope_y = vec2(0.0);
 	for (int y = 0; y < 3; y++) {
 		for (int x = 0; x < 3; x++) {
 			ivec2 c = clamp(ivec2(mid) + ivec2(x - 1, y - 1), ivec2(0), last);
-			vec4 v = texelFetch(zkg_sight, c, 0);
+			vec2 v = texelFetch(zkg_sight, c, 0).rg;
 			if (zkg_sight_blend < 1.0) {
-				v = mix(texelFetch(zkg_sight_prev, c, 0), v, zkg_sight_blend);
+				v = mix(texelFetch(zkg_sight_prev, c, 0).rg, v, zkg_sight_blend);
 			}
 			sum += v * (w[x].x * w[y].y);
+			slope_x += v * (d[x].x * w[y].y);
+			slope_y += v * (w[x].x * d[y].y);
 		}
 	}
-	return sum;
-}
-
-// Deckung einer duennen Linie (rund 2 Bildpunkte) bei s = 0.5.
-float fog_line(float s) {
-	return 1.0 - smoothstep(0.5, 1.5, abs(s - 0.5) / max(fwidth(s), 0.00001));
+	vec2 width = abs(slope_x * step_x.x + slope_y * step_x.y) + abs(slope_x * step_y.x + slope_y * step_y.y);
+	vec2 off = abs(sum - 0.5) / max(width, vec2(0.000001));
+	return (1.0 - smoothstep(vec2(0.5), vec2(1.5), off)) * step(vec2(0.000001), width);
 }
 
 // map_pos: x, z in Elmos. edges: Sicht- und Radarkante zeichnen.
@@ -70,10 +105,19 @@ void fog_apply(vec2 map_pos, bool edges, inout vec3 albedo, inout vec3 emission,
 	emission += vec3(0.016, 0.001, 0.001) * red;
 
 	if (edges) {
-		float far_line = fog_line(s.g) * mix(0.9, 0.35, seen);
+		vec2 step_x = dFdx(map_pos) / zkg_sight_cell;
+		vec2 step_y = dFdy(map_pos) / zkg_sight_cell;
+		// Je Achse ist die Ableitung hoechstens 1 je Zelle: weiter weg von 0.5 ist die Deckung 0. Hoechstens 0.49,
+		// damit ganz weit weg nicht auch die flachen Bereiche (0 oder 1) genau gerechnet werden.
+		vec2 reach = abs(step_x) + abs(step_y);
+		vec2 line = vec2(0.0);
+		if (any(lessThan(abs(s.rg - 0.5), vec2(min(0.49, 0.02 + 1.5 * (reach.x + reach.y)))))) {
+			line = fog_lines(map_pos, step_x, step_y);
+		}
+		float far_line = line.g * mix(0.9, 0.35, seen);
 		emission = mix(emission, vec3(0.03, 0.22, 0.85), far_line * 0.8);
 		albedo *= 1.0 - far_line * 0.6;
-		float near_line = fog_line(s.r);
+		float near_line = line.r;
 		emission = mix(emission, vec3(0.72, 0.82, 0.86), near_line * 0.8);
 		albedo *= 1.0 - near_line * 0.6;
 	}

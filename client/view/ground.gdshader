@@ -38,10 +38,11 @@ void fragment() {
 	vec3 albedo = mix(color, vec3(0.35, 0.75, 0.9), border * 0.6);
 	vec3 shine = vec3(0.0);
 	float spec = 0.5;
-	if (inside > 0.5) {
-		fog_apply(p, true, albedo, shine, spec);
-	}
-	ALBEDO = albedo;
+	// Immer rechnen und danach mischen: die Ableitungen der Nebellinien gelten in keinem bildpunktabhaengigen Zweig.
+	vec3 fogged = albedo;
+	fog_apply(p, true, fogged, shine, spec);
+	ALBEDO = mix(albedo, fogged, inside);
+	shine *= inside;
 	EMISSION = shine;
 	ROUGHNESS = 1.0;
 }

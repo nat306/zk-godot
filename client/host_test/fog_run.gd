@@ -72,14 +72,15 @@ func _keys() -> void:
 
 # ---- Bild
 
-func _grid(first: bool) -> Dictionary:
+# left: Zellwert der ersten 4 Spalten (0: unbekannt).
+func _grid(first: bool, left := 0) -> Dictionary:
 	var rows := []
 	for row in CELLS.y:
 		var text := ""
 		for col in range(0, CELLS.x, 2):
 			var pair := []
 			for c in [col, col + 1]:
-				var v := 0
+				var v := left if c < 4 else 0
 				if c >= 4 and c < 8:
 					v = 1 if first else 0  # erst gesehen, dann nur erkundet
 				elif c >= 8 and c < 12:
@@ -212,6 +213,77 @@ func _states(name: String, base: Image, image: Image, edges: bool) -> void:
 	var none := _edge(image, 128, func(c: Vector3): return _lum(c))
 	_check(_lum(none) < _lum(now["unbekannt"]) * 1.25, "%s: ohne Grenze keine Linie" % name)
 
+# Ganz nah (32 Bildpunkte je Elmo) bleibt eine schraege Sichtkante geschlossen: je Bildzeile genau ein schmaler Strich.
+# Sicht in Zeile r westlich von Spalte 8 + r; die Treppe ist punktsymmetrisch, ihre Kante geht durch (704, 224).
+func _close_line(sight: RefCounted, plane: MeshInstance3D, material: Material) -> void:
+	var rows := []
+	for row in CELLS.y:
+		var text := ""
+		for col in range(0, CELLS.x, 2):
+			text += ALPHABET[8 * int(col < 8 + row) + int(col + 1 < 8 + row)]
+		rows.append([row, text])
+	sight.apply({"rows": rows, "full": false}, 15)
+	sight.tick(1.0)
+	plane.material_override = material
+	var camera := viewport.get_camera_3d()
+	var whole := camera.size
+	var from := camera.position
+	camera.size = IMAGE.y / 32.0
+	camera.position = Vector3(704, from.y, 224)
+	var image := await _shot()
+	camera.size = whole
+	camera.position = from
+	var bad := []
+	var widths := {}
+	for y in IMAGE.y:
+		var runs := 0
+		var width := 0
+		var inside := false
+		for x in IMAGE.x:
+			var on := image.get_pixel(x, y).b > 0.45  # Boden hoechstens 0.35, Linie rund 0.6 bis 0.7
+			if on:
+				width += 1
+				if not inside:
+					runs += 1
+			inside = on
+		widths[width] = true
+		if runs != 1 or width > 6:
+			bad.append([y, runs, width])
+	_check(bad.is_empty(), "ganz nah: Sichtkante geschlossen und schmal (Breiten %s, %d Zeilen falsch, [Zeile, Striche, Breite] %s)"
+		% [widths.keys(), bad.size(), bad.slice(0, 4)])
+
+# Genau halb ueberblendet steht eine Flaeche, die erscheint oder verschwindet, ueberall bei 0.5: dort darf keine
+# Linienfarbe aufleuchten, das Bild liegt zwischen Anfang und Ende.
+func _halfway(sight: RefCounted, plane: MeshInstance3D, materials: Dictionary) -> void:
+	# [Name, x in Elmos (Mitte eines Blocks), Raster davor, Raster danach]
+	var cases := [
+		["Sicht erscheint", AT["erkundet"], _grid(false), _grid(true)],
+		["Sicht verschwindet", AT["erkundet"], _grid(true), _grid(false)],
+		["Radar erscheint", AT["unbekannt"], _grid(false), _grid(false, 2)],
+		["Radar verschwindet", AT["unbekannt"], _grid(false, 2), _grid(false)],
+	]
+	var frame := 20
+	for name in ["Gelaende", "Boden"]:
+		plane.material_override = materials[name]
+		for case in cases:
+			var shots := []
+			for grid: Dictionary in [case[2], case[3]]:
+				grid["full"] = false
+				frame += 1
+				sight.apply(grid, frame)
+				if shots.is_empty():
+					sight.tick(1.0)
+					shots.append(_color(await _shot(), case[1]))
+			sight.tick(sight.BLEND_TIME / 2.0)
+			_check(sight.blend == 0.5, "%s, %s: genau halb ueberblendet (%s)" % [name, case[0], sight.blend])
+			var half := _color(await _shot(), case[1])
+			sight.tick(1.0)
+			shots.append(_color(await _shot(), case[1]))
+			var low: Vector3 = shots[0].min(shots[1]) - Vector3.ONE * 0.03
+			var high: Vector3 = shots[0].max(shots[1]) + Vector3.ONE * 0.03
+			_check(shots[0].distance_to(shots[1]) > 0.02 and half == half.clamp(low, high),
+				"%s, %s: halb ohne Linienflaeche (%s, davor %s, danach %s)" % [name, case[0], half, shots[0], shots[1]])
+
 func _render() -> void:
 	_scene()
 	var state := WorldState.new()
@@ -305,6 +377,9 @@ func _render() -> void:
 	store.set_value("fog", "helligkeit", 1.0)
 	store.set_value("fog", "erkundet", true)
 
+	await _close_line(state.sight, plane, terrain)
+	await _halfway(state.sight, plane, materials)
+	plane.material_override = terrain
 	state.sight.disconnect_bridge()
 	_check(_same(await _shot(), bases["Gelaende"]) == 0, "Verbindung verloren: nichts dunkel")
 	control.queue_free()
