@@ -1,0 +1,14 @@
+{
+	"id": "commander_select",
+	"api": 1,
+	"platz": "commander_select",
+	"ebene": 80,
+	"default": true,
+	"rechte": ["zustand", "absichten", "bilder"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/init_startup_info_selector.lua", "LuaUI/Configs/startup_info_selector.lua"],
+		"version": "v1.14.10.3"
+	}
+}

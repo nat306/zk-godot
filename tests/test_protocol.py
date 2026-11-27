@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vertragstests v2: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
+"""Vertragstests v3: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
 import json, os, re, socket, subprocess, sys
 
@@ -26,13 +26,15 @@ REQUIRED = {  # aus PROTOCOL.md (zusaetzlich protocol_version und msg)
     "command": {"id": STR, "seq": NUM, "type": STR, "units": LIST},
     "select": {"units": LIST},
     "command_descs": {"frame": NUM, "units": LIST, "commands": LIST},
+    "commanders": {"open": BOOL, "options": LIST},
+    "commander": {"commander": STR},
 }
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
 TYPE = {"human", "metal", "energy", "buildtime", "health", "footprint", "mobile", "builder", "factory",
         "extractor", "build_range", "build_options", "orders", "weapons"}
 COMMAND = {"move": {"target"}, "fight": {"target"}, "patrol": {"target"}, "attack": set(), "stop": set(),
            "repair": {"target_unit"}, "build": {"def", "target"}, "factory": {"def"}, "cmd": {"cmd"}}
-ORDERED = ["bad_json", "bad_version", "bad_message", "bad_id", "duplicate_id", "bad_seq", "bad_type",
+ORDERED = ["bad_json", "bad_version", "bad_message", "no_choice", "bad_commander", "bad_id", "duplicate_id", "bad_seq", "bad_type",
            "not_running", "bad_units", "bad_target", "bad_target_unit", "bad_def", "bad_cmd", "bad_param",
            "not_own_unit", "not_capable", "bad_value", "build_blocked", "widget_error", "order_rejected"]
 DESC = {"id": NUM, "name": STR, "action": STR, "type": STR, "tooltip": STR, "hidden": BOOL, "disabled": BOOL,
@@ -102,7 +104,7 @@ def apply_sight(cells, sight, size):
 
 def check(msg, name):
     version = msg.get("protocol_version")
-    errs = [] if version == 2 and not isinstance(version, bool) else ["%s: protocol_version" % name]
+    errs = [] if version == 3 and not isinstance(version, bool) else ["%s: protocol_version" % name]
     kind = msg.get("msg")
     if kind not in REQUIRED: return errs + ["%s: unbekannte msg %r" % (name, kind)]
     for k, t in REQUIRED[kind].items():
@@ -158,6 +160,16 @@ def check(msg, name):
                 errs.append("%s: Befehl ungueltig" % name)
             elif "states" in c and not ({"value", "mixed"} <= c.keys() and 0 <= c["value"] < len(c["states"])):
                 errs.append("%s: Zustand" % name)
+    elif kind == "commanders":
+        options = msg["options"]
+        if any(not isinstance(o, dict) or any(not isinstance(o.get(k), str) for k in ("id", "name", "def", "chassis"))
+               or not o["id"] or not o["def"] for o in options):
+            errs.append("%s: Commander unvollstaendig" % name)
+        else:
+            ids = [o["id"] for o in options]
+            if ids != sorted(set(ids)) or bool(ids) != msg["open"]: errs.append("%s: options" % name)
+            if any(k in msg and msg[k] not in ids for k in ("default", "chosen")):
+                errs.append("%s: default/chosen" % name)
     elif kind == "error":
         if msg["code"] not in ORDERED + EXTRA: errs.append("%s: code" % name)
     elif kind == "command":
@@ -189,6 +201,9 @@ def test_examples_match_mock():
     assert all_["game_over"] == mb.create("skirmish").end("won")
     b = mb.create("skirmish")
     assert all_["command_descs"] == json.loads(mb.line(b.handle(mb.line(all_["select"]))))
+    b = mb.create("skirmish").pregame()
+    assert all_["commanders"] == json.loads(mb.line(b.commanders()))
+    assert b.handle(mb.line(all_["commander"])) is None and b.chosen == all_["commander"]["commander"]
     b = mb.create("sight")
     assert all_["hello_sight"] == json.loads(mb.line(b.hello()))
     assert sight_diff(b) == all_["snapshot_sight"]
@@ -228,7 +243,7 @@ def test_spec_codes_and_types():
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]
     radar = {"id": 1, "defid": "", "team": -1, "pos": [0, 0, 0], "dir": 0.0, "visibility": "radar"}
-    bad = [{"protocol_version": 2, "msg": "hello", "engine": "x"},
+    bad = [{"protocol_version": 3, "msg": "hello", "engine": "x"},
            {"msg": "status", "text": "a"},
            {"protocol_version": 1, "msg": "status", "text": "a"},
            {**snap, "units": [{"id": 1}]},
@@ -241,6 +256,13 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
            {**examples()["command_descs"], "units": []},
            {k: v for k, v in examples()["command_cmd"].items() if k != "cmd"}]
     hello, catalog = examples()["hello_sight"], examples()["catalog"]
+    wahl = examples()["commanders"]
+    first = wahl["options"][0]
+    bad += [{k: v for k, v in wahl.items() if k != "options"}, {**wahl, "open": False},
+            {**wahl, "options": []}, {**wahl, "options": [{**first, "def": ""}]},
+            {**wahl, "options": [{k: v for k, v in first.items() if k != "name"}]},
+            {**wahl, "options": wahl["options"][::-1]}, {**wahl, "chosen": "dyntrainer_knight"},
+            {**wahl, "default": 1}, {**examples()["commander"], "commander": 7}]
     bad += [{**hello, "sight_grid": g} for g in (
         {"cell": 64}, {"cell": 32, "size": [192, 128]}, {"cell": 96, "size": [64, 43]},
         {"cell": 64, "size": [96, 65]})]
@@ -371,7 +393,7 @@ def test_mock_sight_grid_sizes():
 # ---- Befehle und Fehlercodes im Prozess
 
 def command(cid, seq, kind="move", units=(312,), /, **fields):
-    m = {"protocol_version": 2, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
+    m = {"protocol_version": 3, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
     if kind in ("move", "fight", "patrol"): m["target"] = [1400.0, 50.0, 2900.0]
     m.update(fields)
     return json.dumps({k: v for k, v in m.items() if v is not None}).encode()
@@ -494,8 +516,8 @@ def test_error_codes():
         seen.add(code)
     good = command("x", 1000)
     envelope = [("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b'{"seq":NaN}'), ("bad_json", b"[" * 4000),
-                ("bad_version", good.replace(b'"protocol_version": 2', b'"protocol_version": 1')),
-                ("bad_version", good.replace(b'"protocol_version": 2', b'"protocol_version": true')),
+                ("bad_version", good.replace(b'"protocol_version": 3', b'"protocol_version": 2')),
+                ("bad_version", good.replace(b'"protocol_version": 3', b'"protocol_version": true')),
                 ("bad_message", good.replace(b'"msg": "command"', b'"msg": "status"')),
                 ("bad_id", command("a b", 1000)), ("bad_id", command("x" * 65, 1000)),
                 ("duplicate_id", command("c1", 1000)), ("bad_seq", command("y", 1)),
@@ -505,6 +527,14 @@ def test_error_codes():
         assert r["msg"] == "error" and r["code"] == code, (raw[:80], r)
         seen.add(code)
     assert s.b.handle(good)["msg"] == "status"  # Gegenprobe: die Vorlage selbst ist gueltig
+    for code, b, wanted in (("no_choice", s.b, "dyntrainer_recon"),
+                            ("no_choice", mb.create("skirmish", spectator=True).pregame(), "dyntrainer_recon"),
+                            ("bad_commander", mb.create("skirmish").pregame(), "dyntrainer_knight"),
+                            ("bad_commander", mb.create("skirmish").pregame(), None)):
+        r = b.handle(choose(wanted))
+        assert r["msg"] == "error" and r["code"] == code and "command_id" not in r, (code, wanted, r)
+        assert b.chosen is None and not check(r, "mock"), (code, wanted, b.chosen)
+        seen.add(code)
     assert seen | {"not_running", "line_too_long"} == set(ORDERED + EXTRA)
 
 def test_error_order():
@@ -518,8 +548,11 @@ def test_error_order():
         return s.b.handle(mb.line(m))["code"]
     code.n = 0
     bad = {"def": "nix", "facing": 9, "type": "build", "units": [101]}
-    assert code(protocol_version=1, msg="x") == "bad_version"
+    assert code(protocol_version=2, msg="x") == "bad_version"
     assert code(msg="x", id="a b") == "bad_message"
+    assert code(msg="commander", commander="x") == "no_choice"
+    assert mb.create("skirmish").pregame().handle(choose("x"))["code"] == "bad_commander"
+    assert mb.create("skirmish").pregame().handle(choose("x", protocol_version=2))["code"] == "bad_version"
     assert code(id="a b", seq=0) == "bad_id"
     assert code(id="c1", seq=0) == "duplicate_id"
     assert code(seq=0, type="x") == "bad_seq"
@@ -545,6 +578,40 @@ def test_error_order():
     assert code(**blocked, units=[312]) == "not_capable"
     assert code(**blocked, units=[101]) == "build_blocked"
 
+def choose(commander, **change):
+    m = {"protocol_version": 3, "msg": "commander", "commander": commander, **change}
+    return mb.line({k: v for k, v in m.items() if v is not None})
+
+def test_commander_choice():
+    """Wahl vor Spielbeginn: gemeldet bei Aenderung, bestaetigt in chosen, danach geschlossen."""
+    for wanted, base in (("dyntrainer_recon", "dyntrainer_recon_base"), (None, "dyntrainer_strike_base")):
+        b = mb.create("skirmish").pregame()
+        s = Session.__new__(Session)
+        s.b, s.n, s.seen = b, 0, []
+        s.tick()
+        first = s.of("commanders")
+        assert len(first) == 1 and first[0]["open"] and "chosen" not in first[0], first
+        assert [o["id"] for o in first[0]["options"]] == [
+            "dyntrainer_assault", "dyntrainer_recon", "dyntrainer_strike", "dyntrainer_support"]
+        assert not s.unit(101) and b.game()["phase"] == "pregame"
+        assert all(o["def"] in b.catalog()["units"] for o in first[0]["options"])
+        s.tick(3)
+        assert len(s.of("commanders")) == 1 and b.frame == 0  # unveraendert: keine zweite Meldung
+        if wanted:
+            assert b.handle(choose(wanted)) is None
+            s.tick()
+            assert s.of("commanders")[-1]["chosen"] == wanted and len(s.of("commanders")) == 2
+        assert b.start()["phase"] == "running"
+        s.tick(1)
+        assert s.of("commanders")[-1] == {"protocol_version": 3, "msg": "commanders", "open": False, "options": []}
+        assert s.unit(101)["defid"] == base, s.unit(101)
+        count = len(s.of("commanders"))
+        assert b.handle(choose("dyntrainer_support"))["code"] == "no_choice"
+        s.tick(1)
+        assert len(s.of("commanders")) == count and s.unit(101)["defid"] == base
+    for b in (mb.create("skirmish"), mb.create("skirmish", spectator=True).pregame()):
+        assert b.commanders_change() == []  # nie eine offene Wahl: keine Meldung
+
 def test_id_and_seq_consumed():
     s = Session()
     assert s.b.handle(command("a", 5, "nix"))["code"] == "bad_type"
@@ -552,7 +619,7 @@ def test_id_and_seq_consumed():
     assert s.b.handle(command("b", 5))["code"] == "bad_seq"
 
 def select(s, units, **change):
-    m = {"protocol_version": 2, "msg": "select", "units": units, **change}
+    m = {"protocol_version": 3, "msg": "select", "units": units, **change}
     r = s.b.handle(mb.line(m))
     assert not check(r, "mock"), (check(r, "mock"), r)
     return r
@@ -662,7 +729,7 @@ def test_attack_destroys():
     s.ok("attack", [312, 313, 318], target_unit=205)
     s.tick(10)
     assert s.unit(205) is None
-    assert s.of("unit_removed") == [{"protocol_version": 2, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
+    assert s.of("unit_removed") == [{"protocol_version": 3, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
                                      "id": 205, "reason": "destroyed"}]
     shots = [e for m in s.of("events") for e in m["events"] if e.get("unit") == 312]
     assert {e["k"] for e in shots} == {"muzzle", "impact"}, shots

@@ -1,5 +1,5 @@
 extends RefCounted
-# Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v2) in festen Typen; ohne Szenenknoten.
+# Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v3) in festen Typen; ohne Szenenknoten.
 
 const TABS := ["economy", "defence", "special", "factory", "units_factory", "units_mobile"]
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]

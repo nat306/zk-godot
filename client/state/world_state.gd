@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v2), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v3), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -15,11 +15,13 @@ signal unit_destroyed(position: Vector3)
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
 signal commands_changed  # neuer Befehlskatalog in catalog.commands
+signal commanders_changed  # Commanderwahl in commanders
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
-const PROTOCOL_VERSION := 2
+const Commanders := preload("res://state/commanders.gd")
+const PROTOCOL_VERSION := 3
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -30,6 +32,7 @@ const MAX_COORD := 1.0e6
 const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
 var catalog := Catalog.new()
+var commanders := Commanders.new()
 var map_name := ""
 var map_size := Vector2(8192, 8192)
 var frame := 0
@@ -64,6 +67,9 @@ func handle(msg: Dictionary) -> void:
 		"command_descs":
 			catalog.load_command_descs(msg)
 			commands_changed.emit()
+		"commanders":
+			commanders.read(msg)
+			commanders_changed.emit()
 		"game":
 			phase = _text(msg.get("phase"))
 			paused = msg.get("paused") == true
@@ -258,6 +264,7 @@ func clear() -> void:
 	for id in units.keys():
 		remove_unit(id)
 	catalog.clear()
+	commanders.clear()
 	economy = {}
 	phase = ""
 	result = ""
@@ -268,9 +275,18 @@ func clear() -> void:
 	set_frame(0)
 	catalog_changed.emit()
 	commands_changed.emit()
+	commanders_changed.emit()
 	spots_changed.emit()
 	economy_changed.emit()
 	game_changed.emit()
+
+# ---- Commanderwahl
+
+# Nachricht fuer die Wahl des eigenen Commanders; leer: Zuschauer, Wahl geschlossen oder nicht angeboten.
+func commander_message(id: String) -> Dictionary:
+	if spectator or not commanders.open or not commanders.offers(id):
+		return {}
+	return {"protocol_version": PROTOCOL_VERSION, "msg": "commander", "commander": id}
 
 # ---- Auswahl
 

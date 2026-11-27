@@ -27,6 +27,12 @@ func factory(def: String, anzahl: int, remove := false, front := false) -> void:
 func cancel() -> void:
 	_controls.cancel_mode()
 
+# Commander des eigenen Spielers vor Spielbeginn waehlen; false: nichts gesendet (Zuschauer, Wahl
+# geschlossen, id nicht angeboten, keine Verbindung). Bestaetigt ist die Wahl erst in commanders().chosen.
+func choose_commander(id: String) -> bool:
+	var msg: Dictionary = _state.commander_message(id)
+	return not msg.is_empty() and _commands.send.is_valid() and _commands.send.call(msg)
+
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 
 # Kamera ueber den Kartenpunkt schieben; Abstand und Drehung bleiben.
