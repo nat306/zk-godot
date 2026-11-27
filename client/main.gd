@@ -17,14 +17,11 @@ const PlayTest := preload("res://play_test.gd")
 const FormationTest := preload("res://formation_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
-const ResourceBar := preload("res://ui/resource_bar.gd")
 const CommandPanel := preload("res://ui/command_panel.gd")
 const SelectionPanel := preload("res://ui/selection_panel.gd")
 const SelectionBox := preload("res://ui/selection_box.gd")
-const GameEnd := preload("res://ui/game_end.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
-const Perf := preload("res://ui/perf.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
 const Shapes := preload("res://view/shapes.gd")
@@ -36,11 +33,8 @@ var view := WorldView.new()
 var commands := Commands.new(state)
 var controls := Controls.new()
 var portraits := Portraits.new()
-var resources := ResourceBar.new()
 var command_panel := CommandPanel.new()
 var selection_panel := SelectionPanel.new()
-var game_end := GameEnd.new()
-var perf := Perf.new()
 var host := Host.new()
 var test: PlayTest = null
 
@@ -60,6 +54,8 @@ func _ready() -> void:
 	add_child(host)
 	host.setup({"state": state, "controls": controls, "commands": commands, "hud": hud, "view": view,
 		"pictures": portraits})
+	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets, Befehls- und Auswahlmenue.
+	hud.move_child(host.layer, controls.box.get_index())
 	host.load_all()
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)
@@ -97,15 +93,10 @@ func _add_ui() -> void:
 	add_child(portraits)
 	var box := SelectionBox.new()
 	controls.box = box
-	for part in [box, resources, command_panel, selection_panel, perf, game_end]:
+	for part in [box, command_panel, selection_panel]:
 		hud.add_child(part)
-	hud.move_child(game_end, -1)
-	resources.setup(state)
 	command_panel.setup(state, controls, portraits)
 	selection_panel.setup(state, portraits, command_panel)
-	game_end.setup(state)
-	perf.keys = host.keys
-	perf.setup(state)
 	state.catalog_changed.connect(portraits.clear)
 
 # Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.

@@ -282,8 +282,12 @@ func _run() -> void:
 	if failed:
 		return
 	await _frames(10)
+	_check(main.host.errors.is_empty(), "Widgets geladen: %s" % [main.host.errors])
 	_check(state.map_size == Vector2(6144, 4096) and state.map_name == "Red Comet", "Karte aus hello")
-	_check(state.economy["metal"]["storage"] == 500 and main.resources.visible, "Ressourcenleiste")
+	_check(state.economy["metal"]["storage"] == 500 and main.host.widget("economy").panel.visible,
+		"Ressourcenleiste")
+	_check(_draw_order(["Chip", "Toast", controls.box, main.host.layer, panel, main.selection_panel]),
+		"Zeichenreihenfolge: Auswahlrahmen unter den Widgets: %s" % [main.hud.get_children()])
 	_check(state.units[RADAR]["defid"] == "" and not state.units[RADAR].has("hp"), "Radarkontakt ohne Typ und Leben")
 	_check(state.units[COMMANDER]["hp"] > 0.8 and state.units[MEX].has("build"), "Leben und Bauzustand")
 	_check(not panel.visible and not main.selection_panel.visible, "ohne Auswahl keine Menues")
@@ -466,8 +470,9 @@ func _run() -> void:
 	# Spielende
 	await _until(func(): return state.phase == "over", "Spielende", 400.0 if folder != "" else 120.0)
 	await _frames(5)
-	_check(state.result == "won" and main.game_end.visible and main.game_end.title == "Sieg", "Sieg angezeigt")
-	_check(main.game_end.size == get_viewport().get_visible_rect().size, "Spielende fuellt das Bild: %s" % [main.game_end.size])
+	var ending: Control = main.host.widget("game_end").panel
+	_check(state.result == "won" and ending.visible and ending.title == "Sieg", "Sieg angezeigt")
+	_check(ending.size == get_viewport().get_visible_rect().size, "Spielende fuellt das Bild: %s" % [ending.size])
 	_check(not panel.visible, "Befehlsmenue geschlossen")
 	before = sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)
@@ -494,6 +499,16 @@ func _catalog() -> void:
 		"Zustand angenommen und im Katalog")
 	_check(commands.set_state("retreat", 4) == "" and commands.cmd(4711) == "", "ungueltiger Wert und Befehl: nichts gesendet")
 
+# Kinder des HUD (Name oder Knoten) von hinten nach vorn; spaeter im Baum zeichnet darueber (gleiches z_index).
+func _draw_order(parts: Array) -> bool:
+	var last := -1
+	for part in parts:
+		var node: Control = main.hud.get_node(part) if part is String else part
+		if node.get_parent() != main.hud or node.z_index != 0 or node.get_index() <= last:
+			return false
+		last = node.get_index()
+	return true
+
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
@@ -511,12 +526,13 @@ func _unknown_type() -> void:
 
 # Bildraten-Anzeige (Taste B) und weiche Bewegung ueber einen ganzen Snapshot-Abstand, auch bei 5 Hz.
 func _smoothness() -> void:
-	_check(not main.perf.visible, "Bildraten-Anzeige zunaechst aus")
+	var perf: Control = main.host.widget("debug_perf").panel
+	_check(not perf.visible, "Bildraten-Anzeige zunaechst aus")
 	await _key(KEY_B)
-	await _until(func(): return main.perf.text.contains("FPS  ·  max"), "FPS und laengstes Bild je Sekunde")
-	_check(main.perf.visible, "Taste B zeigt die Anzeige")
+	await _until(func(): return perf.text.contains("FPS  ·  max"), "FPS und laengstes Bild je Sekunde")
+	_check(perf.visible, "Taste B zeigt die Anzeige")
 	await _key(KEY_B)
-	_check(not main.perf.visible, "Taste B blendet sie aus")
+	_check(not perf.visible, "Taste B blendet sie aus")
 
 	var clock := WorldState.new()
 	for i in 30:

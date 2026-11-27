@@ -36,7 +36,6 @@ const CORE := [
 	["camera_turn_left", ["Alt+Left"], "global", false],
 	["camera_turn_right", ["Alt+Right"], "global", false],
 	["camera_selection", [], "global", false],
-	["debug_perf.toggle", ["B"], "global", false],
 ]
 
 var path := "user://keys.cfg"
