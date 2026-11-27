@@ -1,4 +1,4 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v5: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
@@ -10,7 +10,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet 
 | Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
-| Rechtsklick (Mac auch Ctrl-Klick) | Gegner/Radar: Angriff; beschädigte oder unfertige eigene mit Bauer: Reparieren; sonst Fahren. Shift hängt an |
+| Rechtsklick (Mac auch Ctrl-Klick) | Wie Zero-K, Regeln unter [Rechtsklick](#rechtsklick): Angriff, Bewachen, Reparieren, Zurückgewinnen, Metallextraktor, sonst Fahren. Shift hängt an |
 | Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
 | Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
@@ -22,6 +22,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v4: stellt den Zustand dar und sendet 
 | Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl; hat der Befehl dort kein Ziel (z. B. Zurückgewinnen ohne Einheit), bewegt er die Kamera und die Zielwahl bleibt ([README](widgets/minimap/README.md)) |
 | Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
 | Esc | Im offenen Baureiter (außer dem der Fabrik) zurück zu den Befehlen, dabei Befehlslinie, Zielwahl oder Platzierung verwerfen; sonst Linie, Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
+| Ctrl+L | Nebel ein/aus (wie `togglelos` in Zero-K); beim Start an |
 | Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
 Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.
@@ -35,25 +36,41 @@ Fenster: Grundgröße 1280 x 720 mit Streckung `canvas_items`/`expand`, HUD und 
 Darstellung:
 
 - Boden (`view/terrain.gdshader`): Staub- und Basaltfelder, rissige Platten, Kies, Felshänge; die Detailtexturen erzeugt `view/ground_detail.gd` beim Start (keine Bilddateien im Repo). Die in die Kartentextur gemalten Metallflecken (`spots` im Manifest) werden übermalt und als Erzvorkommen neu gezeichnet.
+- Nebel (`view/fog.gdshaderinc` in Gelände, Gestein und flachem Boden): in Sicht unverändert, erkundet dunkler und entsättigt, unbekannt am dunkelsten und blaugrau, Radar ohne Sicht grünlich, eigener Störsender rötlich; helle Linie an der Sichtgrenze, blaue an der Radargrenze. Einheiten, Brocken im All und das Bild ohne Sichtdaten bleiben unberührt. Einstellungen in `user://widgets.cfg` unter `[fog]`: `helligkeit` (0.7 bis 1.5, Vorgabe 1) und `erkundet` (Vorgabe `true`; `false` zeigt Erkundetes wie Unbekanntes); `view/fog_control.gd`; sie gelten auch auf der Minimap, ein Menü dafür gibt es noch nicht.
+- Reichweitenringe (`view/range_rings.gd` mit `view/range_pick.gd` wählt, `view/range_rings.gdshaderinc` zeichnet in Gelände und flachem Boden, ohne eigene Geometrie): für ausgewählte eigene Einheiten Sicht (weiß), Radar (grün) und Störsender (rot, gestrichelt) aus `catalog.units[*].sensors`, Laufzeitwerte aus `units[*].sensors` gehen je Sensor vor, 0 heißt kein Ring. Überlappende Kreise einer Art zeigen nur die gemeinsame Außenkontur. Beim Platzieren eines Gebäudes mit Radar oder Störsender liegt dessen Ring kräftiger am Bauplatz (Bauzeile: je Platz einer); die Vorschau ist nicht abschaltbar. Höchstens 32 Ringe: Bauplätze zuerst, dann nacheinander der Kreis, der am weitesten über die gezeigten seiner Art hinausragt (bis 5 % des Radius entfällt er). Die Wahl arbeitet höchstens 0,8 ms je Bild und verteilt sich bei großen Auswahlen auf mehrere Bilder (gemessen headless, 2000 Einheiten: unter 2 ms je Bild, vollständig nach rund 20 bis 40 Bildern); bei neuer Auswahl erscheinen die wichtigsten Ringe zuerst, Abgewähltes verschwindet sofort. Neu gewählt wird nach Änderung von Auswahl, Einstellungen oder Katalog, sonst 0,2 s nach der letzten Wahl und nur bei neuem Spielbild; füllt die Bauvorschau alle 32 Plätze, ruht die Wahl. Die Mittelpunkte folgen jedes Bild der angezeigten Einheit. Einstellungen in `user://widgets.cfg` unter `[ranges]`: `sicht`, `radar`, `stoersender` (Vorgabe je `true`), ein Menü dafür gibt es noch nicht.
 - Einheiten: Teamfarbe, Abrieb und Staub (`view/team_unit.gdshader`), eigenes Zusatzlicht nur für Einheiten (Renderebene 2).
 - Übersicht: ab Kameraabstand 1900 blenden Bildschirmsymbole in Teamfarbe ein und die Teamringe aus (`view/unit_icons.gd`; Raute beweglich, Quadrat Gebäude, Stern Commander).
 - `--shots` rendert unabhängig von Fenster und Bildschirm in 1920 x 1080.
 
 Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fallback_to_opengl3`); SSAO und Bildschirm-AA nur unter Forward+.
 
+## Rechtsklick
+
+`state/commands.gd` (`context_type`) bestimmt den Befehl, die erste passende Zeile gilt. Welt und Minimap verhalten sich gleich. Quellen: Zero-K v1.14.10.3, `LuaUI/Widgets/`; die Bridge wendet diese `DefaultCommand`-Regeln nicht an.
+
+| Unter dem Zeiger, Auswahl | Befehl | Quelle |
+| --- | --- | --- |
+| Gegner oder Radarkontakt, Auswahl mit Waffe | Angriff | wie bisher |
+| unfertiger Gegner, keine Waffe, Zurückgewinnen angeboten | Zurückgewinnen (fertige Gegner: Fahren) | `unit_default_commands.lua:47-54` |
+| fertige eigene oder verbündete Fabrik oder fertiger mobiler Bauer, Bewachen angeboten (beschädigt oder nicht) | Bewachen | `unit_default_commands.lua:13-45, 55-69`; unbeschädigt wie die Engine |
+| sonst beschädigte oder unfertige eigene oder verbündete Einheit, Auswahl mit Bauer | Reparieren | wie bisher |
+| Boden höchstens 60 Elmos neben einem freien Metallpunkt, alle Gewählten bauen Extraktoren | Extraktor auf dem Punkt; steht dort ein unfertiger eigener oder verbündeter, weiterbauen; mit Meta nichts (das Protokoll kann Bauen nicht vorn einreihen) | `cmd_mex_placement.lua:357-374, 1322-1347, 1392-1397`, `api_shared_functions.lua:290-316` |
+| sonst | Fahren | wie bisher |
+
+Rechts ziehen über Bewachenswertem fährt eine Linie, erst Loslassen ohne Linie bewacht (`cmd_customformations2.lua:95-109, 182-184`). Auf dem Metallpunkt baut schon der Druck, Ziehen zeichnet dort keine Linie.
+
 ## Aufbau
 
-`main.gd` verdrahtet die Teile und startet den Widget-Host; jeder ist einzeln austauschbar. `--port=<n>` ändert den Port der Bridge (Vorgabe 47800).
+`main.gd` verdrahtet Verbindung, Zustand, Darstellung und Eingabe, legt die Einheitenbilder an (der Host reicht sie an Widgets), startet den Widget-Host und die Testmodi; Menüs baut es keine. Jeder Teil ist einzeln austauschbar. `--port=<n>` ändert den Port der Bridge (Vorgabe 47800).
 
 | Ordner | Aufgabe | kennt |
 | --- | --- | --- |
-| `net/` | TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze) | nur das Transportformat |
-| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`); `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (noch ohne Darstellung); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
-| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau; liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge) |
-| `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
-| `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet | `state/`, `input/controls.gd`, `widgets/shared/` |
+| `net/` | `bridge_link.gd`: TCP, Zeilenrahmen, JSON-Objekte rein und raus (4096-Byte-Grenze); `activity.gd`: Lebenszeichen `afk` auf echte Nutzereingabe (höchstens alle 2 s, nie ohne Eingabe; Zero-K-Lag-Monitor) | nur das Transportformat; `activity.gd` die Vertragsversion aus `state/world_state.gd` |
+| `state/` | `world_state.gd` deutet alle Nachrichten (mit Typprüfung), Einheiten, Auswahl, offene Ziele; `catalog.gd` Typen, Baumenü, Metallpunkte, Befehls- und Zustandskatalog der Auswahl (`command_descs`), Sensorreichweiten je Typ; `sight.gd` Sichtraster (`snapshot.sight`): Bild mit Sicht, Radar, Störsender, erkundet (je Spiel), Texturen jetzt/vorher und die globalen Shader-Parameter `zkg_sight*` (Darstellung: `view/fog.gdshaderinc`); `commands.gd` erzeugt `command` (auch `cmd`, `set_state`; Rechtsklicks mit `right`) und `select` und sendet höchstens 32 Zeilen / 8000 Byte je 50 ms, gezählt ab der letzten wirklich gesendeten Zeile (Grenzen der Bridge; Rest wartet in Reihenfolge). Ohne Szenenknoten | nichts weiter |
+| `view/` | Gelände, Himmel, Kamera, Einheiten (`unit_catalog.gd`: defid -> Aussehen), Zielmarker, Balken, Effekte, Bauvorschau, Reichweitenringe, Statusanzeige und Hinweise (`hud.gd`); liest den Zustand | `state/`, `input/placement.gd`, `input/formation.gd` (Länge), `widgets/shared/` (Farben) |
+| `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`), Auswahlrahmen beim Ziehen (`selection_box.gd`, auf dem HUD unter den Widgets) | `state/`, `view/` (Kamera, Auswahl am Bildschirm), `widgets/host/` (Tasten, Nutzerdateien), `widgets/shared/` (Farben) |
 | `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
-| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange), `pause` (Kachel und Banner), `start_position` (Fläche und Wahl vor Spielbeginn) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
+| `widgets/<id>/` | Menüs und Anzeigen der Oberfläche: je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange), `pause` (Kachel und Banner), `start_position` (Fläche und Wahl vor Spielbeginn) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
 | `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `card.gd` Menüfläche, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
 Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`, `commanders_changed`.
@@ -63,5 +80,6 @@ Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 - `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) Startposition und Pause gegen `mock_bridge.py --scene skirmish --pregame 240 --startpos`.
 - Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
 - Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile).
+- `GODOT=<Pfad> python3 -B tests/test_ranges.py`: Reichweitenringe (`host_test/ranges_run.gd`), siehe [tests](../tests/README.md).
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.

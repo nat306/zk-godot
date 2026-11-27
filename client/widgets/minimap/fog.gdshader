@@ -1,10 +1,13 @@
 // Nebel auf der Minimap (docs/design/fog-of-war.md), Material der Kartenschicht; Einheiten und Kamerarahmen
 // liegen darueber. Liest das Sichtraster aus api.map.sight_texture(): R Sicht, G Radar, B eigener Stoersender,
 // A erkundet. Farben und Staerken wie im Entwurf (auf dem Bildschirm: erkundet etwa 45 %, unbekannt etwa
-// 65 % dunkler). zkg_sight_on ist der Hauptschalter des Nebels: aus heisst unveraendert.
+// 65 % dunkler). zkg_sight_on ist der Hauptschalter des Nebels: aus heisst unveraendert. Die Einstellungen
+// fog.helligkeit und fog.erkundet (zkg_fog_gain, zkg_fog_explored) gelten wie auf dem Gelaende.
 shader_type canvas_item;
 
 global uniform bool zkg_sight_on;
+global uniform float zkg_fog_gain;
+global uniform bool zkg_fog_explored;
 
 uniform sampler2D sight : filter_nearest, repeat_disable;
 uniform vec2 map_px = vec2(1.0);    // Groesse der Kartenschicht
@@ -63,11 +66,12 @@ void fragment() {
 		float seen = smoothstep(0.2, 0.8, s.r);
 		float radar = smoothstep(0.2, 0.8, s.g) * (1.0 - seen);
 		float jam = smoothstep(0.2, 0.8, s.b) * mix(1.0, 0.45, seen);
-		float explored = smoothstep(0.2, 0.8, s.a);
+		float explored = zkg_fog_explored ? smoothstep(0.2, 0.8, s.a) : 0.0;
 		vec3 open = COLOR.rgb;
 		float lum = dot(open, vec3(0.299, 0.587, 0.114));
+		float light = min(1.0, mix(LUM_UNKNOWN, LUM_EXPLORED, explored) * zkg_fog_gain);
 		vec3 hidden = mix(open, vec3(lum), mix(0.72, 0.6, explored))
-				* mix(TINT_UNKNOWN, vec3(1.0), explored) * mix(LUM_UNKNOWN, LUM_EXPLORED, explored);
+				* mix(TINT_UNKNOWN, vec3(1.0), explored) * light;
 		vec3 rgb = mix(hidden, open, seen);
 		rgb = mix(rgb, rgb * RADAR_TINT + RADAR_GLOW, radar);
 		rgb = mix(rgb, rgb * JAM_TINT + JAM_GLOW, jam);

@@ -1,6 +1,6 @@
 #!/bin/bash
 # ZKG-80: lokaler Bau von spring-headless auf dem Mac, Konto teambuild, ohne sudo (bash 3.2).
-# Aufruf: start-local.sh precheck | start [fetch|build|all] | status | stop
+# Aufruf: start-local.sh precheck [diag|package] | start [fetch|build|all|diag|package] | status | stop
 #         start-local.sh show <Datei unter work> | export <Pfad unter work>... > ergebnis.tar.gz
 # Alles liegt unter ROOT; Rueckweg: stop, dann ROOT und PROBE loeschen. Gilt erst mit freigegebener ADR-0007-Ergaenzung.
 # work/ beschreibt fremder Code: Inhalte daraus nur ueber show und export lesen (Sandbox ohne Netz), nie per cat/scp.
@@ -20,6 +20,8 @@ BUILD_JOBS="${BUILD_JOBS:-2}"
 MAX_HOURS="${MAX_HOURS:-8}"
 MIN_FREE_START_GB=20
 MIN_FREE_RUN_GB=5
+# diag und package bauen nichts: sie kopieren nur das Paket (unter 1 GB) und brauchen Abstand zur Abbruchgrenze.
+MIN_FREE_REPACK_GB=6
 INTERVAL=15
 
 # Vor dem ersten Werkzeugaufruf: nichts ins Konto oder in den System-Temp schreiben.
@@ -182,6 +184,9 @@ running_pid() { # PID des laufenden eigenen Laufs, sonst Rueckgabe 1
 	echo "$pid"
 }
 
+# start_limit <Phase>: Platzgrenze zum Start je Phase.
+start_limit() { case "$1" in diag | package) MIN_FREE_START_GB=$MIN_FREE_REPACK_GB ;; esac; }
+
 # Vorpruefung; $1=run laesst die Pruefung auf einen laufenden Lauf aus (der Lauf prueft sich selbst).
 precheck() {
 	local failed=0 package tool games rc free
@@ -199,6 +204,9 @@ precheck() {
 		[ -d "$BREW_PREFIX/opt/$package" ] || { [ "$package" = sdl2 ] && [ -d "$BREW_PREFIX/opt/sdl2-compat" ]; } ||
 			bad "Homebrew-Paket $package"
 	done
+	# sdl2-compat laedt SDL3 erst zur Laufzeit; package.py legt es ins Paket.
+	[ ! -d "$BREW_PREFIX/opt/sdl2-compat" ] || [ -f "$BREW_PREFIX/opt/sdl3/lib/libSDL3.dylib" ] ||
+		bad "$BREW_PREFIX/opt/sdl3/lib/libSDL3.dylib (Homebrew-Paket sdl3)"
 	for tool in cmake ninja ccache; do
 		[ -x "$BREW_PREFIX/bin/$tool" ] || bad "$BREW_PREFIX/bin/$tool"
 	done
@@ -219,7 +227,7 @@ precheck() {
 	say "Vorpruefung bestanden (frei ${free} GB, RAM $(($(sysctl -n hw.memsize) / 1073741824)) GB, Jobs ${BUILD_JOBS})."
 }
 
-# run_phase <fetch|build>: Bau in der Sandbox, waehrenddessen Spiel, Platz und Zeit ueberwachen.
+# run_phase <fetch|build|diag|package>: Phase in der Sandbox, waehrenddessen Spiel, Platz und Zeit ueberwachen.
 run_phase() {
 	local net=nonet games rc
 	[ "$1" != fetch ] || net=net
@@ -260,14 +268,21 @@ run() { # intern, von start unter nohup aufgerufen
 	CHILD=
 	trap 'rc=$?; say "DONE rc=$rc"' EXIT
 	trap 'stop_run 143 "Signal (stop)"' TERM INT HUP
+	start_limit "$1"
 	precheck run
-	if [ "$1" != build ]; then run_phase fetch; fi
-	if [ "$1" != fetch ]; then run_phase build; fi
+	case "$1" in
+	all)
+		run_phase fetch
+		run_phase build
+		;;
+	*) run_phase "$1" ;;
+	esac
 }
 
 start() {
 	local phase="${1:-all}" log pid
-	case "$phase" in fetch | build | all) ;; *) die "Unbekannte Phase: $phase" ;; esac
+	case "$phase" in fetch | build | all | diag | package) ;; *) die "Unbekannte Phase: $phase" ;; esac
+	start_limit "$phase"
 	precheck
 	log="$STATE/run-$(date '+%Y%m%d-%H%M%S')-$phase.log"
 	export BUILD_JOBS MAX_HOURS
@@ -375,14 +390,18 @@ stop() {
 }
 
 case "${1:-}" in
-precheck) precheck ;;
+precheck)
+	start_limit "${2:-}"
+	precheck
+	;;
 start) start "${2:-all}" ;;
 _run) run "${2:?Phase fehlt}" ;;
 status) status ;;
 stop) stop ;;
 show | export) read_work "$@" ;;
 *)
-	echo 'Aufruf: start-local.sh precheck | start [fetch|build|all] | status | stop | show <Datei> | export <Pfad>...' >&2
+	echo 'Aufruf: start-local.sh precheck [diag|package] | start [fetch|build|all|diag|package] | status | stop |' \
+		'show <Datei> | export <Pfad>...' >&2
 	exit 2
 	;;
 esac

@@ -1,7 +1,8 @@
 extends Node3D
-# Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v4); -- --port=<Nummer> fuer Tests.
-# Widgets (widgets/<id>/) und Tastenbelegung verwaltet widgets/host/.
+# Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/) und Eingabe (input/) und startet den
+# Widget-Host; Menues und Anzeigen baut nur er (widgets/<id>/).
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v5); -- --port=<Nummer> fuer Tests.
+# Widgets und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
 # Commanderwahl: -- --commander-test (Mock-Szene skirmish mit --pregame; --ui-shots wie oben)
 # Startposition und Pause: -- --start-test (Mock-Szene skirmish mit --pregame --startpos; --ui-shots wie oben)
@@ -11,6 +12,7 @@ extends Node3D
 # Fremde Assets: --assets=<Ordner> oder ZKG_ASSETS, sonst ../assets-extern; --no-assets erzwingt die Platzhalter.
 
 const BridgeLink := preload("res://net/bridge_link.gd")
+const Activity := preload("res://net/activity.gd")
 const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
 const ExternalAssets := preload("res://view/external_assets.gd")
@@ -21,9 +23,9 @@ const CommanderTest := preload("res://commander_test.gd")
 const StartTest := preload("res://start_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
-const SelectionBox := preload("res://ui/selection_box.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
+const FogControl := preload("res://view/fog_control.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
 const Shapes := preload("res://view/shapes.gd")
@@ -36,6 +38,7 @@ var commands := Commands.new(state)
 var controls := Controls.new()
 var portraits := Portraits.new()
 var host := Host.new()
+var activity := Activity.new()
 var test: PlayTest = null
 
 @onready var hud = $UI
@@ -50,13 +53,20 @@ func _ready() -> void:
 	add_child(controls)
 	controls.setup(state, view, commands)
 	commands.send = link.send
-	_add_ui()
+	controls.add_box(hud)
+	_add_pictures()
 	add_child(host)
 	host.setup({"state": state, "controls": controls, "commands": commands, "hud": hud, "view": view,
 		"pictures": portraits})
 	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets.
 	hud.move_child(host.layer, controls.box.get_index())
+	var fog := FogControl.new()
+	add_child(fog)
+	fog.setup(state.sight, host.settings, host.keys)  # vor den Widgets: Ctrl+L ist vergeben
 	host.load_all()
+	# Nach Steuerung, Widgets und Sicht: _input laeuft rueckwaerts, hier kommt jede Eingabe an, bevor sie verbraucht ist.
+	activity.send = link.send
+	add_child(activity)
 	link.connected.connect(_on_connected)
 	link.disconnected.connect(_on_disconnected)
 	link.message.connect(state.handle)
@@ -94,14 +104,11 @@ func _ready() -> void:
 		return
 	hud.show_waiting()
 
-# Oberflaeche im Code aufbauen (unter dem HUD-Knoten, damit Bildlaeufe alles zusammen ausblenden).
-func _add_ui() -> void:
+# Einheitenbilder, die der Host an Widgets weiterreicht. Vor dem Host: bei neuem Katalog erst leeren, dann bauen.
+func _add_pictures() -> void:
 	portraits.assets = view.assets
 	portraits.state = state
 	add_child(portraits)
-	var box := SelectionBox.new()
-	controls.box = box
-	hud.add_child(box)
 	state.catalog_changed.connect(portraits.clear)
 
 # Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.

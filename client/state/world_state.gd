@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v4), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v5), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -24,7 +24,7 @@ const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
-const PROTOCOL_VERSION := 4
+const PROTOCOL_VERSION := 5
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
@@ -46,7 +46,7 @@ var result := ""     # won, lost, draw (nur bei over, opt.)
 var paused := false
 var spectator := false
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
-var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing"}
+var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
 var orders := {}     # id -> [{"command", "type", "target", opt. "target_unit", "def", "facing", "age", "still", "last"}]
 var selected: Array = []  # eigene Einheiten-IDs
 var snapshot_at := 0          # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
@@ -199,6 +199,9 @@ static func parse_unit(u) -> Dictionary:
 	var making = u.get("producing")
 	if making is Dictionary and making.get("def") is String and _is_number(making.get("build")):
 		out["producing"] = {"def": making["def"], "build": clampf(making["build"], 0.0, 1.0)}
+	# Laufzeitwerte der Sensoren gelten nur fuer eigene und verbuendete Einheiten.
+	if u.get("sensors") is Dictionary and visibility in ["own", "ally"]:
+		out["sensors"] = Catalog.parse_sensors(u["sensors"])
 	return out
 
 static func _is_number(v) -> bool:

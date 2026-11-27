@@ -22,6 +22,8 @@ uniform sampler2D grain_h : filter_linear_mipmap;
 uniform float gain = 1.08;
 varying vec3 world;
 varying vec3 mesh_normal;
+#include "res://view/fog.gdshaderinc"
+#include "res://view/range_rings.gdshaderinc"
 
 vec2 hash2(vec2 p) {
 	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -264,7 +266,16 @@ void fragment() {
 	AO_LIGHT_AFFECT = 0.25;
 	ROUGHNESS = rough;
 	METALLIC = metal;
-	SPECULAR = 0.25;
-	EMISSION = glint + rock * (0.09 * rocky * (1.0 - beyond));  // Haenge im Schatten bleiben lesbar
+	vec3 albedo = ALBEDO;
+	vec3 shine = glint + rock * (0.09 * rocky * (1.0 - beyond));  // Haenge im Schatten bleiben lesbar
+	float spec = 0.25;
+	// Die Felskante uebernimmt den Nebel vom Kartenrand, ohne eigene Linien.
+	fog_apply(clamp(p, vec2(0.0), map_size), !rim, albedo, shine, spec);
+	if (!rim) {
+		rings_apply(p, albedo, shine, spec);  // rim ist je Material fest, kein bildpunktabhaengiger Zweig
+	}
+	ALBEDO = albedo;
+	SPECULAR = spec;
+	EMISSION = shine;
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 }

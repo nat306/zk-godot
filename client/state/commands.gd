@@ -13,6 +13,7 @@ const BURST_MS := 50
 const ACTIONS := {"move": "rawmove", "fight": "fight", "patrol": "patrol", "attack": "attack", "repair": "repair"}
 const RANK_ACTION := "formation_rank"  # ZK "Custom Formations": 0 (vorn zuletzt) bis 3 (auf der Linie)
 const DEFAULT_RANK := 2
+const MEX_REACH := 60.0  # Rechtsklick: groesster Abstand zum Metallpunkt (ZK)
 
 var state: WorldState
 var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
@@ -222,27 +223,108 @@ func area(type: String, center: Vector3, radius: float, queue := false, options 
 func rank(unit: int) -> int:
 	return ranks.get(unit, DEFAULT_RANK)
 
-# Befehl eines Rechtsklicks auf target (-1: Boden): "attack", "repair" oder "move".
-func context_type(target: int) -> String:
+# Befehl eines Rechtsklicks wie Zero-K auf target (-1: Boden bei point): "attack", "reclaim", "guard",
+# "repair", "mex" oder "move". Quellen (Zero-K v1.14.10.3, LuaUI/Widgets):
+# unit_default_commands.lua:47-73: Zurueckgewinnen wird Fahren, ausser bei unfertigem Ziel; Reparieren wird
+# bei fertigen mobilen Bauern und Fabriken Bewachen (guard_cons, guard_facs, :13-34). Unbeschaedigt bewacht
+# sie schon die Engine. cmd_mex_placement.lua:1392-1397: Metallextraktor auf freiem Metallpunkt.
+# Die Bridge wendet diese DefaultCommand-Regeln nicht an, nur CommandNotify.
+func context_type(target: int, point = null) -> String:
 	if state.units.has(target):
 		var u: Dictionary = state.units[target]
-		if u["visibility"] in ["enemy", "radar"] and not able("attack").is_empty():
-			return "attack"
-		if u["visibility"] in ["own", "ally"] and (u.has("build") or u.get("hp", 1.0) < 0.999) \
-				and not able("repair").filter(func(id): return id != target).is_empty():
-			return "repair"
+		if u["visibility"] in ["enemy", "radar"]:
+			if not able("attack").is_empty():
+				return "attack"
+			if u.has("build") and not _offered("reclaim", target).is_empty():
+				return "reclaim"
+		elif u["visibility"] in ["own", "ally"]:
+			if _guardable(u) and not _offered("guard", target).is_empty():
+				return "guard"
+			if (u.has("build") or u.get("hp", 1.0) < 0.999) \
+					and not able("repair").filter(func(id): return id != target).is_empty():
+				return "repair"
+	elif target == -1 and point != null and not _mex_site(point).is_empty():
+		return "mex"
 	return "move"
 
-# Rechtsklick wie Zero-K: Gegner angreifen, beschaedigte oder unfertige eigene mit Bauer reparieren, sonst fahren.
+# Rechtsklick wie Zero-K (context_type), sonst fahren. Bewachen und Zurueckgewinnen gehen als cmd.
 func context(target: int, point, queue := false, meta := false) -> String:
-	var type := context_type(target)
+	var type := context_type(target, point)
+	if type == "mex":
+		var site := _mex_site(point)
+		if site["frame"] < 0:
+			if meta:  # build kennt kein meta; nie ersatzweise die Warteschlange ersetzen
+				print("Vorn einreihen: Bauen nicht im Protokoll, nichts gesendet")
+				return ""
+			return build(site["def"], site["pos"], 0, queue)
+		type = "repair"  # unfertiger Extraktor auf dem Punkt: weiterbauen
+		target = site["frame"]
 	if type != "move":
-		return front(type, target, queue, true) if meta else on_unit(type, target, queue, true)
+		if meta:
+			return front(type, target, queue, true)
+		if type in ["guard", "reclaim"]:
+			return _cmd(state.catalog.command(type)["id"], state.selected.filter(func(id): return id != target),
+				[target], queue, {"right": true})
+		return on_unit(type, target, queue, true)
 	if point == null and state.units.has(target):
 		point = state.units[target]["pos"]
 	if point == null:
 		return ""
 	return front("move", point, queue, true) if meta else ground("move", point, queue, true)
+
+# Fertige Fabrik oder fertiger mobiler Bauer (unit_default_commands.lua:38-45, 55-69).
+func _guardable(u: Dictionary) -> bool:
+	var t: Dictionary = state.catalog.info(u["defid"])
+	return not u.has("build") and not t.is_empty() and (t["factory"] or t["mobile"] and t["builder"])
+
+# Gewaehlte Einheiten ausser target, denen der Befehlskatalog den Befehl action anbietet.
+func _offered(action: String, target: int) -> Array:
+	var entry := state.catalog.command(action)
+	if entry.is_empty() or entry["disabled"]:
+		return []
+	return _takers(state.selected.filter(func(id): return id != target), entry["units"])
+
+# Freier Metallpunkt am Bodenpunkt: {"def", "pos", "frame"}, sonst leer. frame: unfertiger eigener oder
+# verbuendeter Extraktor darauf (sonst -1). Alle Gewaehlten muessen Extraktoren bauen koennen
+# (api_shared_functions.lua:290-316), der Punkt hoechstens MEX_REACH entfernt sein
+# (cmd_mex_placement.lua:1322-1347) und frei oder im Bau der eigenen Allianz (:357-374).
+func _mex_site(point: Vector3) -> Dictionary:
+	var def := ""
+	for id in state.selected:
+		var t: Dictionary = state.catalog.info(_def(id))
+		if t.is_empty() or t["factory"]:
+			return {}
+		var extractors: Array = t["build_options"].filter(
+			func(option): return state.catalog.info(option).get("extractor", false))
+		if extractors.is_empty():
+			return {}
+		if def == "":
+			def = "staticmex" if "staticmex" in extractors else extractors[0]
+	if def == "":
+		return {}
+	var best := Vector4.ZERO
+	var distance := INF
+	for s in state.catalog.spots:
+		var d := Vector2(s.x - point.x, s.z - point.z).length()
+		if d < distance:
+			best = s
+			distance = d
+	if distance > MEX_REACH:
+		return {}
+	var size: Vector2 = state.catalog.info(def)["footprint"]
+	var area := Rect2(Vector2(best.x, best.z) - size * 0.5, size)
+	var frame := -1
+	for id in state.units:
+		var u: Dictionary = state.units[id]
+		var t: Dictionary = state.catalog.info(u["defid"])
+		if u["visibility"] == "radar" or t.is_empty() or t["mobile"]:
+			continue
+		var other: Vector2 = t["footprint"]
+		if area.intersects(Rect2(Vector2(u["pos"].x, u["pos"].z) - other * 0.5, other)):
+			if not (t["extractor"] and u["visibility"] in ["own", "ally"] and u.has("build")):
+				return {}
+			frame = id
+	return {"def": def, "pos": Vector3(best.x, best.y, best.z), "frame": frame}
 
 # Befehl aus dem Befehlskatalog (cmd mit ZK-ID) fuer die gewaehlten Einheiten, die ihn anbieten.
 # options: "alt", "ctrl", "meta", "right" (bool).

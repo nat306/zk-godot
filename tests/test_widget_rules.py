@@ -210,6 +210,7 @@ class Checker:
         self.check_keys()
         for part in COMMON:
             self.check_common(part)
+        self.check_app()
         self.check_play_test()
         self.check_bridge()
         return self.findings
@@ -533,33 +534,47 @@ class Checker:
                 for slot, action in own.items():
                     used.setdefault(slot, action)
 
-    # --- shared/, host/, Tests, Bridge ---
+    # --- shared/, host/, uebriger Client, Tests, Bridge ---
 
     def check_common(self, part):
-        """W3: shared/ kennt keine Widgets, der Host nur ueber das Manifest. W4: nichts aus user:// laden."""
+        """W3: shared/ kennt keine Widgets, der Host nur ueber das Manifest."""
         folder = os.path.join(self.widgets_dir, part)
         for path in walk(folder) if os.path.isdir(folder) else []:
-            if os.path.splitext(path)[1] not in CODE_SUFFIX:
-                continue
-            rel = posixpath.dirname(os.path.relpath(path, self.client).replace(os.sep, "/"))
-            if path.endswith(".gd"):
-                code, strings = lex(read(path))
-                for name, where in self.classes.items():
-                    m = re.search(r"(?<![\w.])%s\b" % name, code)
-                    if m and where.split("/")[:1] == ["widgets"] and where.split("/")[1] in self.widgets:
-                        self.add("W3", path, "%s/ kennt Widgets nicht beim Namen: %s" % (part, name), line_of(code, m.start()))
-            else:
-                text = read(path)
-                strings = [(m.group(1), line_of(text, m.start())) for m in re.finditer(r'"([^"\n]*)"', text)]
-            for value, line in strings:
-                if value.startswith(("res://", "../")):
-                    target = resolve(value, rel).split("/")
-                    if len(target) > 1 and target[0] == "widgets" and (target[1] in self.widgets
-                            or len(target) > 2 and target[1] not in COMMON and "%" not in target[1] and "{" not in target[1]):
-                        self.add("W3", path, "%s/ verweist fest auf ein Widget: %s" % (part, value), line)
-                if part == "host" and value.startswith("user://") \
-                        and (value.startswith("user://widgets/") or value.endswith((".gd", ".tscn", ".pck"))):
-                    self.add("W4", path, "Nutzer-Widgets aus user:// sind aus: " + value, line)
+            self.check_stranger(path, part + "/", part == "host")
+
+    def check_app(self):
+        """U8: Oberflaeche gibt es nur als Widget. client/ui/ bleibt leer (W1), und auch ausserhalb von
+        client/widgets/ nennt kein Code ein Widget; es laedt nur der Host (W3)."""
+        old = os.path.join(self.client, "ui")
+        for path in walk(old) if os.path.isdir(old) else []:
+            self.add("W1", path, "client/ui/ ist aufgeloest: Oberflaeche als Widget unter client/widgets/")
+        for path in walk(self.client):
+            if not path.startswith(self.widgets_dir + os.sep):
+                self.check_stranger(path, "Client ausserhalb von widgets/", False)
+
+    def check_stranger(self, path, who, is_host):
+        """Code, der kein Widget ist, verweist auf keines (W3). W4: der Host laedt nichts aus user://."""
+        if os.path.splitext(path)[1] not in CODE_SUFFIX:
+            return
+        rel = posixpath.dirname(os.path.relpath(path, self.client).replace(os.sep, "/"))
+        if path.endswith(".gd"):
+            code, strings = lex(read(path))
+            for name, where in self.classes.items():
+                m = re.search(r"(?<![\w.])%s\b" % name, code)
+                if m and where.split("/")[:1] == ["widgets"] and where.split("/")[1] in self.widgets:
+                    self.add("W3", path, "%s kennt Widgets nicht beim Namen: %s" % (who, name), line_of(code, m.start()))
+        else:
+            text = read(path)
+            strings = [(m.group(1), line_of(text, m.start())) for m in re.finditer(r'"([^"\n]*)"', text)]
+        for value, line in strings:
+            if value.startswith(("res://", "../")) or value.startswith("widgets/") and value.endswith(CODE_SUFFIX):
+                target = resolve(value, rel).split("/")
+                if len(target) > 1 and target[0] == "widgets" and (target[1] in self.widgets
+                        or len(target) > 2 and target[1] not in COMMON and "%" not in target[1] and "{" not in target[1]):
+                    self.add("W3", path, "%s verweist fest auf ein Widget: %s" % (who, value), line)
+            if is_host and value.startswith("user://") \
+                    and (value.startswith("user://widgets/") or value.endswith((".gd", ".tscn", ".pck"))):
+                self.add("W4", path, "Nutzer-Widgets aus user:// sind aus: " + value, line)
 
     def check_play_test(self):
         """W7: Pruefpunkte eines Widgets laufen ueber host.widget(id), nie ueber Felder von main."""
@@ -693,6 +708,8 @@ GOOD_TREE = {
     "client/widgets/economy/panel.tscn": '[gd_scene format=3 uid="uid://abc"]\n'
         '[ext_resource type="Script" uid="uid://def" path="res://widgets/economy/part.gd" id="1"]\n',
     "client/widgets/economy/README.md": "# Wirtschaft\nZweck, ZK-Vorlage, Funktionen, Abweichungen.\n",
+    "client/main.gd": 'const Host := preload("res://widgets/host/host.gd")\n'
+        'const Style := preload("widgets/shared/style.gd")\n',
     "bridge/recoil/zkg_bridge.lua": GOOD_BRIDGE,
 }
 
@@ -769,6 +786,13 @@ BAD = [
     ("W3", {"client/widgets/shared/style.gd": 'const E := preload("res://widgets/economy/widget.gd")\n'}),
     ("W3", {"client/widgets/host/host.gd": GOOD_TREE["client/widgets/host/host.gd"] +
             'const E := preload("res://widgets/economy/widget.gd")\n'}),
+    ("W1", {"client/ui/panel.gd": "extends Control\n"}), ("W1", {"client/ui/sub/menu.tscn": ""}),
+    ("W3", {"client/main.gd": 'const E := preload("res://widgets/economy/widget.gd")\n'}),
+    ("W3", {"client/main.gd": 'const E := preload("widgets/economy/part.gd")\n'}),
+    ("W3", {"client/input/controls.gd": 'var e = load("../widgets/economy/part.gd")\n'}),
+    ("W3", {"client/main.tscn": '[ext_resource path="res://widgets/economy/panel.tscn" id="1"]\n'}),
+    ("W3", {"client/widgets/economy/part.gd": "class_name EconomyPart\nextends RefCounted\n",
+            "client/view/hud.gd": "var p: EconomyPart\n"}),
     ("W4", manifest(rechte=["zustand", "dateien"])), ("W4", manifest(rechte="zustand")),
     ("W4", manifest(rechte=["welt", "welt"])),
     ("W4", {"client/widgets/host/loader.gd": 'const D := "user://widgets/"\n'}),

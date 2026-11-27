@@ -11,6 +11,7 @@ const CameraRig := preload("res://view/camera_rig.gd")
 const UnitIcons := preload("res://view/unit_icons.gd")
 const HealthBars := preload("res://view/health_bars.gd")
 const Effects := preload("res://view/effects.gd")
+const RangeRings := preload("res://view/range_rings.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
 const FormationPreview := preload("res://view/formation_preview.gd")
 const Placement := preload("res://input/placement.gd")
@@ -28,6 +29,7 @@ var markers := {}  # id -> [OrderMarker]
 var rings := {}    # ausgewaehlte id -> Ring
 var effects: Effects
 var ghost: BuildGhost
+var ranges: RangeRings
 var planner: Placement
 var formation: FormationPreview
 var overlay: CanvasLayer  # Symbole und Balken ueber der Welt
@@ -48,6 +50,7 @@ func setup(world: WorldState) -> void:
 	ghost = BuildGhost.new()
 	ghost.world = self
 	add_child(ghost)
+	ranges = RangeRings.new(self)
 	planner = Placement.new(state)
 	formation = FormationPreview.new()
 	formation.world = self
@@ -99,6 +102,10 @@ func _add_vignette() -> void:
 	layer.add_child(rect)
 	add_child(layer)
 
+# Einstellungen, die die Darstellung selbst deklariert (ADR 0011: Gelaendeanzeigen sind keine Widgets).
+func bind_settings(store: RefCounted) -> void:
+	ranges.bind(store)
+
 func has_terrain() -> bool:
 	return terrain.has_relief()
 
@@ -136,6 +143,7 @@ func update(delta: float) -> void:
 				heads[order["command"]] = true
 			marker.animate(delta, views[id].position, marks)
 	effects.animate(delta)
+	ranges.update(delta)
 	ghost.update_plans(planner)
 	ghost.animate(clock, state.selected.any(func(id):
 		return state.catalog.info(state.units[id]["defid"]).get("builder", false) \

@@ -43,6 +43,10 @@ func choose_commander(id: String) -> bool:
 	var msg: Dictionary = _state.commander_message(id)
 	return not msg.is_empty() and _commands.send.is_valid() and _commands.send.call(msg)
 
+# Den (mit Ctrl+L) ausgeschalteten Nebel wieder zeigen.
+func show_fog() -> void:
+	_state.sight.enabled = true
+
 # Spiel anhalten (true) oder weiterlaufen lassen; false: nichts gesendet (Zuschauer, keine laufende Partie,
 # keine Verbindung). Angehalten ist es erst, wenn state.paused gilt.
 func set_paused(on: bool) -> bool:
