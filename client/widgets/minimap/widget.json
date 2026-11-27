@@ -7,7 +7,8 @@
   "rechte": ["zustand", "absichten", "bilder"],
   "tasten": [],
   "einstellungen": [
+    {"schluessel": "on_right", "typ": "bool", "standard": false, "pfad": "Interface/Layout", "quelle": "godot"},
     {"schluessel": "nebel", "typ": "bool", "standard": true, "pfad": "Grafik/Minimap", "quelle": "godot"}
   ],
-  "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_minimap.lua"], "version": "v1.14.10.3"}
+  "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_minimap.lua", "LuaUI/Widgets/gui_hud_presets.lua"], "version": "v1.14.10.3"}
 }
