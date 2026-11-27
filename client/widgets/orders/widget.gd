@@ -4,10 +4,12 @@ extends "res://widgets/host/api_widget.gd"
 
 const View := preload("res://widgets/orders/panel.gd")
 const Layout := preload("res://widgets/orders/layout.gd")
+const PENDING_MS := 1000  # so lange gilt ein gesendeter Zustand ohne Bestaetigung durch den Katalog
 
 var panel: View
 var stale := true
 var listed := {}  # gezeigte Katalogbefehle und Zustaende: Name -> Eintrag aus command_list
+var pending := {}  # gesendete, noch nicht gemeldete Zustaende: Name -> {"value", "until"}
 
 func start() -> void:
 	panel = View.new()
@@ -16,7 +18,9 @@ func start() -> void:
 	panel.state_clicked.connect(_on_state)
 	for action in Layout.KEYED_STATES:
 		api.bind("orders.state_" + action, _cycle.bind(action, 1))
+	api.state.selection_changed.connect(_forget)
 	api.state.selection_changed.connect(_refresh)
+	api.state.commands_changed.connect(_confirm)
 	api.state.commands_changed.connect(_refresh)
 	api.state.game_changed.connect(_refresh)
 	api.state.catalog_changed.connect(_refresh)
@@ -26,6 +30,9 @@ func start() -> void:
 	api.keys_changed.connect(_refresh)
 	api.menu.tab_changed.connect(_refresh)
 	_refresh()
+
+func stop() -> void:
+	api.menu.tab_changed.disconnect(_refresh)  # der Reiter ist geteilt und ueberlebt das Widget
 
 func _process(_delta: float) -> void:
 	if stale:
@@ -59,7 +66,7 @@ func _refresh() -> void:
 			var action: String = entry["action"]
 			var name: String = action if action != "" else "cmd%d" % entry["id"]
 			if entry.has("states"):
-				if states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
+				if not action in Layout.HIDDEN_STATES and states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
 					states.append(_state(name, entry))
 					listed[name] = entry
 			# Befehle mit Ziel kann die api nicht ausloesen: nur Sofortbefehle (CMDTYPE.ICON).
@@ -99,8 +106,24 @@ func _on_command(name: String, button: int, event: InputEventMouseButton) -> voi
 func _on_state(name: String, button: int) -> void:
 	_cycle(name, -1 if button == MOUSE_BUTTON_RIGHT else 1)
 
-# Absoluter Zielwert aus dem gemeldeten Wert (bei gemischter Auswahl dem der ersten Einheit).
+# Absoluter Zielwert aus dem gemeldeten Wert (bei gemischter Auswahl dem der ersten Einheit) oder, solange der
+# Katalog nachhinkt, aus dem zuletzt gesendeten.
 func _cycle(name: String, step: int) -> void:
 	if listed.has(name) and listed[name].has("states") and not listed[name]["disabled"]:
 		var entry: Dictionary = listed[name]
-		api.intents.set_state(entry["id"], posmod(entry["value"] + step, entry["states"].size()))
+		var now := Time.get_ticks_msec()
+		var sent: Dictionary = pending.get(name, {})
+		var from: int = sent["value"] if not sent.is_empty() and now < sent["until"] else entry["value"]
+		var value := posmod(from + step, entry["states"].size())
+		pending[name] = {"value": value, "until": now + PENDING_MS}
+		api.intents.set_state(entry["id"], value)
+
+func _forget() -> void:
+	pending.clear()
+
+# Meldet der Katalog den gesendeten Wert, gilt wieder der gemeldete.
+func _confirm() -> void:
+	for entry in api.state.command_list():
+		var name: String = entry["action"] if entry["action"] != "" else "cmd%d" % entry["id"]
+		if pending.has(name) and entry.get("value", -1) == pending[name]["value"]:
+			pending.erase(name)

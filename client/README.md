@@ -16,7 +16,7 @@ Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet 
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
 | Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl ([README](widgets/minimap/README.md)) |
 | Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
-| Esc | Im offenen Baureiter zurück zu den Befehlen; sonst Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
+| Esc | Im offenen Baureiter (außer dem der Fabrik) zurück zu den Befehlen, dabei Befehlslinie, Zielwahl oder Platzierung verwerfen; sonst Linie, Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
 Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.

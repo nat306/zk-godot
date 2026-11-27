@@ -9,7 +9,6 @@ var panel: View
 var stale := true
 var tabs := {}       # Reiter -> Eintraege aus state.build_menu
 var cells := {}      # Raster des offenen Reiters: Zelle -> defid
-var factories: Array = []  # gewaehlte Fabriken (IDs), um neu gewaehlte zu erkennen
 var building := ""   # laufende Platzierung
 
 func start() -> void:
@@ -36,6 +35,7 @@ func start() -> void:
 	_refresh()
 
 func stop() -> void:
+	api.menu.tab_changed.disconnect(_refresh)  # der Reiter ist geteilt und ueberlebt das Widget
 	api.menu.show_tab("")
 
 func _process(_delta: float) -> void:
@@ -52,21 +52,16 @@ func _refresh() -> void:
 	var selected: Array = api.state.selected
 	var open: bool = not selected.is_empty() and api.state.can_command()
 	var defs := {}
-	var chosen := []
 	for id in selected:
-		var defid: String = api.state.unit(id).get("defid", "")
-		defs[defid] = true
-		if api.state.info(defid).get("factory", false):
-			chosen.append(id)
-	chosen.sort()
+		defs[api.state.unit(id).get("defid", "")] = true
+	var had_factory := tabs.has(Layout.FACTORY_TAB)
 	tabs = api.state.build_menu(defs.keys()) if open else {}
-	# Neu gewaehlte Fabrik: gleich ihre Einheiten; sonst bleibt der Reiter, solange es ihn gibt.
+	# ZK: kommt der Fabrikreiter neu hinzu, oeffnet er sich; sonst bleibt der Reiter, solange es ihn gibt.
 	var wanted: String = api.menu.tab
-	if chosen != factories and not chosen.is_empty() and tabs.has(Layout.FACTORY_TAB):
+	if not had_factory and tabs.has(Layout.FACTORY_TAB):
 		wanted = Layout.FACTORY_TAB
 	elif not tabs.has(wanted):
 		wanted = ""
-	factories = chosen
 	if wanted != api.menu.tab:
 		api.menu.show_tab(wanted)  # ruft _refresh erneut
 		return
@@ -106,6 +101,7 @@ func _refresh() -> void:
 		for column in Layout.COLUMNS:
 			var cell := Vector2i(column, row)
 			api.enable_key(_action(cell), cells.has(cell) if factory else api.mode()["build"] == "")
+	api.enable_key("build_menu.close", not factory)  # ZK: im Fabrikreiter bleibt Escape beim Kern
 	api.menu_keys(wanted != "")
 	panel.show_menu(not bar.is_empty(), bar, wanted, shown, _queue_tiles(queue["list"], queue["progress"]))
 	if panel.visible:
@@ -160,16 +156,16 @@ static func _action(cell: Vector2i) -> String:
 func _show_tab(name: String) -> void:
 	api.menu.show_tab(name)
 
-# Bautaste eines Reiters; N fuehrt von den Einheiten zurueck zu den Befehlen.
+# Bautaste eines Reiters. N meint wie ZK zuerst die mobilen Bauten, sonst die Fabrik (nochmals N: Befehle).
 func _tab_key(name: String) -> void:
-	if name == Layout.FACTORY_TAB and not tabs.has(name):
+	if name == Layout.FACTORY_TAB and tabs.has("units_mobile"):
 		name = "units_mobile"
 	if tabs.has(name):
 		_show_tab("" if api.menu.tab == name and Layout.TABS[name][2] == "tab_units" else name)
 
+# Escape im Baureiter: Befehlslinie, Zielwahl und Platzierung verwerfen, zurueck zu den Befehlen.
 func _close() -> void:
-	if api.mode()["order"] != "" or api.mode()["build"] != "":
-		api.intents.cancel()
+	api.intents.cancel()
 	_show_tab("")
 
 func _grid_key(cell: Vector2i) -> void:

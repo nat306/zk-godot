@@ -509,6 +509,7 @@ func _run() -> void:
 		"Auswahlfenster: Werte und Warteschlange der Fabrik")
 	await _shot("9-fabrik")
 	await _factory_keys()
+	await _factory_tabs()
 	await _queue_overflow()
 	_check(rejected.is_empty(), "keine Ablehnung: %s" % [rejected])
 	_check(sent.all(func(m): return accepted.has(m["id"]) or m == sent.back()), "alle Befehle angenommen")
@@ -529,6 +530,13 @@ func _run() -> void:
 	if folder != "":
 		await get_tree().create_timer(1.0).timeout
 		await _shot("10-spielende")
+	# Abbau: ein gestopptes Widget haengt nicht mehr am geteilten Reiter, der es ueberlebt.
+	for id in ["orders", "build_menu"]:
+		var listeners: int = tabs.tab_changed.get_connections().size()
+		main.host.stop(id)
+		_check(tabs.tab_changed.get_connections().size() == listeners - 1, "%s trennt tab_changed" % id)
+	tabs.show_tab("economy")
+	tabs.show_tab("")
 	if not failed:
 		print("TEST OK: %d Pruefungen, %d Befehle" % [checks, sent.size()])
 		get_tree().quit(0)
@@ -595,6 +603,7 @@ func _instant_commands() -> void:
 	_check(full.get("queue") == true and full.get("right") == true and full.get("alt") == true \
 		and not full.has("ctrl"), "Shift, Alt und Rechtsklick gehen mit: %s" % [full])
 	state.handle(original)
+	await _command_filters(original)
 	main.set_process(true)
 	# Die Bridge kennt die erfundenen Befehle nicht.
 	await _until(func(): return rejected.size() == 2, "zwei Ablehnungen")
@@ -602,6 +611,51 @@ func _instant_commands() -> void:
 	rejected.clear()
 	for message in [plain, full]:
 		sent.erase(message)
+
+# Was das Menue nicht zeigt (fremde Einheiten, ab Werk Ausgeblendetes, schon Grundbefehle), hoechstens zwoelf
+# Zustaende. Erfundener Katalog bei angehaltener Verbindung.
+func _command_filters(original: Dictionary) -> void:
+	var entry := func(id: int, action: String, units: Array):
+		return {"id": id, "name": action, "action": action, "type": "icon", "tooltip": action, "hidden": false,
+			"disabled": false, "source": "unit", "units": units}
+	var toggle := func(id: int, action: String, disabled := false, units := RAIDS):
+		var out: Dictionary = entry.call(id, action, units)
+		out.merge({"type": "icon_mode", "states": ["a", "b", "c"], "value": 0, "mixed": false, "disabled": disabled}, true)
+		return out
+	var extra := [entry.call(34001, "fremd", [999999]), toggle.call(34002, "fremdzustand", false, [999999])]
+	# Ab Werk ausgeblendete Befehle (Zero-K integral_menu_culling.lua) und die schon als Grundbefehl vorhandenen.
+	var unwanted := ["areaattack", "areaterramex", "canceltarget", "disembark", "excludepad", "guard", "settarget",
+		"wait", "move", "rawmove", "fight", "patrol", "attack", "stop", "repair"]
+	for i in unwanted.size():
+		extra.append(entry.call(34100 + i, unwanted[i], RAIDS))
+	var message := original.duplicate(true)
+	message["commands"].append_array(extra)
+	state.handle(message)
+	await _frames()
+	_check(panel.tiles.keys() == ["stop", "fight", "move", "patrol", "attack"] \
+		and panel.commands.get_child_count() == 5 and panel.state_tiles.keys() == ["retreat"],
+		"nichts Fremdes, Ausgeblendetes oder Doppeltes: %s %s %d" % [panel.tiles.keys(), panel.state_tiles.keys(),
+		panel.commands.get_child_count()])
+	var hidden := ["selection_rank", "autocalltransport", "formation_rank"]
+	for i in hidden.size():
+		extra.append(toggle.call(34200 + i, hidden[i]))
+	var names := ["retreat"]
+	for i in 11:
+		names.append("z%02d" % i)
+		extra.append(toggle.call(34300 + i, names[-1]))
+	message = original.duplicate(true)
+	message["commands"].append_array(extra)
+	state.handle(message)
+	await _frames()
+	_check(panel.state_tiles.keys() == names and panel.state_tiles["z10"].position == panel.states.slots[11].position,
+		"zwoelf Zustaende, ab Werk ausgeblendete belegen keinen Platz: %s" % [panel.state_tiles.keys()])
+	message["commands"].append(toggle.call(34400, "dreizehn"))
+	state.handle(message)
+	await _frames()
+	_check(panel.state_tiles.keys() == names and panel.states.get_child_count() == 12,
+		"der dreizehnte Zustand entfaellt: %s" % [panel.state_tiles.keys()])
+	state.handle(original)
+	await _frames()
 
 # Zustaende eines Bauers: Plaetze, Tasten, gemischte Auswahl.
 func _states() -> void:
@@ -617,6 +671,7 @@ func _states() -> void:
 		_check(sent.size() == before + 1 and _last().get("cmd") == 34220 and _last().get("params") == [value] \
 			and _last().get("units") == [CON], "Ctrl+Q setzt %d: %s" % [value, _last()])
 		await _until(func(): return panel.state_tiles["priority"].value == value, "Priority %d" % value)
+	await _state_lag()
 	var before := sent.size()
 	for entry in [[KEY_K, {}], [KEY_H, {}], [KEY_O, {}], [KEY_R, {"ctrl": true}]]:
 		await _key(entry[0], entry[1])
@@ -637,6 +692,46 @@ func _states() -> void:
 		"nicht mehr gemischt")
 	state.select([CON])
 	await _until(func(): return panel.state_tiles.keys() == ["retreat", "priority"], "wieder der Bauer")
+
+# Der Katalog hinkt nach: jeder Druck rechnet vom zuletzt gesendeten Wert, bis die Bridge ihn meldet, die Auswahl
+# wechselt oder die Frist ablaeuft. Anfang und Ende: Priority 1.
+func _state_lag() -> void:
+	main.set_process(false)
+	var original := descs_message.duplicate(true)
+	var report := func(value: int, disabled := false):
+		var message := original.duplicate(true)
+		for entry in message["commands"]:
+			if entry["id"] == 34220:
+				entry["value"] = value
+				entry["disabled"] = disabled
+		state.handle(message)
+	var press := func(expected: int, text: String):
+		await _key(KEY_Q, {"ctrl": true})
+		_check(_last().get("cmd") == 34220 and _last().get("params") == [expected], "%s: %s" % [text, _last()])
+	# Gesperrt: Klick und Taste senden nichts und merken sich nichts.
+	report.call(1, true)
+	await _frames()
+	var count := sent.size()
+	_check(panel.state_tiles["priority"].disabled, "gesperrter Zustand grau")
+	await _tile(panel.state_tiles, "priority")
+	await _key(KEY_Q, {"ctrl": true})
+	_check(sent.size() == count, "gesperrter Zustand sendet nichts")
+	report.call(1)
+	await press.call(2, "erster Druck")
+	await press.call(0, "zweiter Druck vor dem Katalog zaehlt weiter")
+	report.call(0)
+	report.call(1)
+	await press.call(2, "gemeldeter Wert gilt nach der Bestaetigung")
+	await get_tree().create_timer(1.2).timeout
+	await press.call(2, "gemeldeter Wert gilt nach Ablauf der Frist")
+	state.select([CON, RAIDS[0]])
+	state.select([CON])
+	await press.call(2, "gemeldeter Wert gilt nach Wechsel der Auswahl")
+	state.handle(original)
+	main.set_process(true)
+	var id: String = commands.set_state("priority", 1)
+	await _until(func(): return accepted.has(id) and state.catalog.command("priority").get("value") == 1 \
+		and panel.state_tiles["priority"].value == 1, "Priority wieder 1")
 
 # Reiter des Bauers: Maus, Tasten, Rastertasten, Escape; nichts davon sendet einen Befehl.
 func _build_tabs() -> void:
@@ -671,6 +766,21 @@ func _build_tabs() -> void:
 	await _key(KEY_X)
 	await _key(KEY_ESCAPE)
 	_check(tabs.tab == "" and state.selected == [CON], "Esc schliesst nur den Reiter")
+	# Laufende Befehlslinie bei offenem Baureiter: Esc verwirft sie, beim Loslassen geht nichts raus.
+	await _key(KEY_X)
+	var from := _screen_of(Vector3(1060, 0, 760))
+	var to := _screen_of(Vector3(1180, 0, 880))
+	_motion(from)
+	_button(from, MOUSE_BUTTON_RIGHT, true)
+	_motion(from.lerp(to, 0.5), MOUSE_BUTTON_MASK_RIGHT)
+	_motion(to, MOUSE_BUTTON_MASK_RIGHT)
+	await _frames()
+	_check(tabs.tab == "economy" and not controls.drag.is_empty() and sent.size() == before, "Befehlslinie im Baureiter")
+	await _key(KEY_ESCAPE)
+	_check(tabs.tab == "" and controls.drag.is_empty() and state.selected == [CON], "Esc verwirft Linie und Reiter")
+	_button(to, MOUSE_BUTTON_RIGHT, false)
+	await _frames()
+	_check(sent.size() == before, "verworfene Linie sendet nichts: %s" % [sent.slice(before)])
 	await _key(KEY_X)
 	await _key(KEY_Q, {"printed": KEY_A})  # AZERTY: an der Lage Q steht A
 	_check(controls.placement.def == "staticmex" and controls.order == "", "Rastertaste gilt nach der Lage")
@@ -683,8 +793,8 @@ func _build_tabs() -> void:
 
 # Fabrik: Rastertasten, A bleibt Kampfmarsch, N und Escape wechseln den Reiter, Zustaende bleiben.
 func _factory_keys() -> void:
-	_check(panel.state_tiles.keys() == ["priority", "factoryGuard"] and panel.states.is_visible_in_tree() \
-		and panel.state_tiles["factoryGuard"].icon == "assist", "Zustaende der Fabrik: %s" % [panel.state_tiles.keys()])
+	_check(panel.state_tiles.keys() == ["priority", "autoassist"] and panel.states.is_visible_in_tree() \
+		and panel.state_tiles["autoassist"].icon == "assist", "Zustaende der Fabrik: %s" % [panel.state_tiles.keys()])
 	await _key(KEY_W)
 	_check(_last().get("type") == "factory" and _last().get("def") == "shieldraid" and _last().get("count") == 1 \
 		and not _last().has("front"), "W: +1 Raider: %s" % [_last()])
@@ -699,8 +809,15 @@ func _factory_keys() -> void:
 	await _key(KEY_A)
 	_check(controls.order == "fight" and tabs.tab == "units_factory", "A bleibt Kampfmarsch")
 	await _key(KEY_ESCAPE)
-	_check(controls.order == "" and tabs.tab == "" and panel.commands.visible and state.selected == [FACTORY],
-		"Esc: Befehle der Fabrik")
+	_check(controls.order == "" and tabs.tab == "units_factory" and state.selected == [FACTORY],
+		"Esc im Fabrikreiter bricht nur die Zielwahl ab")
+	await _key(KEY_ESCAPE)
+	_check(state.selected.is_empty() and tabs.tab == "", "Esc im Fabrikreiter ohne Zielwahl hebt die Auswahl auf (ZK)")
+	state.select([FACTORY])
+	await _frames()
+	_check(tabs.tab == "units_factory", "erneut gewaehlte Fabrik oeffnet ihre Einheiten")
+	await _key(KEY_N)
+	_check(tabs.tab == "" and panel.commands.visible and state.selected == [FACTORY], "N: Befehle der Fabrik")
 	await _frames(10)
 	_check(tabs.tab == "", "dieselbe Fabrik oeffnet den Reiter nicht erneut")
 	await _key(KEY_N)
@@ -712,6 +829,39 @@ func _factory_keys() -> void:
 	await _key(KEY_Q, {"ctrl": true})
 	_check(_last().get("type") == "cmd" and _last().get("params") == [(value + 1) % 3], "Ctrl+Q im Einheiten-Reiter")
 	await _until(func(): return accepted.has(_last()["id"]), "angenommen")
+
+# Weitere Fabrik bei vorhandenem Fabrikreiter: der Reiter bleibt. Bauer und Fabrik: N meint die mobilen Bauten.
+func _factory_tabs() -> void:
+	main.set_process(false)  # kein Snapshot und Katalog der Bridge zwischen Aenderung und Pruefung
+	var second: Dictionary = state.units[FACTORY].duplicate(true)
+	second["id"] = 900002
+	state.handle({"protocol_version": 2, "msg": "unit_created", "unit": {"id": 900002, "defid": second["defid"],
+		"team": 0, "pos": [1300.0, 0.0, 3300.0], "dir": 0.0, "visibility": "own", "hp": 1.0}})
+	await _key(KEY_N)
+	_check(tabs.tab == "" and state.selected == [FACTORY], "Fabrik: Befehle gewaehlt")
+	state.select([FACTORY, 900002])
+	await _frames()
+	_check(state.selected == [FACTORY, 900002] and tabs.tab == "", "zweite Fabrik dazu: Reiter bleibt")
+	var changed := catalog_message.duplicate(true)
+	changed["units"]["shieldcon"]["build_options"].append("cloakraid")
+	changed["menu"]["cloakraid"] = {"tab": "units_mobile", "row": 1, "col": 1}
+	state.handle(changed)
+	state.select([])
+	await _frames()
+	state.select([CON, FACTORY])
+	await _frames()
+	_check(tabs.tab == "units_factory" and menu.tab_tiles.has("units_mobile"), "Bauer und Fabrik: %s" % [
+		menu.tab_tiles.keys()])
+	await _key(KEY_N)
+	_check(tabs.tab == "units_mobile", "N: mobile Bauten vor der Fabrik (ZK), ist %s" % tabs.tab)
+	await _key(KEY_N)
+	_check(tabs.tab == "", "N im Baureiter (Rastertaste ohne Knopf): Befehle")
+	state.handle(catalog_message)
+	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": 900002, "reason": "left_view"})
+	state.select([FACTORY])
+	await _key(KEY_N)
+	_check(tabs.tab == "units_factory", "N: wieder die Einheiten der Fabrik")
+	main.set_process(true)
 
 # Mehr als sechs Typen in der Schlange: fuenf Felder und "..." mit dem Rest.
 func _queue_overflow() -> void:

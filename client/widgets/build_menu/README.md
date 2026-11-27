@@ -13,11 +13,11 @@ Oberer Teil des Befehlsmenüs unten links: Reiterleiste, Bauraster mit Bautasten
 Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-3-bau-befehlsmenue.md`, Abschnitt «Chili Integral Menu».
 
 - Reiter als Symbole in fester Reihenfolge: Befehle, Wirtschaft, Verteidigung, Spezial, Fabriken, Mobile Bauten, Einheiten. Nur Reiter mit Inhalt; die Leiste erst ab zwei Reitern. Name und Taste stehen im Hinweis.
-- Eine neu gewählte Fabrik öffnet «Einheiten», sonst bleibt der offene Reiter, solange es ihn gibt.
-- Reitertasten X, C, V, B, N (N: Einheiten bzw. mobile Bauten, nochmals N zurück zu den Befehlen).
+- Enthält die Auswahl neu eine Fabrik (vorher war keine dabei), öffnet sich «Einheiten», sonst bleibt der offene Reiter, solange es ihn gibt.
+- Reitertasten X, C, V, B, N (N: mobile Bauten, ohne solche die Einheiten der Fabrik; nochmals N zurück zu den Befehlen).
 - Raster 6 x 3 mit den Plätzen der Bridge, Bild, Metallkosten und Taste. Rastertasten QWERTY / ASDFGH / ZXCVBN nach der Lage der Taste, die Beschriftung folgt dem Tastaturlayout.
-- Baureiter: Die Rastertasten gehen allen anderen vor (auch X, C, V, B, N: dort die untere Reihe). Rastertaste ohne Knopf und Escape führen zu den Befehlen. Nach dem Bauen oder Abbrechen zeigt das Menü wieder die Befehle; während der Platzierung ruhen die Rastertasten. Reiterwechsel bricht die Platzierung nicht ab. Rechtsklick auf einen Knopf bricht sie ab.
-- Fabrik: zwei Reihen Einheiten. Klick bzw. Taste +1, Shift +5, Ctrl/Cmd +20 und Shift+Ctrl +100 (nur Maus), Alt vorn einreihen, Rechtsklick entfernt. Die Plätze ohne Knopf lassen ihre Taste in Ruhe, A bleibt Kampfmarsch.
+- Baureiter: Die Rastertasten gehen allen anderen vor (auch X, C, V, B, N: dort die untere Reihe). Rastertaste ohne Knopf und Escape führen zu den Befehlen; Escape verwirft dabei auch eine laufende Befehlslinie, Zielwahl oder Platzierung. Nach dem Bauen oder Abbrechen zeigt das Menü wieder die Befehle; während der Platzierung ruhen die Rastertasten. Reiterwechsel bricht die Platzierung nicht ab. Rechtsklick auf einen Knopf bricht sie ab.
+- Fabrik: zwei Reihen Einheiten. Klick bzw. Taste +1, Shift +5, Ctrl/Cmd +20 und Shift+Ctrl +100 (nur Maus), Alt vorn einreihen, Rechtsklick entfernt. Die Plätze ohne Knopf lassen ihre Taste in Ruhe, A bleibt Kampfmarsch. Escape gehört im Fabrikreiter dem Kern (Zielwahl abbrechen, sonst Auswahl aufheben).
 - Fabrik, dritte Reihe: Bauschlange aller gewählten Fabriken je Typ mit Anzahl, der laufende Bau zuerst mit Fortschritt; ab sieben Typen nennt «...» im Hinweis den Rest.
 
 Rechte: `zustand` (Auswahl, Katalog, Schlange), `absichten` (Bauen, Fabrikauftrag, Abbruch), `bilder` (Einheitenbilder). Tasten siehe `widget.json`; die Rastertasten stehen im Kontext `menue` und gehen allen anderen vor, solange ein Baureiter offen ist. Keine Einstellungen.
