@@ -1,0 +1,31 @@
+Zero-K engine without a window (spring-headless), version 2026.07.04, macOS arm64
+
+This program was built by the team (ZKG-80). It is not an official build of Zero-K or of the Recoil engine
+and it is not notarised or signed by a developer (ad hoc signature only).
+
+License
+  Recoil (a fork of the Spring RTS engine) is free software under the GNU General Public License,
+  version 2 or (at your option) any later version. The text of version 2 is in the file COPYING next to
+  this one. There is no warranty. Parts of the source carry their own licenses; see the file LICENSE in
+  the sources.
+
+Corresponding source
+  Repository:     https://github.com/smallketchup82/RecoilEngine  (branch macos/2026.07.04)
+  Commit:         199b752a79f5c9211d88986c98bef1482ea2f1f9
+  Upstream base:  de69361239d8c8b1012dba3f5aa3122954ea4da3  (https://github.com/beyond-all-reason/RecoilEngine,
+                  tag 2026.07.04)
+  Submodules:     at the commits recorded in that commit (git submodule update --init --recursive)
+  Team change:    the file engine.patch next to this one (appended to rts/builds/headless/CMakeLists.txt)
+  Build scripts:  folder ci/headless-mac of the team's repository (build.sh, package.py)
+  Build options:  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DMAC_EGL_ZINK=OFF -DVERSION_OVERRIDE=2026.07.04, gcc 16.2.0
+  Library bundling script: scripts/bundle-libraries.py of https://github.com/smallketchup82/ZkMacOS at commit
+                  b690dbf5f5707b6ea0b7d601291e9b4d5d66c3f6
+  If one of these places is no longer available, ask the team for the sources.
+
+Libraries in lib/
+  Copies from Homebrew on the build Mac, with only the load paths rewritten and re-signed ad hoc (libSDL3
+  unchanged). Each is under the license of its project: DevIL (libIL), SDL2 compatibility layer and SDL3,
+  the GCC runtime libraries (libstdc++, libgcc_s, libatomic), FreeType, libpng, libjpeg-turbo, libtiff,
+  libwebp (and libsharpyuv), JasPer, Little CMS, XZ (liblzma), Zstandard, Brotli, minizip.
+  Their license texts and sources are not part of this package; they are available from those projects and
+  through Homebrew.

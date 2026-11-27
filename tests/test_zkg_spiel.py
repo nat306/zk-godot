@@ -5,7 +5,9 @@ Die Datei laeuft in einer Kopie, in der nur die festen Orte, Ports und Wartezeit
 (stat -f, ls -lde, find -acl, ps, netstat, codesign, file, chflags, chmod -N, cp -X) und Engine/Godot sind
 nachgebaut. Belegt die Skriptlogik, nicht das Verhalten von macOS, Zero-K oder Godot.
 Aufruf: python3 tests/test_zkg_spiel.py [-k Name]   (ZKG_BASH=<Pfad> fuer eine andere bash; ZKG_ZSH=<Pfad>
-fuehrt den Einrichtungsblock zusaetzlich in zsh aus, wie im Terminal des Macs; ohne ZKG_ZSH uebersprungen)
+fuehrt den Einrichtungsblock zusaetzlich in zsh aus, wie im Terminal des Macs; ohne ZKG_ZSH uebersprungen;
+ZKG_ENGINE_ARCHIVE=<spring-headless-...-macos-arm64.tar.gz aus ZKG-80> prueft zusaetzlich den echten Paketbau,
+ohne die Variable uebersprungen)
 """
 import hashlib
 import io
@@ -27,6 +29,7 @@ START = os.path.join(REPO, "launcher", "macos", "zkg-spiel.command")
 README = os.path.join(REPO, "launcher", "macos", "README.md")
 BASH = os.environ.get("ZKG_BASH", "/bin/bash")
 ZSH = os.environ.get("ZKG_ZSH")
+ENGINE_ARCHIVE = os.environ.get("ZKG_ENGINE_ARCHIVE")
 sys.path.insert(0, os.path.dirname(START))
 sys.dont_write_bytecode = True
 import paket  # noqa: E402
@@ -96,10 +99,24 @@ if sys.argv[1:] == ["-xww", "-o", "command="]:
 if sys.argv[1].startswith("-ax"):
     if lines("psfail"):
         sys.exit(1)
+    # Zeilen "pid ppid uid pfad" fuer die Suche nach verwaisten Simulationen; nur solange der Prozess lebt
+    def lebend(pid):
+        try:
+            return open("/proc/%s/stat" % pid).read().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+    voll = [l.split(" ", 3) for l in lines("ps_voll")]
+    voll = [v for v in voll if lebend(v[0])]
+    if sys.argv[-1] == "pid=,ppid=,uid=,comm=":
+        for v in voll:
+            l = "%5s %5s %5s %s" % tuple(v)
+            print(l if "ww" in sys.argv[1] else l[:79])
+        sys.exit(0)
     if sys.argv[-1] != "pid=,user=,comm=":
         sys.exit(1)
     rows = ["    1 root /sbin/launchd"] + lines("ps")
     rows += [l for l in lines("ps_godot") if os.path.exists("/proc/" + l.split()[0])]
+    rows += ["%s tester %s" % (v[0], v[3]) for v in voll]
     for l in rows:
         # wie macOS: ohne -ww wird die Zeile auf die Fensterbreite gekuerzt
         print(l if "ww" in sys.argv[1] else l[:79])
@@ -199,8 +216,16 @@ if mode != "nolisten":
     s.bind(("127.0.0.1", %(PORT)d))
     s.listen(4)
 end = time.time() + (2.5 if mode in ("closes", "fails", "killed") else 60)
+# ohne Vorgabe wie ein Nutzer: die Simulation ohne Fenster endet nie selbst, also schliesst er das 3D-Fenster
+nutzer = not lines("godot_mode") and (lines("spring_mode") or ["touches"]) == ["touches"]
 while time.time() < end:
     time.sleep(0.1)
+    if nutzer:
+        try:
+            if json.load(open(T + "/fake/spring.json"))["argv"][0].endswith("/spring-headless"):
+                end, nutzer = time.time() + 2.5, False
+        except (OSError, ValueError):
+            pass
 if mode == "fails":
     sys.exit(7)
 if mode == "killed":
@@ -209,7 +234,8 @@ if mode == "killed":
 
 SPRING = r'''
 import signal, socket, time
-mode = (lines("spring_mode") or ["quit"])[0]
+mode = (lines("spring_mode") or ["auto"])[0]
+headless = sys.argv[0].endswith("/spring-headless")
 a = sys.argv[1:]
 w = a[a.index("--write-dir") + 1]
 json.dump({"argv": sys.argv, "env": dict(os.environ), "pid": os.getpid(), "cwd": os.getcwd(),
@@ -217,6 +243,8 @@ json.dump({"argv": sys.argv, "env": dict(os.environ), "pid": os.getpid(), "cwd":
 if mode == "ignoreterm":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 log = open(w + "/infolog.txt", "w")
+if mode == "silent":
+    time.sleep(60)
 if mode == "crash":
     log.write('Fatal: [ExitSpringProcess] errorMsg="Failed to load FontFile" \x1b[31m\n')
     sys.exit(21)
@@ -248,7 +276,11 @@ if (lines("spring_fontcache") or [""])[0]:
             os.symlink(name + "12", w + "/fontcache/" + name + str(v))
 if mode == "touches":
     open(os.path.join(a[a.index("--isolation-dir") + 1], "neu.txt"), "w").write("x")
-time.sleep(2.5 if mode in ("quit", "touches") else 60)
+if mode == "gameover":  # Zero-K's Autoquit widget ends the engine after game over
+    with open(w + "/infolog.txt", "a") as f:
+        f.write("[t=00:01:29][f=0001845] <autoquit> Autoquit sending quit command.\n")
+# mit Fenster endet Zero-K nach kurzer Zeit wie durch den Nutzer; ohne Fenster nur mit "quit" oder "gameover"
+time.sleep(2.5 if mode in ("quit", "gameover") or (not headless and mode in ("auto", "touches")) else 60)
 '''
 
 
@@ -305,6 +337,8 @@ class Base(unittest.TestCase):
         write(self.godot, common + GODOT % {"PORT": self.port}, 0o755)
         write(self.app + "/Contents/MacOS/spring", common + SPRING % {"PORT": self.port}, 0o755)
         res = self.app + "/Contents/Resources"
+        self.portbuild = res + "/port-build.json"
+        write(self.portbuild, json.dumps({"app_version": "1", "engine_version": "2026.07.04"}, indent=2))
         write(res + "/fontconfig.conf", "x")
         os.makedirs(res + "/data/base")
         os.makedirs(res + "/data/fonts")
@@ -336,15 +370,23 @@ class Base(unittest.TestCase):
         self.programm["paket.sha256"] = paket.liste(self.programm)
         for rel, data in self.programm.items():
             write(self.prog + "/" + rel, data.decode(), 0o600)
+        self.engine = self.hier + "/engine"
+        self.headless = self.engine + "/spring-headless"
+        self.enginefiles = {"spring-headless": (common + SPRING % {"PORT": self.port}).encode(),
+                            "lib/libstdc++.6.dylib": b"library", "COPYING": b"license", "SOURCE.txt": b"source"}
+        self.enginefiles["engine.sha256"] = paket.liste(self.enginefiles)
+        for rel, data in self.enginefiles.items():
+            write(self.engine + "/" + rel, data.decode(), 0o700 if rel == "spring-headless" else 0o600)
         self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
-        self.fake("uchg", self.hier, self.script, self.prog)
+        self.fake("uchg", self.hier, self.script, self.prog, self.engine)
 
     def install_copy(self, dest, manifest_sum):
         with open(START) as f:
             text = f.read()
         subst = {"PATH": self.T + "/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SHARE": self.share, "APP": self.app,
                  "MANIFEST_SUM": manifest_sum, "PAKET_SUM": hashlib.sha256(self.programm["paket.sha256"]).hexdigest(),
-                 "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3}
+                 "ENGINE_SUM": hashlib.sha256(self.enginefiles["engine.sha256"]).hexdigest(),
+                 "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3, "GEDULD": 3}
         for k, v in subst.items():
             text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
             self.assertEqual(n, 1, k)
@@ -410,7 +452,10 @@ class Base(unittest.TestCase):
 
 
 class Normalfall(Base):
-    def test_spiel_endet_durch_zero_k(self):
+    def test_spiel_ohne_fenster_endet_mit_dem_3d_fenster(self):
+        # Standard: die Simulation endet nie selbst; auch nach Spielende beendet sie erst das 3D-Fenster.
+        self.fake("godot_mode", "closes")
+        self.fake("spring_mode", "wait")
         before = tree(self.zk)
         share_before = tree(self.share)
         rc, out = self.run_start()
@@ -423,8 +468,12 @@ class Normalfall(Base):
         self.assertEqual(tree(self.share), share_before)
         s, g = self.json("spring.json"), self.json("godot.json")
         w = self.daten + "/zk-write"
-        self.assertEqual(s["argv"][1:], ["--isolation-dir", self.zk, "--write-dir", w, "--config",
-                                         w + "/springsettings.cfg", self.daten + "/script.txt"])
+        self.assertEqual(s["argv"], [self.headless, "--isolation-dir", self.zk, "--write-dir", w, "--config",
+                                     w + "/springsettings-headless.cfg", self.daten + "/script.txt"])
+        for text in ("Starte die Zero-K-Simulation ohne Fenster", "Es gibt kein Zero-K-Fenster",
+                     "3D-Fenster wurde geschlossen."):
+            self.assertIn(text, out)
+        self.assertFalse(os.path.exists(w + "/springsettings.cfg"), "Fenstereinstellungen angelegt")
         res = self.app + "/Contents/Resources"
         self.assertEqual(s["env"]["SPRING_DATADIR"], self.zk + ":" + res + "/data")
         self.assertEqual(s["env"]["FONTCONFIG_FILE"], res + "/fontconfig.conf")
@@ -453,7 +502,7 @@ class Normalfall(Base):
             self.assertEqual(f.read(), "widget")
         with open(w + "/LuaUI/Config/ZK_data.lua") as f:
             self.assertIn("useLocalWidgets = true", f.read())
-        with open(w + "/springsettings.cfg") as f:
+        with open(w + "/springsettings-headless.cfg") as f:
             self.assertIn("LogFlushLevel = 0", f.read())
         self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
         logs = os.listdir(self.daten + "/logs")
@@ -463,7 +512,93 @@ class Normalfall(Base):
                               "startdatei.sha256", "zero-k-ordner-geaendert.txt"}, got)
         self.assertFalse(alive(g["pid"]))
 
+    def test_fenstermodus(self):
+        write(self.daten + "/zk-fenster", "")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        for text in ("Starte Zero-K mit eigenem Fenster", "Zero-K wurde beendet (Code 0).", "Fertig."):
+            self.assertIn(text, out)
+        self.assertNotIn("FEHLER", out)
+        self.assertNotIn("ohne Fenster", out)
+        w = self.daten + "/zk-write"
+        s = self.json("spring.json")
+        self.assertEqual(s["argv"], [self.app + "/Contents/MacOS/spring", "--isolation-dir", self.zk, "--write-dir",
+                                     w, "--config", w + "/springsettings.cfg", self.daten + "/script.txt"])
+        with open(w + "/springsettings.cfg") as f:
+            cfg = f.read()
+        for text in ("Fullscreen = 0", "LogFlushLevel = 0"):
+            self.assertIn(text, cfg)
+
+    def test_fenstermodus_braucht_weder_engine_inhalt_noch_version(self):
+        write(self.daten + "/zk-fenster", "")
+        write(self.engine + "/lib/libstdc++.6.dylib", "anders", 0o600)
+        write(self.portbuild, '{"engine_version": "2099.01.01"}')
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_version_unlesbar_wird_gemeldet(self):
+        os.remove(self.portbuild)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Engine-Version von Zero-K.app ist nicht lesbar", out)
+
+    def test_version_in_einer_zeile(self):
+        write(self.portbuild, '{"engine_version":"2026.07.04","recoil_commit":"x"}')
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertNotIn("nicht lesbar", out)
+
+    def waise(self, ppid=1, uid=None, path=None, ignore=False):
+        code = "import signal,time\n" + ("signal.signal(signal.SIGTERM, signal.SIG_IGN)\n" if ignore else "")
+        p = subprocess.Popen([sys.executable, "-I", "-c", code + "print(1, flush=True)\ntime.sleep(60)"],
+                             stdout=subprocess.PIPE)
+        self.addCleanup(p.stdout.close)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        p.stdout.readline()
+        self.fake("ps_voll", "%d %d %d %s" % (p.pid, ppid, os.getuid() if uid is None else uid,
+                                              path or self.headless))
+        return p
+
+    def test_verwaiste_simulation_wird_beendet(self):
+        p = self.waise()
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("frueheren Lauf rechnet noch (Prozess %d)" % p.pid, out)
+        self.assertNotIn("hart beendet", out)
+        self.assertEqual(p.wait(timeout=5), -signal.SIGTERM)
+
+    def test_verwaiste_simulation_ignoriert_term(self):
+        p = self.waise(ignore=True)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Prozess %d reagiert nicht, wird hart beendet." % p.pid, out)
+        self.assertEqual(p.wait(timeout=5), -signal.SIGKILL)
+
+    def test_verwaiste_simulation_auch_im_fenstermodus(self):
+        write(self.daten + "/zk-fenster", "")
+        p = self.waise()
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(p.wait(timeout=5), -signal.SIGTERM)
+
+    def test_fremde_simulation_bleibt_ohne_signal(self):
+        # nicht verwaist, fremdes Konto, anderes Programm: nichts wird beendet, der Start bricht ab
+        for case in ({"ppid": 4711}, {"uid": os.getuid() + 1},
+                     {"path": self.app + "/Contents/MacOS/spring-headless"},
+                     {"path": "/anderswo/ZKG-Spiel/engine/spring-headless"}):
+            with self.subTest(case=case):
+                p = self.waise(**case)
+                out = self.refused("laeuft bereits")
+                self.assertNotIn("frueheren Lauf", out)
+                self.assertIsNone(p.poll(), "Prozess wurde beendet")
+        p = self.waise(path=self.headless + "-alt")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIsNone(p.poll(), "Prozess wurde beendet")
+
     def test_zweiter_lauf_behaelt_einstellungen(self):
+        write(self.daten + "/zk-fenster", "")
         self.assertEqual(self.run_start()[0], 0)
         cfg = self.daten + "/zk-write/springsettings.cfg"
         data = self.daten + "/zk-write/LuaUI/Config/ZK_data.lua"
@@ -530,6 +665,56 @@ class Ablehnung(Base):
         self.assertIsNone(other.poll(), "fremder Prozess wurde beendet")
         self.nothing_written()
 
+    def test_engine_ordner(self):
+        lib = self.engine + "/lib/libstdc++.6.dylib"
+
+        def kaputt(text):
+            self.refused(text)
+            self.assertEqual(os.listdir(self.daten), [])
+        os.chmod(self.headless, 0o600)
+        kaputt("nicht ausfuehrbar")
+        os.chmod(self.headless, 0o700)
+        write(lib, "anders", 0o600)
+        kaputt("Pruefsummen weichen ab")
+        os.remove(lib)
+        kaputt("Pruefsummen weichen ab")
+        write(lib, "library", 0o600)
+        write(self.engine + "/lib/libSDL3.dylib", "boese", 0o600)
+        kaputt("zusaetzliche oder fehlende Dateien")
+        os.remove(self.engine + "/lib/libSDL3.dylib")
+        os.chmod(lib, 0o620)
+        kaputt("fremde oder unsichere Eintraege")
+        os.chmod(lib, 0o600)
+        os.symlink("/etc/hosts", self.engine + "/lib/x.dylib")
+        kaputt("fremde oder unsichere Eintraege")
+        os.remove(self.engine + "/lib/x.dylib")
+        for p in (self.engine, lib):
+            self.fake("acl", p + "\tuser:teambuild inherited allow add_file")
+            kaputt("Zusatzrechte")
+        self.fake("acl")
+        self.fake("owner", self.engine + "\t503")
+        kaputt("gehoert nicht dir")
+        self.fake("owner")
+        self.fake("find_fremd", lib)
+        kaputt("fremde oder unsichere Eintraege")
+        self.fake("find_fremd")
+        self.fake("uchg", self.hier, self.script, self.prog)
+        kaputt("nicht gesperrt")
+        self.fake("uchg", self.hier, self.script, self.prog, self.engine)
+        # andere Liste, in sich stimmig
+        write(self.engine + "/engine.sha256", self.enginefiles["engine.sha256"].decode() + "\n", 0o600)
+        kaputt("anderer Stand als diese Startdatei")
+        os.remove(self.engine + "/engine.sha256")
+        kaputt("Dateiliste fehlt")
+        shutil.rmtree(self.engine)
+        kaputt("fehlt oder ist eine Verknuepfung")
+
+    def test_andere_engine_version(self):
+        write(self.portbuild, '{\n  "engine_version": "2026.08.01"\n}')
+        out = self.refused("Zero-K.app hat Engine 2026.08.01")
+        self.assertIn("zk-fenster", out)
+        self.assertEqual(os.listdir(self.daten), [])
+
     def test_zero_k_laeuft(self):
         self.running("stefafn /Applications/Zero-K.app/Contents/MacOS/Zero-K")
 
@@ -576,19 +761,21 @@ class Ablehnung(Base):
         self.nothing_written()
 
     def test_nicht_gesperrt(self):
-        for rows in ((), (self.hier, self.prog), (self.script, self.prog), (self.hier, self.script)):
+        all_ = (self.hier, self.script, self.prog, self.engine)
+        for rows in [()] + [tuple(p for p in all_ if p != missing) for missing in all_]:
             self.fake("uchg", *rows)
             self.refused("nicht gesperrt")
         self.nothing_written()
 
     def test_acl_auf_eigenen_orten(self):
         write(self.daten + "/x", "x")
-        for p in (self.hier, self.script, self.daten, self.daten + "/x", self.prog, self.prog + "/client/main.gd"):
+        for p in (self.hier, self.script, self.daten, self.daten + "/x", self.prog, self.prog + "/client/main.gd",
+                  self.engine, self.headless):
             self.fake("acl", p + "\tuser:teambuild inherited allow list,add_file")
             self.refused("Zusatzrechte")
 
     def test_fremder_eigentuemer(self):
-        for p in (self.hier, self.script, self.daten, self.prog):
+        for p in (self.hier, self.script, self.daten, self.prog, self.engine):
             self.fake("owner", p + "\t503")
             self.refused("gehoert nicht dir")
 
@@ -658,7 +845,7 @@ class Ablehnung(Base):
         self.fake("uchg")
         self.install_copy(self.script + ".neu", sha(m))
         os.replace(self.script + ".neu", self.script)
-        self.fake("uchg", self.hier, self.script, self.prog)
+        self.fake("uchg", self.hier, self.script, self.prog, self.engine)
         self.refused("Grafikdaten passen nicht")
         self.assertFalse(os.path.exists(self.daten + "/lauf.lock"))
 
@@ -852,6 +1039,47 @@ class Ende(Base):
     def test_zero_k_erscheint_waehrend_start(self):
         self.failing_godot("zk_appears", "Inzwischen laeuft Zero-K")
 
+    def test_simulation_endet_von_selbst(self):
+        # ohne Fenster beendet sie niemand von Hand: auch Code 0 ist ein Fehler
+        self.fake("spring_mode", "quit")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("FEHLER: Die Zero-K-Simulation hat sich selbst beendet (Code 0)", out)
+        self.assertIn("zk-fenster", out)
+        self.finished()
+
+    def test_simulation_endet_nach_spielende(self):
+        self.fake("spring_mode", "gameover")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Das Spiel ist vorbei", out)
+        self.assertNotIn("FEHLER", out)
+        self.assertIn("Beende das 3D-Fenster", out)
+        self.finished()
+
+    def test_hinweis_ohne_verbindung(self):
+        self.fake("spring_mode", "silent")
+        p = self.popen()
+        self.wait_file("spring.json")
+        time.sleep(7)
+        p.send_signal(signal.SIGINT)
+        out = p.communicate(timeout=40)[0]
+        self.assertEqual(out.count("Noch keine Verbindung nach 3 s"), 1, out)
+        self.assertIn("Beende die Zero-K-Simulation", out)
+        self.assertIn("in diesem Lauf: nein", out)
+        self.finished()
+
+    def test_fenstermodus_control_c(self):
+        write(self.daten + "/zk-fenster", "")
+        self.fake("spring_mode", "wait")
+        p = self.popen()
+        self.wait_file("spring.json")
+        p.send_signal(signal.SIGINT)
+        out = p.communicate(timeout=40)[0]
+        self.assertEqual(p.returncode, 130, out)
+        self.assertIn("Beende Zero-K ...", out)
+        self.finished()
+
     def test_engine_absturz(self):
         self.fake("spring_mode", "crash")
         rc, out = self.run_start()
@@ -891,7 +1119,7 @@ class Ende(Base):
         self.godot_crash("killed", "wait", 137)
 
     def test_beide_enden_gleichzeitig(self):
-        self.assertIn("Zero-K wurde beendet (Code 0)", self.godot_crash("run", "with_godot", 137))
+        self.assertIn("Zero-K-Simulation hat sich selbst beendet (Code 0)", self.godot_crash("run", "with_godot", 137))
 
     def has_text(self, path, text):
         if not os.path.exists(path):
@@ -965,10 +1193,8 @@ class Einrichtung(Base):
     def packe(self):
         with open(self.startdatei, "rb") as f:
             start = f.read()
-        entries = {"programm/" + n: v for n, v in self.programm.items()}
-        entries["zkg-spiel.command"] = start
         with open(self.source, "wb") as f:
-            f.write(paket.archiv(entries))
+            f.write(paket.paketarchiv(start, self.programm, self.enginefiles))
 
     def summen(self):
         return sha(self.startdatei), sha(self.source)
@@ -990,7 +1216,8 @@ class Einrichtung(Base):
     def test_einrichten_aktualisieren_starten(self):
         # Vererbte ACL wie im Konto des Nutzers: der Block muss sie entfernen.
         self.fake("acl", self.hier + "\tuser:teambuild allow add_file",
-                  self.daten + "\tuser:teambuild inherited allow add_file")
+                  self.daten + "\tuser:teambuild inherited allow add_file",
+                  self.headless + "\tuser:teambuild inherited allow write")
         for _ in range(2):
             out = self.block(*self.summen())
             self.assertIn("FERTIG", out)
@@ -999,10 +1226,13 @@ class Einrichtung(Base):
             self.assertEqual(f.read(), "")
         self.assertEqual(os.stat(self.script).st_mode & 0o777, 0o500)
         self.assertEqual(os.stat(self.daten).st_mode & 0o777, 0o700)
-        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "programm", "zkg-spiel.command"])
+        self.assertEqual(os.stat(self.headless).st_mode & 0o777, 0o700)
+        self.assertEqual(os.stat(self.engine + "/lib/libstdc++.6.dylib").st_mode & 0o777, 0o600)
+        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "engine", "programm", "zkg-spiel.command"])
         with open(self.T + "/fake/uchg") as f:
             locked = set(f.read().split("\n")) - {""}
-        self.assertLessEqual({self.hier, self.script, self.prog, self.prog + "/client/main.gd"}, locked)
+        self.assertLessEqual({self.hier, self.script, self.prog, self.prog + "/client/main.gd", self.engine,
+                              self.headless}, locked)
         self.assertNotIn(self.daten, locked)
         rc, out = self.run_start()
         self.assertEqual(rc, 0, out)
@@ -1024,10 +1254,9 @@ class Einrichtung(Base):
             start = f.read()
         prog = paket.programm(REPO)
         self.assertEqual(paket.wert(start.decode(), "PAKET_SUM"), hashlib.sha256(prog["paket.sha256"]).hexdigest())
-        entries = {"programm/" + n: v for n, v in prog.items()}
-        entries["zkg-spiel.command"] = start
-        data = paket.archiv(entries)
-        self.assertEqual(data, paket.archiv(dict(reversed(list(entries.items())))))
+        data = paket.paketarchiv(start, prog, self.enginefiles)
+        self.assertEqual(data, paket.paketarchiv(start, dict(reversed(list(prog.items()))),
+                                                 dict(reversed(list(self.enginefiles.items())))))
         with open(self.source, "wb") as f:
             f.write(data)
         out = self.block(hashlib.sha256(start).hexdigest(), sha(self.source))
@@ -1047,7 +1276,9 @@ class Einrichtung(Base):
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             for m in t:
                 self.assertTrue(m.isfile() or m.isdir(), m.name)
-                self.assertTrue(m.name.split("/")[0] in ("programm", "zkg-spiel.command"), m.name)
+                self.assertTrue(m.name.split("/")[0] in ("engine", "programm", "zkg-spiel.command"), m.name)
+                if m.isfile():
+                    self.assertEqual(m.mode, 0o700 if m.name == "engine/spring-headless" else 0o600, m.name)
 
     def entfernen(self):
         with open(README) as f:
@@ -1106,7 +1337,7 @@ class Einrichtung(Base):
         os.remove(self.source)
         self.abbruch(*sums)
         self.assertEqual(self.stand(), vorher)
-        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "programm", "zkg-spiel.command"])
+        self.assertEqual(sorted(os.listdir(self.hier)), ["daten", "engine", "programm", "zkg-spiel.command"])
         rc, out = self.run_start()
         self.assertEqual(rc, 0, out)
 
@@ -1184,10 +1415,11 @@ class Paket(unittest.TestCase):
         self.T = tempfile.mkdtemp(prefix="zkg-paket-")
         self.addCleanup(shutil.rmtree, self.T)
 
+    @unittest.skipUnless(ENGINE_ARCHIVE, "ZKG_ENGINE_ARCHIVE nicht gesetzt")
     def test_bauen_zweimal_gleich(self):
         # aus dem letzten Commit; ungespeicherte Aenderungen an Startdatei oder Anleitung zaehlen nicht
-        a = paket.bauen(REPO, "HEAD", self.T + "/a")
-        b = paket.bauen(REPO, "HEAD", self.T + "/b")
+        a = paket.bauen(REPO, "HEAD", self.T + "/a", ENGINE_ARCHIVE)
+        b = paket.bauen(REPO, "HEAD", self.T + "/b", ENGINE_ARCHIVE)
         self.assertEqual(a, b)
         self.assertEqual(tree(self.T + "/a"), tree(self.T + "/b"))
         r = subprocess.run("cd '%s/a' && sha256sum --strict -c SHA256SUMS" % self.T, shell=True, capture_output=True)
@@ -1213,7 +1445,7 @@ class Paket(unittest.TestCase):
         paket.programm = anders
         self.addCleanup(setattr, paket, "programm", echt)
         with self.assertRaisesRegex(paket.Fehler, "andere Dateiliste"):
-            paket.bauen(REPO, "HEAD", self.T + "/c")
+            paket.bauen(REPO, "HEAD", self.T + "/c", self.T + "/kein-archiv")
         self.assertFalse(os.path.exists(self.T + "/c"))
 
     def test_paket_und_startdatei_ein_protokoll(self):
@@ -1231,6 +1463,60 @@ class Paket(unittest.TestCase):
         if "StartPosType=2;" in start:
             self.assertGreaterEqual(int(v), 4)
             self.assertIn('message("startbox", fields)', bridge)
+
+    def engine_archive(self, extra=(), without=()):
+        root = paket.ENGINE_ORDNER + "/"
+        files = {"spring-headless": b"program", "engine.patch": b"patch", "lib/libstdc++.6.dylib": b"lib",
+                 "base/springcontent.sdz": b"base", "toolchain.txt": b"kegs", "lib/._libx.dylib": b"appledouble",
+                 "._spring-headless": b"appledouble"}
+        path = self.T + "/engine.tar.gz"
+        with tarfile.open(path, "w:gz") as t:
+            for name, data in [(root + n, v) for n, v in files.items() if n not in without] + list(extra):
+                i = tarfile.TarInfo(name)
+                if data is None:
+                    i.type, i.linkname = tarfile.SYMTYPE, "/etc/hosts"
+                    t.addfile(i)
+                else:
+                    i.size = len(data)
+                    t.addfile(i, io.BytesIO(data))
+        old = paket.ENGINE_ARCHIV
+        paket.ENGINE_ARCHIV = sha(path)
+        self.addCleanup(setattr, paket, "ENGINE_ARCHIV", old)
+        return path
+
+    def test_engine_inhalt(self):
+        eng = paket.engine(REPO, "HEAD", self.engine_archive())
+        self.assertEqual(sorted(eng), ["COPYING", "SOURCE.txt", "engine.patch", "engine.sha256",
+                                       "lib/libstdc++.6.dylib", "spring-headless"])
+        self.assertIn(b"GNU GENERAL PUBLIC LICENSE", eng["COPYING"])
+        for text in (b"199b752a79f5c9211d88986c98bef1482ea2f1f9", paket.ENGINE_VERSION.encode(), b"engine.patch"):
+            self.assertIn(text, eng["SOURCE.txt"])
+        self.assertEqual(eng["engine.sha256"],
+                         paket.liste({n: v for n, v in eng.items() if n != "engine.sha256"}))
+
+    def test_engine_archiv_abgelehnt(self):
+        root = paket.ENGINE_ORDNER + "/"
+        path = self.engine_archive()
+        with open(path, "ab") as f:
+            f.write(b"x")
+        with self.assertRaisesRegex(paket.Fehler, "gebundene Pruefsumme"):
+            paket.engine(REPO, "HEAD", path)
+        for name, data in ((root + "../x", b"x"), ("anderswo/spring-headless", b"x"), (root + "lib/l.dylib", None),
+                           (root + "extra.sh", b"x"), (root + "lib/a/b.dylib", b"x"),
+                           (root + "spring-headless", b"zweimal"), ("/etc/x", b"x")):
+            with self.subTest(name=name, link=data is None):
+                with self.assertRaisesRegex(paket.Fehler, "Eintrag"):
+                    paket.engine(REPO, "HEAD", self.engine_archive([(name, data)]))
+        for name in ("spring-headless", "engine.patch", "lib/libstdc++.6.dylib"):
+            with self.subTest(fehlt=name):
+                with self.assertRaisesRegex(paket.Fehler, "unvollstaendig"):
+                    paket.engine(REPO, "HEAD", self.engine_archive(without=(name,)))
+
+    def test_engine_version_und_startdatei(self):
+        with open(START) as f:
+            start = f.read()
+        self.assertEqual(paket.wert(start, "ENGINE_VERSION"), paket.ENGINE_VERSION)
+        self.assertRegex(paket.wert(start, "ENGINE_SUM"), "^[0-9a-f]{64}$")
 
     def test_installierter_stand(self):
         prog = {"daten.sha256": b"aa  abgeleitet/x\n"}
