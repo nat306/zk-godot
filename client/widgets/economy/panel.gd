@@ -1,34 +1,32 @@
 extends Control
-# Ressourcenleiste oben Mitte: je eine Zeile Metall und Energie mit Vorrat, Balken, Speicher, Einnahmen,
+# Zeichnet die Leiste oben Mitte: je eine Zeile Metall und Energie mit Vorrat, Balken, Speicher, Einnahmen,
 # Ausgaben und Saldo.
 
 const Style := preload("res://widgets/shared/style.gd")
-const WorldState := preload("res://state/world_state.gd")
 const ROW := 23.0
 
-var state: WorldState
+var values := {}  # "metal"/"energy" -> {"current", "storage", "income", "expense"}, leer ohne Meldung
 
-func setup(world: WorldState) -> void:
-	state = world
+func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	size = Vector2(458, 58)
 	visible = false
-	state.economy_changed.connect(_refresh)
 
-func _refresh() -> void:
-	visible = state.economy.size() == 2
+func show_values(fresh: Dictionary) -> void:
+	values = fresh
+	visible = values.size() == 2
 	queue_redraw()
 
 func _process(_delta: float) -> void:
 	position = Vector2((get_viewport_rect().size.x - size.x) / 2.0, 8)
 
 func _draw() -> void:
-	if state == null or state.economy.size() != 2:
+	if values.size() != 2:
 		return
 	Style.panel(self, Rect2(Vector2.ZERO, size))
 	var y := 7.0
 	for key in ["metal", "energy"]:
-		var r: Dictionary = state.economy[key]
+		var r: Dictionary = values[key]
 		var color := Style.METAL if key == "metal" else Style.ENERGY
 		var net: float = r["income"] - r["expense"]
 		var tone := Style.GOOD if net > -0.05 else Style.BAD
