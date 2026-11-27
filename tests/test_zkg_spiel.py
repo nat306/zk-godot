@@ -331,7 +331,8 @@ class Base(unittest.TestCase):
                  if rel.startswith("assets-extern/")}
         self.programm = {"client/project.godot": b"projekt", "client/main.gd": b"code",
                          "bridge/recoil/zkg_bridge.lua": b"widget", "assets-extern/manifest.json": b"{}",
-                         "assets-extern/.gdignore": b"", "daten.sha256": paket.liste(daten)}
+                         "assets-extern/.gdignore": b"", "daten.sha256": paket.liste(daten),
+                         "assets-extern/original/zero-k-v1/unitpics/con.png": b"picture"}
         self.programm["paket.sha256"] = paket.liste(self.programm)
         for rel, data in self.programm.items():
             write(self.prog + "/" + rel, data.decode(), 0o600)
@@ -435,8 +436,10 @@ class Normalfall(Base):
         stand = self.daten + "/stand/assets-extern"
         self.assertEqual(g["argv"][1:4], ["--print-fps", "--path", self.prog + "/client"])
         self.assertEqual(g["argv"][-2:], ["--", "--assets=" + stand])
+        # the icon comes from the program folder, next to the map from the installed setup
         self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "manifest.json",
-                                               "original/maps/red_comet/red_comet.sd7"])
+                                               "original/maps/red_comet/red_comet.sd7",
+                                               "original/zero-k-v1/unitpics/con.png"])
         self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
         for text in ("StartPosType=2;", "GameStartDelay=15;", "MapName=Red Comet;", "GameType=zk:stable;",
                      "ShortName=1052188CircuitAINormal64;", "Version=stable;"):
@@ -1036,6 +1039,11 @@ class Einrichtung(Base):
         for need in ("client/project.godot", "client/main.tscn", "bridge/recoil/zkg_bridge.lua",
                      "assets-extern/manifest.json"):
             self.assertIn(need, prog)
+        # every picture the manifest names, plus the license notice, is part of the package
+        icons = json.loads(prog["assets-extern/manifest.json"])["icons"]
+        need = [icons["dir"] + f for group in ("builds", "commands") for f in icons[group].values()]
+        self.assertGreater(len(need), 400)
+        self.assertEqual([f for f in need + [icons["dir"] + "legal.txt"] if "assets-extern/" + f not in prog], [])
         with tarfile.open(fileobj=io.BytesIO(data)) as t:
             for m in t:
                 self.assertTrue(m.isfile() or m.isdir(), m.name)

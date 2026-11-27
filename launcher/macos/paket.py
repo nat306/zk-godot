@@ -3,8 +3,8 @@
 
 Aufruf: paket.py <neuer Ausgabeordner> [--rev HEAD] [--installiert <Ordner branch/ aus zkg-bundle.sh>]
 
-Inhalt des Archivs: zkg-spiel.command (aus --rev) und programm/ (3D-Client, Widget, Asset-Liste aus dem fest
-gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Grafikdaten sind nicht im Archiv:
+Inhalt des Archivs: zkg-spiel.command (aus --rev) und programm/ (3D-Client, Widget, Asset-Liste und Icons aus dem
+fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Grafikdaten sind nicht im Archiv:
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
 """
@@ -19,9 +19,12 @@ import sys
 import tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STAND = "2de7f42c4f73e8087fff3c16cb34b72de9b4a430"
+STAND = "7ade93731c6d9ef7cc395be5da07e3e1172bd030"
+# Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
+# setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
+ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
-            "assets-extern/README.md", "assets-extern/manifest.json")
+            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
 START = "launcher/macos/zkg-spiel.command"
 ANLEITUNG = "launcher/macos/README.md"
