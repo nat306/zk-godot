@@ -39,6 +39,8 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
   hat, meldet die Bridge dem Spieler `startbox` (Flaechen und Zero-K-Startpunkte des eigenen
   Allianzteams, eigene Wahl) und gibt `startpos` mit `Spring.RequestStartPosition` weiter. Eine
   Position ausserhalb verwirft die Engine bzw. Zero-K ohne Antwort; gewaehlt ist, was `chosen` meldet.
+  Grenze: Mit `startPosType` = 2 und `fixedstartpos` = `1` meldet niemand den Spieler bereit, das Spiel
+  bleibt im Vorspiel (PROTOCOL.md, `startbox`).
 - Pause: `pause` setzt `/pause 1` oder `/pause 0` im laufenden Spiel (Zuschauer: `spectator`); ob die
   Partie es annimmt, zeigt die naechste `game`-Nachricht. Waehrend der Pause laufen Meldungen weiter
   und Befehle werden angenommen, ausgefuehrt werden sie nach dem Weiterlaufen.

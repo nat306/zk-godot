@@ -161,6 +161,8 @@ Wahl der Startposition vor Spielbeginn. Die Partie verlangt sie nur, wenn der Sp
 
 Die Bridge meldet `startbox` wie `commanders` nur bei Änderung. Endet die Wahl (Spielbeginn, Zuschauer), kommt einmal `open` = `false` mit leeren `boxes` und `points`. Wie lange die Wahl offen ist, bestimmt der Spielstart: Mit `startPosType` = 2 wartet die Engine, bis alle Spieler bereit sind; Zero-K meldet den Spieler selbst bereit, sobald er eine Position gewählt hat, und startet das Spiel nach einem Countdown; ein Client darf dafür keine feste Dauer annehmen [headless geprüft mit `GameStartDelay=15`: ohne Wahl nach 45 s kein Beginn, Beginn rund 18 s nach der letzten Wahl; `tests/start_check.py`].
 
+Grenze: Mit `startPosType` = 2 und Modoption `fixedstartpos` = `1` meldet die Bridge keine `startbox`, meldet den Spieler aber auch nicht bereit, und kein Nachrichtentyp tut das. Das Spiel bleibt dann im Vorspiel [headless geprüft: nach 237 s kein Beginn]. Ein Startskript, das über die Bridge gespielt wird, darf beides nicht verbinden.
+
 ### `snapshot`
 
 Vollständiger Sichtstand: was fehlt, ist nicht mehr sichtbar.

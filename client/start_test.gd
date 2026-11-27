@@ -54,6 +54,7 @@ func _run() -> void:
 	await _until(func(): return state.start_box.chosen.distance_to(SECOND) < 15.0, "Neuwahl bestaetigt", 10.0)
 	var chosen: Vector2 = state.start_box.chosen
 	_spectator()
+	_orders_in_pause()
 	await _until(func(): return state.phase == "running" and not state.start_box.open, "Spielbeginn", 90.0)
 	await _until(func(): return state.units.has(101), "eigener Commander da", 10.0)
 	await _frames(10)
@@ -80,6 +81,9 @@ func _run() -> void:
 	await _frames(30)
 	_check(state.paused and Vector2(state.units[101]["pos"].x, state.units[101]["pos"].z)
 		.distance_to(Vector2(com.x, com.z)) < 1.0, "Commander steht in der Pause")
+	# Laenger als STALL_TIME angehalten: Ziel und Marke bleiben, obwohl die Einheit steht.
+	await get_tree().create_timer(WorldState.STALL_TIME + 1.5).timeout
+	_check(state.paused and _marked(101), "Zielmarke nach %.1f s Pause" % (WorldState.STALL_TIME + 1.5))
 	await _shot("paused")
 	await _click(_pause().banner.get_global_rect().get_center())
 	_check(sent.slice(4) == [_paused_message(false)] and state.selected == [101],
@@ -87,6 +91,7 @@ func _run() -> void:
 	await _until(func(): return not state.paused, "Bridge meldet das Weiterlaufen", 10.0)
 	await _frames()
 	_check(not _pause().banner.visible and not _pause().chip.paused, "Banner weg")
+	_check(_marked(101), "Zielmarke nach dem Weiterlaufen noch da")
 	await _click(_pause().chip.get_global_rect().get_center())
 	_check(sent.slice(5) == [_paused_message(true)], "Kachel haelt an: %s" % [sent.slice(5)])
 	await _until(func(): return state.paused, "angehalten", 10.0)
@@ -103,6 +108,27 @@ func _run() -> void:
 	if not failed:
 		print("TEST OK: %d Pruefungen, %d Befehle" % [checks, sent.size()])
 		get_tree().quit(0)
+
+# Offenes Ziel im Zustand und seine Marke in der Welt.
+func _marked(id: int) -> bool:
+	return state.orders.has(id) and view.markers.get(id, []).size() == 1 and view.markers[id][0].visible
+
+# Die Pause haelt das Altern an: ein Bauauftrag ueberdauert BUILD_TIMEOUT, auch direkt nach dem Weiterlaufen;
+# danach laeuft die Frist weiter.
+func _orders_in_pause() -> void:
+	var other: RefCounted = WorldState.new()
+	other.apply_unit(WorldState.parse_unit({"id": 1, "defid": "con", "team": 0, "pos": [100, 0, 100],
+		"visibility": "own"}))
+	other.add_order(1, {"command": "t-1", "type": "build", "def": "mex", "target": Vector3(500, 0, 500)}, false)
+	other.tick(WorldState.STALL_TIME - 1.0)
+	other.paused = true
+	other.tick(WorldState.BUILD_TIMEOUT * 2.0)
+	_check(other.orders.has(1), "Bauauftrag ueberdauert die Pause")
+	other.paused = false
+	other.tick(0.1)
+	_check(other.orders.has(1), "nach dem Weiterlaufen nicht sofort verfallen")
+	other.tick(WorldState.BUILD_TIMEOUT)
+	_check(not other.orders.has(1), "im laufenden Spiel verfaellt er nach der Frist")
 
 # Zuschauer: selbst bei (fehlerhaft) offener Wahl und laufender Partie keine Nachricht.
 func _spectator() -> void:

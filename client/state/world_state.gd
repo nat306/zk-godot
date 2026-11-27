@@ -396,9 +396,11 @@ func unit_at_site(def: String, point: Vector3) -> int:
 			return id
 	return -1
 
-# Erstes Ziel je Einheit pruefen und erledigte entfernen.
+# Erstes Ziel je Einheit pruefen und erledigte entfernen. In der Pause steht das Spiel: Ziele altern nicht.
 func tick(delta: float) -> void:
 	sight.tick(delta)
+	if paused:
+		return
 	for unit in orders.keys():
 		var order: Dictionary = orders[unit][0]
 		var pos := position_of(unit)
