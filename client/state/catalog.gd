@@ -1,5 +1,5 @@
 extends RefCounted
-# Katalog und Metallpunkte der Bridge (Vertrag v1) in festen Typen; ohne Szenenknoten.
+# Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v2) in festen Typen; ohne Szenenknoten.
 
 const TABS := ["economy", "defence", "special", "factory", "units_factory", "units_mobile"]
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
@@ -9,12 +9,16 @@ var units := {}    # defid -> Typ
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
 var menu := {}     # defid -> {"tab", "factory", "row", "col"}
 var spots := []    # Vector4(x, Hoehe, z, Metall)
+# Befehlskatalog der Auswahl aus command_descs, in Reihenfolge der Engine: {"id", "name", "action",
+# "type", "tooltip", "hidden", "disabled", "source", "units", bei Zustaenden "states", "value", "mixed"}.
+var commands: Array = []
 
 func clear() -> void:
 	units.clear()
 	weapons.clear()
 	menu.clear()
 	spots.clear()
+	commands.clear()
 
 func load_catalog(msg: Dictionary) -> void:
 	units.clear()
@@ -60,6 +64,34 @@ func load_spots(msg: Dictionary) -> void:
 		for s in list:
 			if s is Array and s.size() == 4 and s.all(_num):
 				spots.append(Vector4(s[0], s[1], s[2], s[3]))
+
+func load_command_descs(msg: Dictionary) -> void:
+	commands.clear()
+	var list = msg.get("commands")
+	if not list is Array:
+		return
+	for c in list:
+		if not c is Dictionary or not _num(c.get("id")) or c["id"] < 0 or c["id"] != floorf(c["id"]):
+			continue
+		var entry := {"id": int(c["id"]), "name": str(c.get("name", "")), "action": str(c.get("action", "")),
+			"type": str(c.get("type", "")), "tooltip": str(c.get("tooltip", "")), "hidden": c.get("hidden") == true,
+			"disabled": c.get("disabled") == true, "source": str(c.get("source", "")), "units": _ids(c.get("units"))}
+		var states := _strings(c.get("states"))
+		var value = c.get("value")
+		if not states.is_empty() and _num(value):
+			entry.merge({"states": states, "value": int(value), "mixed": c.get("mixed") == true})
+		commands.append(entry)
+
+# Eintrag zu einer Befehls-ID oder zum Aktionsnamen (z. B. "wantcloak"); leer, wenn nicht angeboten.
+func command(key) -> Dictionary:
+	for c in commands:
+		if (key is int and c["id"] == key) or (key is String and c["action"] == key):
+			return c
+	return {}
+
+# Zustandsknoepfe der Auswahl (W2 set_state); verborgene nur auf Wunsch.
+func state_commands(with_hidden := false) -> Array:
+	return commands.filter(func(c): return c.has("states") and (with_hidden or not c["hidden"]))
 
 func info(defid: String) -> Dictionary:
 	return units.get(defid, {})
@@ -125,6 +157,9 @@ static func _num(v) -> bool:
 
 static func _float(v) -> float:
 	return float(v) if _num(v) else 0.0
+
+static func _ids(v) -> Array:
+	return v.filter(_num).map(func(i): return int(i)) if v is Array else []
 
 static func _strings(v) -> Array:
 	return v.filter(func(s): return s is String) if v is Array else []

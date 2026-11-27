@@ -1,6 +1,6 @@
 function widget:GetInfo()
   return { name = "ZKG Probe", desc = "Nur fuer tests/couple_run.py widgets: Cheats, Testeinheiten, Befehlsstand",
-    layer = 0, enabled = true }
+    layer = 0, enabled = true, handler = true }
 end
 
 -- Schaltet Cheats ein und schreibt ZKGP-Zeilen ins infolog. Nie in einer Spielinstallation verwenden.
@@ -26,6 +26,7 @@ local function spawn()
   end
   give(1, "energyfusion", 1, x + 420 * sx, z)
   give(RAIDERS, "cloakraid", Spring.GetMyTeamID(), x, z + 900 * sz)
+  give(1, "factoryshield", Spring.GetMyTeamID(), x + 700 * sx, z + 300 * sz)
 end
 
 local function commandOf(id)
@@ -33,8 +34,34 @@ local function commandOf(id)
   return cmd, p1, p3
 end
 
+-- Fehlerfall fuer die Bridge (B3): solange zkg_fehler.flag liegt, scheitert widgetHandler:CommandNotify.
+-- Mit zkg_fehler_spaet.flag gelingt der erste Aufruf noch, ab dem zweiten scheitert er (Teilausgabe).
+function widget:Initialize()
+  local real = widgetHandler.CommandNotify
+  local late = 0
+  widgetHandler.CommandNotify = function(...)
+    if VFS.FileExists("zkg_fehler.flag", VFS.RAW) then error("ZKG Testfehler") end
+    if VFS.FileExists("zkg_fehler_spaet.flag", VFS.RAW) then
+      late = late + 1
+      if late > 1 then error("ZKG Testfehler") end
+    else
+      late = 0
+    end
+    return real(...)
+  end
+end
+
+local lastSel
+
 function widget:GameFrame(frame)
   if frame % 15 ~= 0 then return end
+  local ids = Spring.GetSelectedUnits()
+  table.sort(ids)
+  local sel = table.concat(ids, " ")
+  if sel ~= lastSel then
+    lastSel = sel
+    Spring.Echo("ZKGP sel " .. sel)
+  end
   if not com then
     com = frame >= 90 and myCommander() or nil
     if com then Spring.SendCommands("cheat 1") end

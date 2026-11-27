@@ -1,4 +1,4 @@
-# Recoil-Bridge (Protokoll v1)
+# Recoil-Bridge (Protokoll v2)
 
 `zkg_bridge.lua` ist ein LuaUI-Widget von Zero-K. Es verbindet sich mit dem Godot-Client auf
 `127.0.0.1:47800`, liefert den Zustand und nimmt Befehle fuer eigene Einheiten an. Vertrag:
@@ -30,8 +30,14 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
 
 ## Verhalten, das ein Client kennen muss
 
-- `accepted` heisst: Die Engine hat den Befehl angenommen. Spielregeln (Zero-K-Gadgets) koennen ihn
-  danach still verwerfen; ob er wirkt, zeigen die folgenden Snapshots.
+- Jeder Befehl geht zuerst an `widgetHandler:CommandNotify` (ADR 0011 W12). `accepted` mit
+  `via: engine` heisst: Die Engine hat ihn angenommen; `via: widget`: ein Widget hat ihn
+  uebernommen, wie viele Einheiten ihn bekamen, ist unbekannt. Spielregeln (Zero-K-Gadgets) koennen
+  ihn danach still verwerfen; ob er wirkt, zeigen die folgenden Snapshots und `command_descs`.
+- Scheitert `CommandNotify`, antwortet die Bridge `widget_error` und gibt ab da nichts mehr selbst aus;
+  bei `factory` koennen fruehere Schritte (20er, 5er, einzelne) schon ausgegeben sein.
+- `select` setzt die Engine-Auswahl wie die des Clients; `command_descs` nennt dazu Befehle und
+  Zustaende, auch widgeteigene (`source: widget`).
 - `build`: Die Engine rastet die Position ein, `status.pos` ist massgeblich. Ein `staticmex` neben
   einem Metallpunkt kann Zero-K verwerfen; der Client sendet die Koordinaten aus `mex_spots`.
 - Reichweite und Gelaende prueft die Bridge nur ueber `Spring.TestBuildOrder`.
@@ -40,7 +46,8 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
   Zero-K-Wirtschaftsfenster zusaetzlich rechnet (Overdrive, Zusatzverbrauch), fehlen.
 - Ereignisse gibt es nur fuer Waffen, die das Zero-K-Gadget beobachtet (Licht- und
   Verzerrungseffekte). Hoechstens 256 je Nachricht, Einschlaege verdraengen Muendungsfeuer.
-- Stau: ueber 256 KiB Sendepuffer entfallen Snapshots und Ereignisse, ueber 4 MiB trennt die Bridge.
+- Stau: ueber 256 KiB Sendepuffer entfallen Snapshots, Ereignisse und ungefragte `command_descs`;
+  Antworten auf `command` und `select` gehen weiter raus. Ueber 4 MiB trennt die Bridge.
 - Snapshot-Takt 10 Hz, ab 200 gemeldeten Einheiten 5 Hz.
 
 ## Katalog
@@ -60,5 +67,5 @@ sich die Konfiguration nicht laden, fehlt `menu`. Groesse und Bauzeit des Katalo
   nicht aus).
 - Mit Engine: erst `python3 -B tests/e2e_driver.py`, dann das Match gegen eine Gegner-KI starten
   (Startskript siehe Smoke-Test). Der Treiber spielt den Client, baut Fabrik, Mex und Solar,
-  prueft jeden Befehlstyp, Negativfaelle, Sicht und Reconnect und gibt `PASS`, `FAIL` oder
+  prueft jeden Befehlstyp, Befehlskatalog, Zustandsbefehle, Negativfaelle, Sicht und Reconnect und gibt `PASS`, `FAIL` oder
   `UNGEPRUEFT` aus. `--end-wait <Sekunden>` wartet zusaetzlich auf das Spielende.

@@ -589,6 +589,12 @@ class Checker:
             close = re.compile(r"^end\b", re.M).search(code, h.end())
             blocks.append((h.group(1), h.start(), close.end() if close else len(code)))
         notify = [name for name, a, b in blocks if "CommandNotify" in code[a:b]]
+        # Spiegel-Helfer: setzt selbst die Auswahl auf seinen ersten Parameter (eine Stufe, nicht weiter).
+        mirror = []
+        for name, a, b in blocks:
+            p = re.match(r"(?:local\s+)?function\s+[\w.:]+\s*\(\s*(\w+)", code[a:b])
+            if p and re.search(r"\bSpring\.SelectUnitArray\s*\(\s*%s\s*\)" % p.group(1), code[a:b]):
+                mirror.append(name)
         for m in re.finditer(r"\bGiveOrder\w*\s*\(", code):
             block = next(((a, b) for _, a, b in blocks if a <= m.start() < b), None)
             line = line_of(code, m.start())
@@ -599,8 +605,12 @@ class Checker:
             if "CommandNotify" not in before and not any(re.search(r"(?<![\w.:])%s\s*\(" % re.escape(n),
                     before.split("\n", 1)[-1]) for n in notify):
                 self.add("W12", path, "Befehl ohne vorheriges widgetHandler:CommandNotify", line)
-            if "SelectUnitArray" not in code[block[0]:block[1]]:
-                self.add("W12", path, "Befehlsfunktion spiegelt die Auswahl nicht (Spring.SelectUnitArray)", line)
+            # Ein Helferaufruf zaehlt nur vor der Ausgabe und nicht leer: "()" und "({})" spiegeln nichts.
+            if "SelectUnitArray" not in code[block[0]:block[1]] and not any(re.search(
+                    r"(?<![\w.:])%s\s*\((?!\s*(?:\{\s*\}\s*)?\))" % re.escape(n),
+                    before.split("\n", 1)[-1]) for n in mirror):
+                self.add("W12", path, "Befehlsfunktion spiegelt die Auswahl nicht (Spring.SelectUnitArray, direkt "
+                                      "oder ueber einen Helfer vor der Ausgabe)", line)
 
 
 def check(root):
@@ -655,6 +665,18 @@ local function handle(msg)
 	end
 end
 '''
+
+# Wie die Bridge: die Auswahl setzt ein Helfer.
+MIRROR_CALL = "\tmirror(msg.units)\n"
+HELPER_BRIDGE = GOOD_BRIDGE.replace(
+    "local function handle(msg)\n\tSpring.SelectUnitArray(msg.units)\n",
+    "local function mirror(ids)\n\tSpring.SelectUnitArray(ids)\nend\nlocal function handle(msg)\n" + MIRROR_CALL)
+
+
+def helper(old, new):
+    assert HELPER_BRIDGE.count(old) == 1, old
+    return {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE.replace(old, new)}
+
 
 GOOD_TREE = {
     "client/project.godot": '[autoload]\nGlobals="*res://state/globals.gd"\n',
@@ -772,11 +794,25 @@ BAD = [
     ("W12", {"bridge/recoil/zkg_bridge.lua": GOOD_BRIDGE.replace("Spring.SelectUnitArray(msg.units)", "")}),
     ("W12", {"bridge/recoil/zkg_bridge.lua": GOOD_BRIDGE + "local function direct(u)\n"
              "\t-- CommandNotify\n\tSpring.GiveOrderToUnit(u, 1, {}, 0)\nend\n"}),
+    # Helferweg: Helfer ohne Spiegelung, kein Aufruf, nur leer, nur Kommentar, fremde Methode, erst nach
+    # der Ausgabe, nur ueber eine zweite Stufe.
+    ("W12", helper("\tSpring.SelectUnitArray(ids)\n", "")),
+    ("W12", helper("Spring.SelectUnitArray(ids)", "Spring.SelectUnitArray({})")),
+    ("W12", helper(MIRROR_CALL, "")), ("W12", helper(MIRROR_CALL, "\tmirror({})\n")),
+    ("W12", helper(MIRROR_CALL, "\tmirror()\n")), ("W12", helper(MIRROR_CALL, "\t-- mirror(msg.units)\n")),
+    ("W12", helper(MIRROR_CALL, "\tother.mirror(msg.units)\n")),
+    ("W12", helper(MIRROR_CALL + "\tlocal taken = ask(msg.id)\n\tfor _, u in ipairs(msg.units) do\n"
+                   "\t\tif not taken then Spring.GiveOrderToUnit(u, 1, {}, 0) end\n\tend\n",
+                   "\tlocal taken = ask(msg.id)\n\tfor _, u in ipairs(msg.units) do\n"
+                   "\t\tif not taken then Spring.GiveOrderToUnit(u, 1, {}, 0) end\n\tend\n" + MIRROR_CALL)),
+    ("W12", helper("local function handle(msg)\n" + MIRROR_CALL,
+                   "local function restore(msg)\n" + MIRROR_CALL + "end\nlocal function handle(msg)\n"
+                   "\trestore(msg)\n")),
 ]
 
 # Erlaubte Faelle, die keinen Befund geben duerfen.
 ALLOWED = [
-    {}, second(), key_clash(platz="economy"), manifest(default="an"),
+    {}, {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE}, second(), key_clash(platz="economy"), manifest(default="an"),
     manifest(tasten={"economy.toggle": {"taste": ["e", "r"], "kontext": "fokus"}}),
     {"client/widgets/host/host.gd": 'const SLOTS := {"economy": {"anker": "oben"}}\n'},
     {"client/widgets/host/host.gd": "extends Node\n", "client/widgets/host/plaetze.json": '["economy"]'},

@@ -10,6 +10,8 @@ Metall und Energie auf einen Blick, oben Mitte.
 
 ## Funktion
 
+Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Chili Economy Panel Default».
+
 Je Rohstoff Symbol, Vorrat, Balken, Speicher, Einnahmen, Ausgaben und Saldo (rot ab -0,05 je Sekunde). Sichtbar, sobald das Protokoll beide Werte meldet. Die Fläche fängt die Maus ab. Rechte: `zustand`. Keine Tasten, keine Einstellungen.
 
 ## Abweichung

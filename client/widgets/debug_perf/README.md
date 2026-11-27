@@ -10,6 +10,8 @@ Die Leistung des Clients messen.
 
 ## Funktion
 
+Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/abdeckung.tsv`, Zeile `dbg_widget_profiler_new.lua`. Die Vorlage ist dort nicht gelesen (Standard aus); einen Abschnitt in den Gruppendateien hat sie nicht.
+
 Je Sekunde eine Log-Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…`, auch bei verborgener Anzeige. Die Aktion `debug_perf.toggle` (Standard B) blendet oben links Bildrate und längstes Bild ein und aus; anfangs aus. Rechte: `zustand`. Ist das Widget abgeschaltet, entfällt auch die Log-Zeile.
 
 ## Abweichung

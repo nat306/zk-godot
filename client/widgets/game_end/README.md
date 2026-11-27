@@ -10,6 +10,8 @@ Das Ergebnis der Partie zeigen.
 
 ## Funktion
 
+Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Nachtrag ZKG-77 m12», Zeilen «Chili EndGame Window», «EndGame Stats» und «Chili Inactivity Win».
+
 Bei Phase `over` dunkelt das Bild ab und eine Karte nennt Sieg, Niederlage, Unentschieden oder Spielende mit Zeichen; sie blendet in gut einer halben Sekunde ein. Die Maus geht durch, die Kamera bleibt bedienbar. Das Bild liegt mit `z_index` 1 über der übrigen Oberfläche. Rechte: `zustand`. Keine Tasten, keine Einstellungen.
 
 ## Abweichung
