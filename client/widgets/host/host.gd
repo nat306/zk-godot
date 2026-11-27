@@ -46,6 +46,8 @@ func setup(parts: Dictionary) -> void:
 	keys.define_core()
 	keys.load_user()
 	settings.load_user()
+	if world != null and world.has_method("bind_settings"):
+		world.bind_settings(settings)
 
 # Alle Widgets unter root lesen (nur res://, nie user://) und die eingeschalteten starten.
 func load_all(root := ROOT) -> void:

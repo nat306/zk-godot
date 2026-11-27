@@ -23,6 +23,7 @@ uniform float gain = 1.08;
 varying vec3 world;
 varying vec3 mesh_normal;
 #include "res://view/fog.gdshaderinc"
+#include "res://view/range_rings.gdshaderinc"
 
 vec2 hash2(vec2 p) {
 	p = vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)));
@@ -270,6 +271,9 @@ void fragment() {
 	float spec = 0.25;
 	// Die Felskante uebernimmt den Nebel vom Kartenrand, ohne eigene Linien.
 	fog_apply(clamp(p, vec2(0.0), map_size), !rim, albedo, shine, spec);
+	if (!rim) {
+		rings_apply(p, albedo, shine, spec);  // rim ist je Material fest, kein bildpunktabhaengiger Zweig
+	}
 	ALBEDO = albedo;
 	SPECULAR = spec;
 	EMISSION = shine;
