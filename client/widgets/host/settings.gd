@@ -1,6 +1,7 @@
 extends RefCounted
 # Einstellungsspeicher (ADR 0011 W6): user://widgets.cfg, je Widget ein Abschnitt mit "aktiv" und den
-# geaenderten Werten. Deklariert werden Einstellungen nur im Manifest; Typen: bool, zahl, auswahl, farbe, taste.
+# geaenderten Werten. Typen: bool, zahl, auswahl, farbe, taste. Widgets deklarieren Einstellungen nur im
+# Manifest; der Nebel (view/fog_control.gd) ist kein Widget und deklariert seine selbst.
 
 signal changed(id: String, key: String)
 
