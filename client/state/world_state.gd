@@ -19,6 +19,7 @@ signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
+const Sight := preload("res://state/sight.gd")
 const PROTOCOL_VERSION := 2
 const ARRIVED := 40.0
 const STALL_TIME := 4.0
@@ -30,6 +31,7 @@ const MAX_COORD := 1.0e6
 const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
 var catalog := Catalog.new()
+var sight := Sight.new()  # Sichtraster der eigenen Allianz
 var map_name := ""
 var map_size := Vector2(8192, 8192)
 var frame := 0
@@ -66,6 +68,7 @@ func handle(msg: Dictionary) -> void:
 			commands_changed.emit()
 		"game":
 			phase = _text(msg.get("phase"))
+			sight.game_phase(phase)
 			paused = msg.get("paused") == true
 			result = _text(msg.get("result"))
 			if _is_integer(msg.get("frame")):
@@ -88,6 +91,7 @@ func handle(msg: Dictionary) -> void:
 			note_snapshot(Time.get_ticks_msec())
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
+			sight.apply(msg.get("sight"), frame)
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -124,6 +128,7 @@ func _hello(msg: Dictionary) -> void:
 	if size is Array and size.size() == 2 and _is_number(size[0]) and _is_number(size[1]) \
 			and size[0] > 0 and size[1] > 0 and size[0] <= MAX_COORD and size[1] <= MAX_COORD:
 		map_size = Vector2(size[0], size[1])
+	sight.hello(msg)
 	map_changed.emit()
 
 func _economy(v) -> void:
@@ -258,6 +263,7 @@ func clear() -> void:
 	for id in units.keys():
 		remove_unit(id)
 	catalog.clear()
+	sight.disconnect_bridge()  # "erkundet" bleibt: gilt je Spiel
 	economy = {}
 	phase = ""
 	result = ""
@@ -352,6 +358,7 @@ func unit_at_site(def: String, point: Vector3) -> int:
 
 # Erstes Ziel je Einheit pruefen und erledigte entfernen.
 func tick(delta: float) -> void:
+	sight.tick(delta)
 	for unit in orders.keys():
 		var order: Dictionary = orders[unit][0]
 		var pos := position_of(unit)
