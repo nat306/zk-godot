@@ -1,0 +1,16 @@
+{
+	"id": "debug_perf",
+	"api": 1,
+	"platz": "debug_perf",
+	"ebene": 20,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [
+		{"aktion": "debug_perf.toggle", "taste": "B", "kontext": "global"}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/dbg_widget_profiler_new.lua"],
+		"version": "v1.14.10.3"
+	}
+}

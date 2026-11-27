@@ -34,6 +34,8 @@ var paused: bool:
 	get: return _world.paused
 var spectator: bool:
 	get: return _world.spectator
+var snapshot_at: int:  # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner
+	get: return _world.snapshot_at
 var economy: Dictionary:
 	get: return _world.economy.duplicate(true)
 var selected: Array:

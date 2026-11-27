@@ -1,0 +1,14 @@
+{
+	"id": "economy",
+	"api": 1,
+	"platz": "economy",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_economy_panel2.lua"],
+		"version": "v1.14.10.3"
+	}
+}

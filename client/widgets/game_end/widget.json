@@ -1,0 +1,14 @@
+{
+	"id": "game_end",
+	"api": 1,
+	"platz": "game_end",
+	"ebene": 90,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_endgamewindow.lua"],
+		"version": "v1.14.10.3"
+	}
+}
