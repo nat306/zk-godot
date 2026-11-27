@@ -1,1 +1,1 @@
-Starter für Windows.
+Launcher for Windows.

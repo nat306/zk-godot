@@ -1,21 +1,21 @@
 # Pause (`pause`)
 
-## Zweck
+## Purpose
 
-Die Partie ohne Zero-K-Fenster anhalten und weiterlaufen lassen und die Pause sichtbar machen.
+Pause the match without a Zero-K window and let it run on, and make the pause visible.
 
-## Vorlage
+## Template
 
-`LuaUI/Widgets/gui_pausescreen.lua`, Taste aus `LuaUI/Configs/zk_keys.lua`, Zero-K v1.14.10.3.
+`LuaUI/Widgets/gui_pausescreen.lua`, key from `LuaUI/Configs/zk_keys.lua`, Zero-K v1.14.10.3.
 
-## Funktion
+## Function
 
 - Tile left of the game clock (the [menu button](../menu/README.md) is on its right), visible to players in a running game: a click pauses or resumes (`api.intents.set_paused`).
-- Taste Pause (Aktion `pause` im Kern, `input/controls.gd`), umbelegbar wie jede Aktion; der Hinweistext der Kachel nennt die Belegung.
-- Banner im oberen Drittel, solange die Bridge `game` mit `paused` = true meldet, auch für Zuschauer; Klick darauf lässt weiterlaufen (nicht für Zuschauer).
-- Angezeigt wird nur der gemeldete Stand, nie der gesendete Wunsch. Befehle bleiben während der Pause möglich.
+- Key Pause (action `pause` in the core, `input/controls.gd`), reassignable like every action; the hint text of the tile names the binding.
+- Banner in the upper third as long as the bridge reports `game` with `paused` = true, also for spectators; a click on it resumes (not for spectators).
+- Only the reported state is shown, never the sent request. Commands remain possible during the pause.
 
-## Abweichung
+## Deviation
 
-- Ein ruhiges Banner ohne Abdunkeln, Logo und Einblendung des Originals.
-- Zusätzlich die Kachel, weil Mac-Tastaturen keine Pause-Taste haben.
+- A calm banner without dimming, logo and fade-in of the original.
+- Additionally the tile, because Mac keyboards have no Pause key.

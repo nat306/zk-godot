@@ -13,12 +13,12 @@ export LC_ALL
 umask 077
 
 # --- feste Orte und gebundener Stand ---
-# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot e62de9a,
-# Protokoll v1), gebaut mit launcher/macos/paket.py.
+# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 7ade93731c6d9ef7cc395be5da07e3e1172bd030,
+# Protokoll v6), gebaut mit launcher/macos/paket.py.
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
-PAKET_SUM=a35b8b8a6436c0fdd0d5d7aa9e81190c4fa066201c0c9bd749bfca9fd4ca51cb
+PAKET_SUM=7c2dba8abebc4ac2390bda7bd9b301b66e214885c3a655f18f7fb97c74fd273a
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -258,10 +258,12 @@ say "Pruefsumme dieser Startdatei: $(cat "$LOG/startdatei.sha256")"
 : > "$LOG/marke" || die "Protokoll nicht beschreibbar."
 
 # Asset-Ordner fuer das 3D-Fenster bei jedem Start neu: unveraenderte Daten aus dem Testaufbau, Asset-Liste
-# aus dem Programmordner. daten.sha256 bindet die kopierten Daten.
+# aus dem Programmordner. daten.sha256 bindet die kopierten Daten. Build pictures and command icons come from
+# the program folder (bound by PAKET_SUM, checked above); the installed test setup does not have them.
 say "Stelle die Grafikdaten zusammen ..."
 rm -rf "$OWN/stand" && mkdir -p "$STAND" \
   && cp -R "$SHARE/assets-extern/abgeleitet" "$SHARE/assets-extern/original" "$STAND/" \
+  && cp -R "$PROG/assets-extern/original/." "$STAND/original/" \
   && cat "$PROG/assets-extern/manifest.json" > "$STAND/manifest.json" || die "Grafikdaten nicht kopierbar."
 (cd "$STAND" && shasum -a 256 -c "$PROG/daten.sha256" >/dev/null 2>&1) \
   || die "$NEU (Grafikdaten passen nicht zu diesem Stand)"
@@ -295,6 +297,9 @@ else
   KI=CAI
 fi
 [ "$KI" != CAI ] || KIVERSION=
+# StartPosType=2: der Spieler waehlt im 3D-Fenster Commander und Startposition. Das Spiel beginnt erst nach der
+# Wahl der Position (init_auto_ready.lua meldet ihn dann bereit). Nie mit der Modoption fixedstartpos=1
+# verbinden: dann bleibt das Spiel im Vorspiel (protocol/PROTOCOL.md, startbox).
 cat > "$OWN/script.txt" <<S || die "Startskript nicht schreibbar."
 [GAME]
 {
@@ -304,7 +309,7 @@ cat > "$OWN/script.txt" <<S || die "Startskript nicht schreibbar."
   HostIP=127.0.0.1;
   HostPort=$HOSTPORT;
   MyPlayerName=Spieler;
-  StartPosType=3;
+  StartPosType=2;
   GameStartDelay=15;
   NumPlayers=1;
   NumTeams=2;
@@ -389,6 +394,7 @@ while lebt "$EPID" && lebt "$GPID"; do
   if [ $verbunden = nein ] && grep -q 'ZKG Bridge: verbunden' "$W/infolog.txt" 2>/dev/null; then
     verbunden=ja
     say "Spiel und 3D-Fenster sind verbunden."
+    say "Im 3D-Fenster: Commander waehlen, dann in die Startflaeche klicken. Ohne diesen Klick beginnt das Spiel nicht."
   fi
   sleep 2
 done

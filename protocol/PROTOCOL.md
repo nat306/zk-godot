@@ -1,78 +1,78 @@
-# Bridge-Vertrag v6
+# Bridge contract v6
 
-Status: Entwurf. `protocol_version` ist 6. Entscheidung zum Umfang: ADR 0002, zu Befehlsweg, Auswahl und Befehlskatalog ADR 0011 (W12).
+Status: draft. `protocol_version` is 6. Decision on scope: ADR 0002; on the command path, selection and command catalog: ADR 0011 (W12).
 
-Referenzgegenstelle für Tests ist die Mock-Bridge (`tests/mock_bridge.py`). Engine-Namen in diesem Dokument stammen aus Quelltext. Mit **[offen]** markierte Punkte sind ungeprüft.
+The reference counterpart for tests is the mock bridge (`tests/mock_bridge.py`). Engine names in this document come from the source text. Points marked **[open]** are unchecked.
 
 ## Transport
 
-TCP (ADR 0005): der Client lauscht auf Port 47800, die Bridge verbindet.
-Nur Loopback: Bridge und Client binden und verbinden ausschließlich 127.0.0.1. Keine Credentials, keine Authentifizierung im Protokoll.
+TCP (ADR 0005): the client listens on port 47800, the bridge connects.
+Loopback only: bridge and client bind and connect exclusively to 127.0.0.1. No credentials, no authentication in the protocol.
 
 ## Format
 
-Eine Nachricht ist ein JSON-Objekt je Zeile (UTF-8, Zeilenende `\n`). Jede Nachricht hat `protocol_version` (Zahl) und `msg` (Nachrichtenart). Unbekannte Felder werden ignoriert. Fehlt ein optionales Feld, ist der Wert unbekannt (nicht 0); Ausnahme ist das Einheitenfeld `sensors` bei eigenen und verbündeten Einheiten ([Laufzeit-Sensorwerte](#laufzeit-sensorwerte-sensors)).
+A message is one JSON object per line (UTF-8, line end `\n`). Every message has `protocol_version` (number) and `msg` (message type). Unknown fields are ignored. If an optional field is missing, the value is unknown (not 0); the exception is the unit field `sensors` for own and allied units ([runtime sensor values](#runtime-sensor-values-sensors)).
 
-## Versionierung
+## Versioning
 
-`protocol_version` ist eine ganze Zahl (ADR 0008). Neue optionale Felder sind ohne Versionssprung erlaubt; neue Nachrichtenarten, neue Befehlstypen, geänderte oder neue Pflichtfelder und geänderte Bedeutung erhöhen die Version. v2 ergänzt `select`, `command_descs` und den Befehlstyp `cmd`, `status` `accepted` nennt `via`, und `units` fehlt dort, wenn ein Widget übernimmt. v3 ergänzt die Commanderwahl vor Spielbeginn (`commanders`, `commander`). v4 ergänzt Pause (`pause`) und die Wahl der Startposition (`startbox`, `startpos`). v5 ergänzt das Lebenszeichen (`afk`), Fabriken führen `repair` nicht mehr in `orders`. v6 ergänzt die Kontrollgruppen (`group`). v6 ist zu v5, v5 zu v4, v4 zu v3, v3 zu v2 und v2 zu v1 nicht kompatibel, Bridge und Client werden gemeinsam ausgeliefert. Beide lehnen jede andere `protocol_version` ab (Bridge: `error` `bad_version`; Client: Warnung, Nachricht verwerfen). Das Feld `protocol` in `hello` aus v0 entfällt.
+`protocol_version` is an integer (ADR 0008). New optional fields are allowed without a version jump; new message types, new command types, changed or new required fields and changed meaning raise the version. v2 adds `select`, `command_descs` and the command type `cmd`; `status` `accepted` names `via`, and `units` is missing there when a widget takes over. v3 adds the commander choice before the match starts (`commanders`, `commander`). v4 adds pause (`pause`) and the choice of the start position (`startbox`, `startpos`). v5 adds the life sign (`afk`); factories no longer list `repair` in `orders`. v6 adds the control groups (`group`). v6 is not compatible with v5, v5 with v4, v4 with v3, v3 with v2 and v2 with v1; bridge and client are shipped together. Both reject any other `protocol_version` (bridge: `error` `bad_version`; client: warning, discard the message). The field `protocol` in `hello` from v0 is dropped.
 
-## Koordinaten
+## Coordinates
 
-Recoil-Weltkoordinaten in Elmos: y oben, x Ost, z Süd. Positionen sind `[x, y, z]`, `map_size` ist `[x, z]`. Richtungen `dir` sind Radiant, `atan2(x, z)` der Blickrichtung. `facing` bei Gebäuden ist 0 bis 3 (Engine-Ausrichtung); bei 1 und 3 sind die Seiten des Fußabdrucks vertauscht. Umrechnungen in Koordinaten der Anzeige macht allein der Client.
+Recoil world coordinates in elmos: y up, x east, z south. Positions are `[x, y, z]`, `map_size` is `[x, z]`. Directions `dir` are radians, `atan2(x, z)` of the viewing direction. `facing` for buildings is 0 to 3 (engine orientation); for 1 and 3 the sides of the footprint are swapped. Conversions into the coordinates of the display are done solely by the client.
 
-## Überblick
+## Overview
 
-| Richtung | Nachricht | Wann |
+| Direction | Message | When |
 | --- | --- | --- |
-| Bridge → Client | `hello` | erste Nachricht |
-| Bridge → Client | `catalog` | einmal nach `hello`, vor dem ersten `snapshot` |
-| Bridge → Client | `mex_spots` | einmal je Verbindung, sobald verfügbar |
-| Bridge → Client | `game` | nach `hello` und bei jeder Änderung von Phase, Pause, Tempo, Spielende |
-| Bridge → Client | `commanders` | solange der Spieler seinen Commander wählen kann: nach `hello` und bei jeder Änderung; einmal beim Schließen der Wahl |
-| Bridge → Client | `startbox` | solange der Spieler seine Startposition wählen kann: nach `hello` und bei jeder Änderung; einmal beim Schließen der Wahl |
-| Bridge → Client | `snapshot` | etwa 10 je Sekunde |
-| Bridge → Client | `unit_created`, `unit_removed` | wenn eine Einheit in die Sicht kommt oder sie verlässt |
-| Bridge → Client | `events` | im Snapshot-Takt, wenn Ereignisse vorliegen |
-| Bridge → Client | `status` | 1 je Sekunde und als Antwort auf einen angenommenen Befehl |
-| Bridge → Client | `command_descs` | Antwort auf `select`; danach bei jeder Änderung des Befehlskatalogs der Auswahl |
-| Bridge → Client | `error` | Antwort auf eine abgelehnte Client-Zeile |
-| Client → Bridge | `command` | auf Eingabe |
-| Client → Bridge | `select` | bei jeder Änderung der Auswahl |
-| Client → Bridge | `group` | auf Eingabe: Kontrollgruppe setzen, ergänzen, verlassen |
-| Client → Bridge | `commander` | auf Eingabe, solange die Wahl offen ist |
-| Client → Bridge | `startpos` | auf Eingabe, solange die Wahl der Startposition offen ist |
-| Client → Bridge | `pause` | auf Eingabe im laufenden Spiel |
-| Client → Bridge | `afk` | auf echte Nutzereingabe, höchstens alle 2 s |
+| Bridge → Client | `hello` | first message |
+| Bridge → Client | `catalog` | once after `hello`, before the first `snapshot` |
+| Bridge → Client | `mex_spots` | once per connection, as soon as available |
+| Bridge → Client | `game` | after `hello` and on every change of phase, pause, speed, end of game |
+| Bridge → Client | `commanders` | as long as the player can choose their commander: after `hello` and on every change; once when the choice closes |
+| Bridge → Client | `startbox` | as long as the player can choose their start position: after `hello` and on every change; once when the choice closes |
+| Bridge → Client | `snapshot` | about 10 per second |
+| Bridge → Client | `unit_created`, `unit_removed` | when a unit comes into sight or leaves it |
+| Bridge → Client | `events` | at the snapshot rate, when events are present |
+| Bridge → Client | `status` | 1 per second and as the answer to an accepted command |
+| Bridge → Client | `command_descs` | answer to `select`; afterwards on every change of the command catalog of the selection |
+| Bridge → Client | `error` | answer to a rejected client line |
+| Client → Bridge | `command` | on input |
+| Client → Bridge | `select` | on every change of the selection |
+| Client → Bridge | `group` | on input: set, add to or leave a control group |
+| Client → Bridge | `commander` | on input, as long as the choice is open |
+| Client → Bridge | `startpos` | on input, as long as the choice of the start position is open |
+| Client → Bridge | `pause` | on input during a running match |
+| Client → Bridge | `afk` | on real user input, at most every 2 s |
 
-Über `hello` als erste Nachricht und `catalog` vor dem ersten `snapshot` hinaus sagt der Vertrag keine Reihenfolge zu.
+Beyond `hello` as the first message and `catalog` before the first `snapshot`, the contract guarantees no order.
 
-## Sichtregeln
+## Sight rules
 
-Die Bridge gibt nur weiter, was der Spieler im Zero-K-Fenster auch sähe. Sicht heißt: Sicht der eigenen Allianz (`Spring.GetMyAllyTeamID()`).
+The bridge passes on only what the player would also see in the Zero-K window. Sight means: sight of the own alliance (`Spring.GetMyAllyTeamID()`).
 
-| Daten | eigene / verbündete | Gegner in Sicht (`enemy`) | Gegner nur Radar (`radar`) | Gegner ohne Sicht |
+| Data | own / allied | enemy in sight (`enemy`) | enemy radar only (`radar`) | enemy without sight |
 | --- | --- | --- | --- | --- |
-| Einheit, Position, Richtung | ja | ja | `pos` mit Radarfehler der Engine, `dir` 0 | nie |
-| `defid` | ja | ja | nur wenn die Engine den Typ kennt (`GetUnitLosState(...).typed`), sonst `""` | nie |
-| `team` | ja | ja | -1 | nie |
-| `hp` | ja | ja, außer der Einheitentyp verbirgt Schaden (dann fehlt das Feld) | nein | nie |
-| `build` | ja | ja | nein | nie |
-| `queue`, `producing` | nur eigene | nein | nein | nie |
-| Laufzeit-Sensorwerte (Einheit `sensors`) | ja, nur Abweichungen vom Katalog | nie | nie | nie |
-| Sichtraster (`snapshot.sight`) | Sicht, Radar und Störsender der eigenen Allianz | – | – | Gegnerabdeckung nie |
-| `economy` | nur eigenes Team | nein | – | – |
-| Mündungsfeuer | ja | wenn der Mündungsort in Sicht ist | nein | nie |
-| Einschlag | ja, auch im Nebel wie im Zero-K-Fenster | wenn der Einschlagsort in Sicht ist | – | nie |
-| Urheber eines Ereignisses (`unit`) | ja | nur wenn der Urheber selbst in Sicht ist | nie | nie |
+| Unit, position, direction | yes | yes | `pos` with the engine's radar error, `dir` 0 | never |
+| `defid` | yes | yes | only if the engine knows the type (`GetUnitLosState(...).typed`), otherwise `""` | never |
+| `team` | yes | yes | -1 | never |
+| `hp` | yes | yes, except if the unit type hides damage (then the field is missing) | no | never |
+| `build` | yes | yes | no | never |
+| `queue`, `producing` | own only | no | no | never |
+| Runtime sensor values (unit `sensors`) | yes, only deviations from the catalog | never | never | never |
+| Sight grid (`snapshot.sight`) | sight, radar and jammer of the own alliance | – | – | enemy coverage never |
+| `economy` | own team only | no | – | – |
+| Muzzle flash | yes | if the muzzle location is in sight | no | never |
+| Impact | yes, also in the fog as in the Zero-K window | if the impact location is in sight | – | never |
+| Originator of an event (`unit`) | yes | only if the originator itself is in sight | never | never |
 
-Metallpunkte (Kartendaten) und Katalog (Spieldaten) sind öffentlich. Die für Widgets gesperrten Projektil-Abfragen und ihre ungesperrten Umgehungen werden nicht genutzt.
+Metal spots (map data) and catalog (game data) are public. The projectile queries locked for widgets and their unlocked workarounds are not used.
 
-Zuschauer: Die Bridge nimmt keine Befehle an und filtert nach der Sicht von `GetMyAllyTeamID()`; Vollsicht wird nicht unterstützt. Eigene Einheiten (`own`) und `economy` gibt es für Zuschauer nicht.
+Spectators: the bridge accepts no commands and filters by the sight of `GetMyAllyTeamID()`; full sight is not supported. Own units (`own`) and `economy` do not exist for spectators.
 
-## Nachrichten Bridge an Client
+## Messages bridge to client
 
-Die Beispiele sind gekürzt; vollständige Nachrichten stehen in `examples/`.
+The examples are abridged; complete messages are in `examples/`.
 
 ### `hello`
 
@@ -80,38 +80,38 @@ Die Beispiele sind gekürzt; vollständige Nachrichten stehen in `examples/`.
 {"protocol_version":6,"msg":"hello","engine":"Recoil 2026.07.04","game":"Zero-K v1.14.10.3","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}],"sight_grid":{"cell":64,"size":[96,64]}}
 ```
 
-Pflicht: `engine`, `game`, `map` (Strings), `map_size`, `my_team` (-1 bei Zuschauern), `my_ally_team`, `spectator`, `teams`. `teams` enthält alle Teams ohne Gaia mit `id`, `ally_team`, `color` ([r,g,b], 0..1), `name`, `ai`.
+Required: `engine`, `game`, `map` (strings), `map_size`, `my_team` (-1 for spectators), `my_ally_team`, `spectator`, `teams`. `teams` contains all teams without Gaia, with `id`, `ally_team`, `color` ([r,g,b], 0..1), `name`, `ai`.
 
-Opt. `sight_grid`: Raster des Sichtstands (`snapshot.sight`). `cell` ist die Zellgröße in Elmos, das kleinste Vielfache von 32 ab 64, bei dem keine Achse mehr als 128 Zellen hat; `size` ist `[Spalten, Zeilen]`, je `map_size` durch `cell`, aufgerundet. Fehlt es, liefert die Bridge kein Sichtraster.
+Optional `sight_grid`: grid of the sight state (`snapshot.sight`). `cell` is the cell size in elmos, the smallest multiple of 32 from 64 on at which no axis has more than 128 cells; `size` is `[columns, rows]`, each `map_size` divided by `cell`, rounded up. If it is missing, the bridge delivers no sight grid.
 
 ### `catalog`
 
-Statische Daten zu Einheiten- und Waffentypen. Erwartete Größe 50 bis 150 KB [offen]; er muss unter 256 KiB bleiben. Ein voller Sendepuffer lässt nur Snapshots aus, nie den Katalog.
+Static data on unit and weapon types. Expected size 50 to 150 KB [open]; it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.
 
 ```json
 {"protocol_version":6,"msg":"catalog","units":{"shieldcon":{"human":"Convict","metal":120,"energy":120,"buildtime":120,"health":780,"footprint":[32,32],"mobile":true,"builder":true,"factory":false,"extractor":false,"build_range":128,"build_options":["staticmex"],"orders":["move","fight","patrol","stop","repair"],"weapons":[],"rank":2,"commander":false,"aircraft":false,"transport":false}},"weapons":{"shieldraid_laser":{"type":"LaserCannon","aoe":8,"color":[1.0,0.8,0.2]}},"menu":{"staticmex":{"tab":"economy","row":1,"col":1}}}
 ```
 
-`units` (Schlüssel `defid`): alle Typen, die mindestens ein Team bauen kann, dazu die Commander-Typen.
+`units` (key `defid`): all types that at least one team can build, plus the commander types.
 
-| Feld | Inhalt |
+| Field | Content |
 | --- | --- |
-| `human` | Anzeigename |
-| `metal`, `energy`, `buildtime`, `health` | Baukosten, Bauzeit, volle Lebenspunkte |
-| `footprint` | [x, z] in Elmos bei `facing` 0 (`xsize*8`, `zsize*8`) |
-| `mobile`, `builder`, `factory`, `extractor` | beweglich (kein Gebäude), Bauer, Fabrik, Metallextraktor |
-| `build_range` | Bauweite in Elmos |
-| `build_options` | baubare `defid` |
-| `orders` | Befehle, die der Typ annimmt: `move`, `fight`, `patrol` bei `canMove` (auch Fabriken: Sammelpunkt); `attack` mit Waffen und `canAttack`; `repair` bei `canRepair` bzw. Bauer, nie bei Fabriken; `stop` immer |
-| `weapons` | Waffennamen |
-| `rank` (opt.) | Auswahlrang 0 bis 3 wie in Zero-K (`LuaUI/Configs/selection_rank.lua`): `customParams.selection_rank`, sonst Gebäude außer Fabriken 1, mobile Bauer und Fabriken außer Commandern 2, übrige 3 |
-| `commander`, `aircraft`, `transport` (opt.) | Commander (`commtype` oder `dynamic_comm`), Flugzeug (`canFly`), Transporter (`isTransport`) |
-| `sensors` (opt.) | Reichweiten in Elmos laut Spieldaten: `los`, `radar`, `jammer`, `sonar`; Werte 0 entfallen, ohne jeden Wert fehlt das Feld. Es sind Typwerte; Zero-K setzt manche erst im Spiel (gemessen: Commander `dyntrainer_strike_base` mit Radar 1800, laut Spieldaten 0). Abweichungen einzelner eigener und verbündeter Einheiten meldet das Einheitenfeld [`sensors`](#laufzeit-sensorwerte-sensors) |
-| `default_spacing` (opt.) | voreingestellter Bauabstand des Gebäudes in Stufen zu 16 Elmos (`customParams.default_spacing`, ganzzahlig ab 0; 0 ist ein Wert). Fehlt das Feld, gilt wie in Zero-K 4 |
+| `human` | display name |
+| `metal`, `energy`, `buildtime`, `health` | build costs, build time, full hit points |
+| `footprint` | [x, z] in elmos at `facing` 0 (`xsize*8`, `zsize*8`) |
+| `mobile`, `builder`, `factory`, `extractor` | mobile (not a building), builder, factory, metal extractor |
+| `build_range` | build range in elmos |
+| `build_options` | buildable `defid` |
+| `orders` | commands that the type accepts: `move`, `fight`, `patrol` with `canMove` (also factories: rally point); `attack` with weapons and `canAttack`; `repair` with `canRepair` or builders, never for factories; `stop` always |
+| `weapons` | weapon names |
+| `rank` (opt.) | selection rank 0 to 3 as in Zero-K (`LuaUI/Configs/selection_rank.lua`): `customParams.selection_rank`, otherwise buildings except factories 1, mobile builders and factories except commanders 2, the rest 3 |
+| `commander`, `aircraft`, `transport` (opt.) | commander (`commtype` or `dynamic_comm`), aircraft (`canFly`), transporter (`isTransport`) |
+| `sensors` (opt.) | ranges in elmos according to the game data: `los`, `radar`, `jammer`, `sonar`; values 0 are omitted; without any value the field is missing. These are type values; Zero-K sets some only in the game (measured: commander `dyntrainer_strike_base` with radar 1800, according to the game data 0). Deviations of individual own and allied units are reported by the unit field [`sensors`](#runtime-sensor-values-sensors) |
+| `default_spacing` (opt.) | default build spacing of the building in steps of 16 elmos (`customParams.default_spacing`, integer from 0; 0 is a value). If the field is missing, 4 applies as in Zero-K |
 
-`weapons` (Schlüssel Waffenname): `type`, `aoe` (Wirkradius in Elmos), opt. `color` ([r,g,b]).
+`weapons` (key weapon name): `type`, `aoe` (effect radius in elmos), opt. `color` ([r,g,b]).
 
-`menu` (opt.): Reiter und Rasterplatz wie im Chili-Integral-Menü, je `defid` `tab` (`economy`, `defence`, `special`, `factory`, `units_factory`, `units_mobile`), `row`, `col` (ab 1), bei `units_factory` dazu `factory`. Quelle ist `integral_menu_commands_processed.lua`; Ladbarkeit und Feldnamen sind [offen]. Fehlt `menu`, ordnet der Client nach der Reihenfolge von `build_options` in sechs Spalten.
+`menu` (opt.): tab and grid slot as in the Chili integral menu, per `defid` `tab` (`economy`, `defence`, `special`, `factory`, `units_factory`, `units_mobile`), `row`, `col` (from 1), with `units_factory` additionally `factory`. The source is `integral_menu_commands_processed.lua`; loadability and field names are [open]. If `menu` is missing, the client arranges entries by the order of `build_options` in six columns.
 
 ### `mex_spots`
 
@@ -119,7 +119,7 @@ Statische Daten zu Einheiten- und Waffentypen. Erwartete Größe 50 bis 150 KB [
 {"protocol_version":6,"msg":"mex_spots","spots":[[1024.0,95.0,768.0,2.1],[1888.0,80.5,2240.0,1.8]]}
 ```
 
-Je Punkt `[x, y, z, metal]` aus den Game-Rules-Params `mex_*`. Solange diese fehlen, prüft die Bridge jede Sekunde erneut und sendet noch nichts; eine Karte ohne Punkte ergibt eine leere Liste. Ob ein Punkt besetzt ist, ergibt sich nur aus sichtbaren `staticmex`.
+Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as these are missing, the bridge checks again every second and sends nothing yet; a map without points yields an empty list. Whether a point is occupied follows only from visible `staticmex`.
 
 ### `game`
 
@@ -128,98 +128,98 @@ Je Punkt `[x, y, z, metal]` aus den Game-Rules-Params `mex_*`. Solange diese feh
 {"protocol_version":6,"msg":"game","frame":40210,"phase":"over","paused":false,"speed":1.0,"winners":[0],"result":"won"}
 ```
 
-`phase`: `pregame` (vor Spielbeginn), `running`, `over`. Bei `over` opt. `winners` (Ally-Team-IDs) und `result`: `won` (eigenes Ally-Team gewinnt), `lost`, `draw` (Zero-K meldet das Gaia-Ally-Team). Verbindet sich die Bridge erst nach dem Spielende neu, fehlen beide.
+`phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
 
 ### `commanders`
 
-Commanderwahl vor Spielbeginn nach `LuaUI/Widgets/init_startup_info_selector.lua` (Zero-K v1.14.10.3).
+Commander choice before the match starts, according to `LuaUI/Widgets/init_startup_info_selector.lua` (Zero-K v1.14.10.3).
 
 ```json
 {"protocol_version":6,"msg":"commanders","open":true,"options":[{"id":"dyntrainer_assault","name":"Guardian","def":"dyntrainer_assault_base","chassis":"assault"},{"id":"dyntrainer_recon","name":"Recon","def":"dyntrainer_recon_base","chassis":"recon"},{"id":"dyntrainer_strike","name":"Strike","def":"dyntrainer_strike_base","chassis":"strike"},{"id":"dyntrainer_support","name":"Engineer","def":"dyntrainer_support_base","chassis":"support"}],"default":"dyntrainer_strike"}
 {"protocol_version":6,"msg":"commanders","open":false,"options":[]}
 ```
 
-Pflicht: `open`, `options`. Die Wahl ist offen, solange der Spieler kein Zuschauer ist, keine Wiederholung läuft, `phase` = `pregame` gilt und sein Commander noch nicht aufgestellt ist (Team-Rules-Param `commSpawned`), und es mindestens eine Möglichkeit gibt. Bei festem Commander des Teams (`staticcomm`) und in Missionen gibt es keine. Ohne offene Wahl sendet die Bridge nichts; schließt eine gemeldete Wahl, folgt einmal `open` = false mit leerem `options`.
+Required: `open`, `options`. The choice is open as long as the player is not a spectator, no replay is running, `phase` is `pregame` and their commander has not yet been placed (team rules param `commSpawned`), and there is at least one option. With a fixed commander of the team (`staticcomm`) and in missions there is none. Without an open choice the bridge sends nothing; when a reported choice closes, `open` = false with an empty `options` follows once.
 
-Je Möglichkeit (nach `id` sortiert): `id` (Profil-ID aus `WG.ModularCommAPI.GetPlayerCommProfiles`: eigene Commander des Spielers und die Trainer), `name` (Anzeigename ohne Farbcodes), `def` (Einheitentyp im `catalog`), `chassis` (z. B. `assault`, `recon`, `strike`, `support`; leer, wenn unbekannt).
+Per option (sorted by `id`): `id` (profile ID from `WG.ModularCommAPI.GetPlayerCommProfiles`: the player's own commanders and the trainers), `name` (display name without colour codes), `def` (unit type in the `catalog`), `chassis` (e.g. `assault`, `recon`, `strike`, `support`; empty if unknown).
 
-| Feld (opt.) | Inhalt |
+| Field (opt.) | Content |
 | --- | --- |
-| `default` | `id`, die ohne Wahl gilt (`DEFAULT_UNIT` in `start_setup.lua`: `dyntrainer_strike`); fehlt, wenn sie nicht angeboten wird |
-| `chosen` | von den Spielregeln bestätigte Wahl (Team-Rules-Param `commChoice`); fehlt ohne Wahl |
+| `default` | `id` that applies without a choice (`DEFAULT_UNIT` in `start_setup.lua`: `dyntrainer_strike`); missing if it is not offered |
+| `chosen` | choice confirmed by the game rules (team rules param `commChoice`); missing without a choice |
 
 ### `startbox`
 
-Wahl der Startposition vor Spielbeginn. Die Partie verlangt sie nur, wenn der Spielstart die Position von den Spielern wählen lässt (`startPosType` = 2 im Startskript, so startet die Zero-K-Lobby) und die Modoption `fixedstartpos` nicht `1` ist. Sonst, nach Spielbeginn, für Zuschauer und in Wiederholungen kommt keine `startbox`.
+Choice of the start position before the match starts. The match requires it only if the game start lets the players choose the position (`startPosType` = 2 in the start script, as the Zero-K lobby starts it) and the mod option `fixedstartpos` is not `1`. Otherwise, after the start of the match, for spectators and in replays, no `startbox` comes.
 
 ```json
 {"protocol_version":6,"msg":"startbox","open":true,"boxes":[[[0.0,0.0],[2048.0,0.0],[2048.0,2048.0]],[[0.0,0.0],[2048.0,2048.0],[0.0,2048.0]]],"points":[[1024.0,1024.0]],"chosen":[900.0,80.5,1100.0]}
 ```
 
-| Feld | Inhalt |
+| Field | Content |
 | --- | --- |
-| `open` | Pflicht; die Position ist jetzt wählbar |
-| `boxes` | Pflicht; Startfläche des eigenen Teams als Vielecke aus `[x, z]`, je mindestens 3 Ecken; die Fläche ist ihre Vereinigung. Leer bei offener Wahl: keine Fläche bekannt oder keine vorgeschrieben (`shuffleMode` `disable`) |
-| `points` | Pflicht; vom Spiel empfohlene Startpunkte der Fläche als `[x, z]`, auch leer |
-| `chosen` | optional; vom Spiel angenommene eigene Position (`valid_startpos`, `Spring.GetTeamStartPosition`). Fehlt sie bei Spielbeginn, setzt das Spiel den Commander selbst (Zero-K: empfohlener Punkt) |
+| `open` | required; the position can now be chosen |
+| `boxes` | required; start area of the own team as polygons from `[x, z]`, each with at least 3 corners; the area is their union. Empty while the choice is open: no area known or none prescribed (`shuffleMode` `disable`) |
+| `points` | required; start points of the area recommended by the game as `[x, z]`, may also be empty |
+| `chosen` | optional; own position accepted by the game (`valid_startpos`, `Spring.GetTeamStartPosition`). If it is missing at the start of the match, the game sets the commander itself (Zero-K: recommended point) |
 
-Die Bridge meldet `startbox` wie `commanders` nur bei Änderung. Endet die Wahl (Spielbeginn, Zuschauer), kommt einmal `open` = `false` mit leeren `boxes` und `points`. Wie lange die Wahl offen ist, bestimmt der Spielstart: Mit `startPosType` = 2 wartet die Engine, bis alle Spieler bereit sind; Zero-K meldet den Spieler selbst bereit, sobald er eine Position gewählt hat, und startet das Spiel nach einem Countdown; ein Client darf dafür keine feste Dauer annehmen [headless geprüft mit `GameStartDelay=15`: ohne Wahl nach 45 s kein Beginn, Beginn rund 18 s nach der letzten Wahl; `tests/start_check.py`].
+Like `commanders`, the bridge reports `startbox` only on change. When the choice ends (match start, spectators), `open` = `false` follows once with empty `boxes` and `points`. How long the choice stays open is determined by the match start: with `startPosType` = 2 the engine waits until all players are ready; Zero-K marks the player as ready itself as soon as he has chosen a position, and starts the match after a countdown; a client must not assume a fixed duration for this [checked headless with `GameStartDelay=15`: without a choice no start after 45 s, start about 19 s after the first accepted click, a new choice 10 s later does not postpone it; `tests/start_check.py`, timing in the engine run for ZKG-107].
 
-Grenze: Mit `startPosType` = 2 und Modoption `fixedstartpos` = `1` meldet die Bridge keine `startbox`, meldet den Spieler aber auch nicht bereit, und kein Nachrichtentyp tut das. Das Spiel bleibt dann im Vorspiel [headless geprüft: nach 237 s kein Beginn]. Ein Startskript, das über die Bridge gespielt wird, darf beides nicht verbinden.
+Limit: with `startPosType` = 2 and mod option `fixedstartpos` = `1`, the bridge sends no `startbox`, but it also does not mark the player ready, and no message type does that. The game then stays in the pre-game phase [checked headless: no start after 237 s]. A start script that is played via the bridge must not combine both.
 
 ### `snapshot`
 
-Vollständiger Sichtstand: was fehlt, ist nicht mehr sichtbar.
+Complete sight state: what is missing is no longer visible.
 
 ```json
 {"protocol_version":6,"msg":"snapshot","frame":5400,"economy":{"metal":{"current":212.5,"storage":500,"income":4.2,"expense":3.1,"pull":5.0},"energy":{"current":340.0,"storage":500,"income":6.0,"expense":4.8,"pull":6.5}},"units":[{"id":140,"defid":"factoryshield","team":0,"pos":[1008.0,50.0,3200.0],"dir":0.0,"visibility":"own","hp":1.0,"queue":[{"def":"shieldcon","count":1},{"def":"shieldraid","count":4}],"producing":{"def":"shieldcon","build":0.35}},{"id":233,"defid":"","team":-1,"pos":[2400.0,0.0,2100.0],"dir":0.0,"visibility":"radar"}]}
 ```
 
-Pflicht: `frame`, `units`. Opt. `economy` (nur eigenes Team; `metal` und `energy` mit `current`, `storage`, `income`, `expense`, `pull` aus `GetTeamResources`; ob `income` das Overdrive-Metall enthält, ist [offen]).
+Required: `frame`, `units`. Optional `economy` (own team only; `metal` and `energy` with `current`, `storage`, `income`, `expense`, `pull` from `GetTeamResources`; whether `income` contains the overdrive metal is [open]).
 
-Einheit, Pflicht: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`, `enemy`, `radar`). Optional nach den Sichtregeln:
+Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`, `enemy`, `radar`). Optional according to the sight rules:
 
-| Feld | Inhalt |
+| Field | Content |
 | --- | --- |
-| `hp` | Lebensanteil 0..1, zwei Nachkommastellen |
-| `build` | Baufortschritt 0..1, nur solange im Bau |
-| `queue` | nur eigene Fabriken: `{def, count}` in Reihenfolge, gleiche Nachbarn zusammengefasst |
-| `producing` | nur eigene Fabriken mit laufendem Bau: `{def, build}` |
-| `group` | nur eigene: Kontrollgruppe 0 bis 9 der Engine (`Spring.GetUnitGroup`); ohne Gruppe fehlt das Feld |
-| `idle` | nur eigene, nur `true`: fertig und ohne Befehl (`Spring.GetUnitCommandCount` = 0), Fabriken ohne Bauschlange; sonst fehlt das Feld |
-| `sensors` | nur eigene und verbündete, nur bei Abweichung vom Katalog: [Laufzeit-Sensorwerte](#laufzeit-sensorwerte-sensors) |
+| `hp` | health fraction 0..1, two decimal places |
+| `build` | build progress 0..1, only while under construction |
+| `queue` | own factories only: `{def, count}` in order, identical neighbours combined |
+| `producing` | own factories only with a running build: `{def, build}` |
+| `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |
+| `idle` | own only, only `true`: finished and without a command (`Spring.GetUnitCommandCount` = 0), factories without build queue; otherwise the field is missing |
+| `sensors` | own and allied only, only on deviation from the catalog: [runtime sensor values](#runtime-sensor-values-sensors) |
 
-#### Laufzeit-Sensorwerte `sensors`
+#### Runtime sensor values `sensors`
 
 ```json
 {"protocol_version":6,"msg":"snapshot","frame":5412,"units":[{"id":101,"defid":"dyntrainer_strike_base","team":0,"pos":[898.0,52.1,3314.0],"dir":1.57,"visibility":"own","hp":0.82,"sensors":{"radar":1800}}]}
 ```
 
-Reichweiten in Elmos, wie die Engine sie für diese Einheit gerade führt (`Spring.GetUnitSensorRadius`: `los`, `radar`, `radarJammer` als `jammer`, `sonar`). Verglichen wird mit `sensors` des Katalogeintrags zu `defid`; ein fehlender Eintrag oder Schlüssel zählt als 0, Unterschiede unter 1 Elmo zählen nicht. Das Feld enthält nur die abweichenden Schlüssel, mindestens einen; 0 heißt: zur Zeit kein Sensor dieser Art.
+Ranges in elmos, as the engine currently has them for this unit (`Spring.GetUnitSensorRadius`: `los`, `radar`, `radarJammer` as `jammer`, `sonar`). It is compared with `sensors` of the catalog entry for `defid`; a missing entry or key counts as 0; differences below 1 elmo do not count. The field contains only the deviating keys, at least one; 0 means: currently no sensor of this kind.
 
-Für den Client gilt je Sensor einer eigenen oder verbündeten Einheit: der Wert aus `sensors`, sonst der aus dem Katalog. Jeder Einheiteneintrag (`snapshot`, `unit_created`) ist vollständig und ersetzt den vorigen, nichts wird zusammengeführt. **Eine entfallene Abweichung erkennt der Client daran, dass der Schlüssel oder das ganze Feld im Eintrag fehlt**; ab diesem Eintrag gilt wieder der Katalogwert. Eine eigene Meldung dafür gibt es nicht. Bei `enemy` und `radar` kommt das Feld nie vor, auch nicht für Zuschauer; dort sagt sein Fehlen nichts über die Einheit.
+For the client, for each sensor of an own or allied unit: the value from `sensors`, otherwise the one from the catalog. Every unit entry (`snapshot`, `unit_created`) is complete and replaces the previous one; nothing is merged. **The client recognises a dropped deviation by the key or the whole field being missing in the entry**; from this entry on, the catalog value applies again. There is no separate message for it. For `enemy` and `radar` the field never occurs, also not for spectators; there its absence says nothing about the unit.
 
-Die Bridge fragt jede Einheit höchstens einmal je Sekunde ab: Die nächste Runde über alle eigenen und verbündeten Einheiten beginnt frühestens 1 s nach dem Ende der vorigen, verteilt auf mehrere Updates (Anteil am Zeitbudget der Abtastung, `docs/measurements.md`). Änderungen kommen deshalb verzögert an (mindestens bis zur nächsten Runde, bei vielen Einheiten länger). Bis zur ersten Abfrage, also kurz nach Erscheinen einer Einheit und nach jedem Reconnect, fehlt das Feld auch bei abweichender Einheit; der Client nimmt so lange den Katalogwert.
+The bridge queries each unit at most once per second: the next round over all own and allied units begins at the earliest 1 s after the end of the previous one, distributed over several updates (share of the time budget of the sampling, `docs/measurements.md`). Changes therefore arrive delayed (at least until the next round, with many units longer). Until the first query, i.e. shortly after a unit appears and after each reconnect, the field is missing even for a deviating unit; the client takes the catalog value meanwhile.
 
-#### Sichtraster `sight`
+#### Sight grid `sight`
 
 ```json
 {"protocol_version":6,"msg":"snapshot","frame":5409,"units":[],"sight":{"rows":[[12,"AAJJbbAA"],[13,"AJbbbbJA"]],"full":false}}
 ```
 
-Opt. `sight`: Abdeckung der eigenen Allianz im Raster `hello.sight_grid`. `rows` enthält `[Zeile, Text]` in aufsteigender Folge; Zeile 0 liegt am Nordrand (z = 0), Spalte 0 am Westrand. (Das Beispiel ist gekürzt: eine echte Zeile hat `ceil(Spalten / 2)` Zeichen.) Jedes Zeichen aus `A–Z a–z 0–9 + /` steht für zwei Zellen: Stelle im Alphabet = 8 × westliche Zelle + östliche Zelle; bei ungerader Spaltenzahl ist die letzte östliche Zelle 0. Zellwert (Bits): 1 in Sicht, 2 von Radar erfasst, 4 im eigenen Störsender; gemessen in der Zellmitte am Boden (y = 0).
+Optional `sight`: coverage of the own alliance in the grid `hello.sight_grid`. `rows` contains `[row, text]` in ascending order; row 0 lies at the north edge (z = 0), column 0 at the west edge. (The example is shortened: a real row has `ceil(columns / 2)` characters.) Each character from `A–Z a–z 0–9 + /` stands for two cells: position in the alphabet = 8 × western cell + eastern cell; with an odd number of columns the last eastern cell is 0. Cell value (bits): 1 in sight, 2 detected by radar, 4 in our own jammer; measured at the cell centre on the ground (y = 0).
 
-`full` `true`: alle Zeilen, der Client ersetzt seinen Stand. Das ist je Verbindung die erste Meldung mit `sight` (auch nach jedem Reconnect). `full` `false`: nur geänderte Zeilen, der Rest gilt weiter. Höchstens eine Meldung je 0,25 s und nur bei Änderung; die Zeilen eines Standes können bis zu einem Durchgang (etwa 0,25 s) auseinanderliegen. Ein Snapshot ohne `sight` heißt: unverändert. Bis zum ersten vollen Raster ist die Abdeckung unbekannt. Wechselt ein Zuschauer die Allianz, folgt erneut ein volles Raster; `sight_grid` bleibt. **[offen]** für Teil 2: `hello` wird dabei nicht neu gesendet, `my_ally_team` bleibt der Wert vom Verbindungsaufbau und ist dann veraltet.
+`full` `true`: all rows, the client replaces its state. This is per connection the first message with `sight` (also after each reconnect). `full` `false`: only changed rows, the rest still applies. At most one message per 0.25 s and only on change; the rows of one state may lie up to one pass (about 0.25 s) apart. A snapshot without `sight` means: unchanged. Until the first full grid, the coverage is unknown. If a spectator changes alliance, a full grid follows again; `sight_grid` remains. **[open]** for part 2: `hello` is not sent again then, `my_ally_team` stays the value from connection setup and is then outdated.
 
-Die Bridge fragt `Spring.GetPositionLosState` immer mit dem eigenen Ally-Team; ohne Argument meldet die Engine einem Zuschauer mit Vollsicht überall alles. Ihre Werte (Recoil 2026.11.06, `tests/couple_run.py sight`): (in Sicht oder Radar, in Sicht, von Radar erfasst, im Störsender) für das gefragte Ally-Team; ein gegnerischer Störsender erscheint nicht und nimmt der eigenen Radarabdeckung nichts. Die Radarfläche ist nicht überall der volle Kreis aus `sensors`. „Schon erkundet“ ist nicht Teil des Protokolls; der Client kann es aus Bit 1 sammeln.
+The bridge always queries `Spring.GetPositionLosState` with the own ally team; without an argument the engine reports everything everywhere to a spectator with full sight. Its values (Recoil 2026.11.06, `tests/couple_run.py sight`): (in sight or radar, in sight, detected by radar, in jammer) for the queried ally team; an enemy jammer does not appear and takes nothing from our own radar coverage. The radar area is not everywhere the full circle from `sensors`. "Already explored" is not part of the protocol; the client can collect it from bit 1.
 
-Die Bridge darf ab 200 Einheiten auf 5 Snapshots je Sekunde zurückgehen; der Client verlässt sich nicht auf eine feste Rate.
+The bridge may drop to 5 snapshots per second from 200 units; the client does not rely on a fixed rate.
 
 ### `unit_created`, `unit_removed`
 
-`unit_created`: `frame`, `unit` (wie Einheit im Snapshot). Die Einheit kommt in die Sicht (gebaut oder aufgedeckt).
+`unit_created`: `frame`, `unit` (like the unit in the snapshot). The unit comes into sight (built or uncovered).
 
-`unit_removed`: `frame`, `id`, opt. `reason`. `reason` ist `destroyed`, wenn die Engine die Zerstörung meldete **und** die Einheit in diesem Moment eigen, verbündet oder in Sicht war; sonst fehlt es (verdeckt, Radar verloren, unbekannt).
+`unit_removed`: `frame`, `id`, opt. `reason`. `reason` is `destroyed` if the engine reported the destruction **and** the unit was own, allied or in sight at that moment; otherwise it is missing (hidden, radar lost, unknown).
 
 ### `events`
 
@@ -227,67 +227,67 @@ Die Bridge darf ab 200 Einheiten auf 5 Snapshots je Sekunde zurückgehen; der Cl
 {"protocol_version":6,"msg":"events","frame":5402,"events":[{"k":"muzzle","pos":[1200.0,60.0,3100.0],"weapon":"shieldraid_laser","unit":312},{"k":"impact","pos":[1350.0,48.0,2990.0],"weapon":"shieldraid_laser"}],"dropped":0}
 ```
 
-Nur Mündungsfeuer (`k` = `muzzle`) und Einschlag (`impact`), keine Geschossbahnen. Je Ereignis `k`, `pos`, `weapon`, opt. `unit` (Urheber, nur nach den Sichtregeln; die Bridge prüft das selbst, weil das Zero-K-Gadget auch die ID eines unsichtbaren Gegners liefert). Die Orte filtert das Gadget (verbündeter Urheber oder Ort in Sicht); eigene Einschläge erscheinen deshalb auch im Nebel. Höchstens 256 Ereignisse je Nachricht; `dropped` zählt verworfene (Mündungen zuerst). Ereignisse aus Zeiten mit vollem Sendepuffer werden nicht nachgeholt. Nicht jede Waffe löst Ereignisse aus [offen].
+Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not delivered later. Not every weapon triggers events [open].
 
 ### `command_descs`
 
-Befehls- und Zustandskatalog der gespiegelten Auswahl aus der Engine (`GetUnitCmdDescs` je Einheit) samt den widgeteigenen Knöpfen aus `widgetHandler.customCommands`. Die Bridge sendet ihn als Antwort auf `select`, prüft ihn danach alle 0,5 s und sendet nur bei Änderung. Ohne gewählte eigene Einheit ist `commands` leer.
+Command and state catalog of the mirrored selection from the engine (`GetUnitCmdDescs` per unit) including the widget-own buttons from `widgetHandler.customCommands`. The bridge sends it as an answer to `select`, checks it afterwards every 0.5 s and sends only on change. Without a selected own unit, `commands` is empty.
 
 ```json
 {"protocol_version":6,"msg":"command_descs","frame":5400,"units":[101],"commands":[{"id":34220,"name":"Priority","action":"priority","type":"icon_mode","tooltip":"Priority","hidden":false,"disabled":false,"source":"unit","units":[101],"states":["Low Priority","Normal Priority","High Priority"],"value":1,"mixed":false},{"id":10001,"name":"Retreat Zone","action":"sethaven","type":"icon_map","tooltip":"Retreat Zone","hidden":false,"disabled":false,"source":"widget","units":[101]}]}
 ```
 
-Pflicht: `frame`, `units` (gespiegelte eigene Einheiten), `commands`. Je Befehl:
+Required: `frame`, `units` (mirrored own units), `commands`. Per command:
 
-| Feld | Inhalt |
+| Field | Content |
 | --- | --- |
-| `id` | Befehls-ID (Engine bzw. Zero-K), ab 0; Bauaufträge (negative IDs) fehlen, sie stehen im Katalog |
-| `name`, `action`, `tooltip` | Texte der Befehlsbeschreibung ohne Farbcodes, höchstens 256 Bytes |
-| `type` | Art aus `CMDTYPE` in Kleinbuchstaben (z. B. `icon_mode`, `icon_map`, `icon_unit`), sonst `unknown` |
-| `hidden` | Zero-K zeigt den Knopf nicht |
-| `disabled` | keine Einheit hat ihn aktiv |
-| `source` | `unit` (an den Einheiten) oder `widget` (widgeteigen, gilt der ganzen Auswahl) |
-| `units` | Einheiten, die den Befehl anbieten |
-| `states`, `value`, `mixed` | nur Zustandsbefehle: Texte je Zustand, Wert der ersten Einheit (0-basiert), `mixed` bei abweichenden Werten |
+| `id` | command ID (engine resp. Zero-K), from 0; build orders (negative IDs) are missing, they are in the catalog |
+| `name`, `action`, `tooltip` | texts of the command description without colour codes, at most 256 bytes |
+| `type` | kind from `CMDTYPE` in lower case (e.g. `icon_mode`, `icon_map`, `icon_unit`), otherwise `unknown` |
+| `hidden` | Zero-K does not show the button |
+| `disabled` | no unit has it active |
+| `source` | `unit` (on the units) or `widget` (widget-own, applies to the whole selection) |
+| `units` | units that offer the command |
+| `states`, `value`, `mixed` | state commands only: texts per state, value of the first unit (0-based), `mixed` for deviating values |
 
-Höchstens 128 Befehle je Meldung. Texte stammen aus dem Spiel; der Client behandelt sie als Daten.
+At most 128 commands per message. Texts come from the game; the client treats them as data.
 
-### `status` und `error`
+### `status` and `error`
 
-`status`: `text`; opt. `frame`, `command_id`. Antwort auf einen angenommenen Befehl: `text` = `accepted`, `command_id`, `via`, opt. `skipped` (übergangene IDs), bei `build` opt. `pos` (eingerastete Bauposition). Je nach `via` genau eines der Zählfelder:
+`status`: `text`; opt. `frame`, `command_id`. Answer to an accepted command: `text` = `accepted`, `command_id`, `via`, opt. `skipped` (skipped IDs), for `build` opt. `pos` (snapped build position). Depending on `via` exactly one of the counting fields:
 
-| `via` | Zählfeld | Bedeutung |
+| `via` | Counting field | Meaning |
 | --- | --- | --- |
-| `engine` | `units` | Anzahl Einheiten, für die die Engine den Befehl der Bridge angenommen hat |
-| `widget` | `offered` | ein Widget hat den Befehl in `CommandNotify` übernommen; angeboten wurde er für so viele Einheiten. Welche davon etwas erhielten, ob überhaupt eine und wann, ist unbekannt. Beispiel: `cmd_mex_placement.lua` übernimmt einen Mex auch dann, wenn kein Platz bebaubar ist (etwa auf einem früher gesehenen Gegner-Mex außer Sicht); der Anzeigeclient verwirft sein Ziel, wenn dort nichts entsteht, es älter als 20 s ist und die Einheit stillsteht |
+| `engine` | `units` | number of units for which the engine accepted the command of the bridge |
+| `widget` | `offered` | a widget took over the command in `CommandNotify`; it was offered for this many units. Which of them received anything, whether any at all and when, is unknown. Example: `cmd_mex_placement.lua` takes over a mex even when no place is buildable (for example on an earlier seen enemy mex out of sight); the display client discards its target if nothing is created there, it is older than 20 s and the unit stands still |
 
 ```json
 {"protocol_version":6,"msg":"status","text":"accepted","command_id":"g1764180000-8","frame":5400,"via":"engine","units":1,"pos":[1888.0,80.5,2240.0]}
 ```
 
-`error`: `code`, `text`; opt. `command_id`, wenn er sich auf einen Befehl bezieht.
+`error`: `code`, `text`; opt. `command_id`, if it refers to a command.
 
-## Nachricht Client an Bridge: `command`
+## Message client to bridge: `command`
 
-Gemeinsame Pflichtfelder: `id`, `seq`, `type`, `units` (Liste eigener Einheiten-IDs, 1 bis 256, ganze Zahlen ab 0, ohne Doppelte). Opt. `queue` (bool, Vorgabe false): an die vorhandenen Befehle anhängen statt sie ersetzen (Shift).
+Common required fields: `id`, `seq`, `type`, `units` (list of own unit IDs, 1 to 256, integers from 0, without duplicates). Opt. `queue` (bool, default false): append to the existing commands instead of replacing them (Shift).
 
-| `type` | Pflichtfelder | Engine-Befehl | Bedingung je Einheit |
+| `type` | Required fields | Engine command | Condition per unit |
 | --- | --- | --- | --- |
 | `move` | `target` | `CMD.MOVE {x,y,z}` | `move` in `orders` |
 | `fight` | `target` | `CMD.FIGHT {x,y,z}` | `fight` in `orders` |
 | `patrol` | `target` | `CMD.PATROL {x,y,z}` | `patrol` in `orders` |
-| `attack` | genau eines von `target_unit`, `target` | `CMD.ATTACK {unitID}` bzw. `{x,y,z}` (Bodenangriff) | `attack` in `orders` |
+| `attack` | exactly one of `target_unit`, `target` | `CMD.ATTACK {unitID}` resp. `{x,y,z}` (ground attack) | `attack` in `orders` |
 | `stop` | – | `CMD.STOP {}` | – |
 | `repair` | `target_unit` | `CMD.REPAIR {unitID}` | `repair` in `orders` |
-| `build` | `def`, `target`; opt. `facing` (0..3, Vorgabe 0) | `-unitDefID {x,y,z,facing}` | keine Fabrik, `def` in `build_options` |
-| `factory` | `def`; opt. `count` (1..100, Vorgabe 1), `remove`, `front`, `behind` (bool) | `-unitDefID {}` mit Optionen; `behind`: `CMD.INSERT {1, -unitDefID, 0}` | Fabrik, `def` in `build_options` |
-| `cmd` | `cmd` (Befehls-ID ab 0); opt. `params` (höchstens 8 endliche Zahlen), `alt`, `ctrl`, `meta`, `right`, `more` (bool) | `cmd params` mit Optionen | Befehl an der Einheit vorhanden und nicht `disabled`; widgeteigen: jede eigene Einheit |
+| `build` | `def`, `target`; opt. `facing` (0..3, default 0) | `-unitDefID {x,y,z,facing}` | no factory, `def` in `build_options` |
+| `factory` | `def`; opt. `count` (1..100, default 1), `remove`, `front`, `behind` (bool) | `-unitDefID {}` with options; `behind`: `CMD.INSERT {1, -unitDefID, 0}` | factory, `def` in `build_options` |
+| `cmd` | `cmd` (command ID from 0); opt. `params` (at most 8 finite numbers), `alt`, `ctrl`, `meta`, `right`, `more` (bool) | `cmd params` with options | command present on the unit and not `disabled`; widget-own: every own unit |
 
-`move`, `fight`, `patrol`, `attack` und `repair` haben zusätzlich opt. `right` (bool, Vorgabe false): Der Befehl kommt aus einem Rechtsklick auf die Karte (Klick oder gezogene Linie), nicht aus einem Befehlsknopf mit Linksklick. Die Bridge setzt dann das right-Optionsbit; ZK-Widgets werten es aus. Beispiel `cmd_no_duplicate_orders.lua`: Ein zweiter Rechtsklick auf dieselbe Baustelle oder denselben Gegner ersetzt den laufenden Befehl nicht, die Antwort nennt dann `via: widget`.
+`move`, `fight`, `patrol`, `attack` and `repair` additionally have opt. `right` (bool, default false): the command comes from a right click on the map (click or drawn line), not from a command button with a left click. The bridge then sets the right option bit; Zero-K widgets evaluate it. Example `cmd_no_duplicate_orders.lua`: a second right click on the same construction site or the same enemy does not replace the running command; the answer then names `via: widget`.
 
-Felder, die der `type` nicht nennt, werden ignoriert.
+Fields that the `type` does not name are ignored.
 
-`cmd` führt jeden Befehl aus `command_descs` aus. Bei Zustandsbefehlen (`states`) ist `params` genau `[Zielwert]` (0 bis Anzahl-1), ein absoluter Wert; `alt`, `ctrl`, `meta`, `right` sind dann verboten (`bad_value`). Wiederholtes Senden desselben Werts ändert nichts. Bei anderen Befehlen gibt die Bridge `params` unverändert weiter; sie prüft Bedeutung und Anzahl nicht, außer bei Befehlen mit Einheitenziel (`icon_unit...`) mit genau einem Parameter: Ist er eine mögliche Einheiten-ID (ganze Zahl ab 0 und unter `Game.maxUnits` der Engine; der Mock rechnet mit 32000), muss er eine eigene, verbündete, gesehene oder per Radar erfasste Einheit bezeichnen (`bad_target_unit`). Andere Werte gehen unverändert weiter.
+`cmd` executes every command from `command_descs`. For state commands (`states`), `params` is exactly `[target value]` (0 to number-of-states minus 1), an absolute value; `alt`, `ctrl`, `meta`, `right` are then forbidden (`bad_value`). Sending the same value repeatedly changes nothing. For other commands the bridge passes `params` on unchanged; it does not check meaning and number, except for commands with a unit target (`icon_unit...`) with exactly one parameter: if it is a possible unit ID (integer from 0 and below the engine's `Game.maxUnits`; the mock assumes 32000), it must designate an own, allied, seen or radar-detected unit (`bad_target_unit`). Other values pass on unchanged.
 
 Two commands have no button and are accepted by `cmd` although no unit lists them (new optional field `more`, no version change):
 
@@ -301,133 +301,133 @@ Two commands have no button and are accepted by `cmd` although no unit lists the
 {"protocol_version":6,"msg":"command","id":"g1764180000-11","seq":11,"type":"cmd","units":[101],"cmd":34220,"params":[2]}
 ```
 
-## Nachricht Client an Bridge: `select`
+## Message client to bridge: `select`
 
 ```json
 {"protocol_version":6,"msg":"select","units":[101,140]}
 ```
 
-`units`: 0 bis 256 verschiedene ganze Zahlen ab 0, vollständige Auswahl des Clients. Die Bridge spiegelt die eigenen lebenden Einheiten daraus in die Engine-Auswahl (andere übergeht sie) und antwortet mit `command_descs`. `select` hat weder `id` noch `seq`; Fehler (`bad_units`, `not_running` bei Zuschauern) kommen ohne `command_id` und lassen die bisherige Spiegelung bestehen. Widgets dürfen die Auswahl dabei ändern (z. B. Rangfilter); die Bridge setzt sie danach erneut. Den Rangfilter von Zero-K wendet deshalb der Client selbst an, bevor er `select` sendet.
+`units`: 0 to 256 distinct integers from 0, the complete selection of the client. The bridge mirrors the own living units from it into the engine selection (it skips others) and answers with `command_descs`. `select` has neither `id` nor `seq`; errors (`bad_units`, `not_running` for spectators) come without `command_id` and leave the previous mirroring in place. Widgets may change the selection in the process (e.g. a rank filter); the bridge then sets it again. Zero-K's rank filter is therefore applied by the client itself before it sends `select`.
 
-## Nachricht Client an Bridge: `group`
+## Message client to bridge: `group`
 
 ```json
 {"protocol_version":6,"msg":"group","units":[101,140],"group":1,"add":false}
 ```
 
-Verwaltet die Kontrollgruppen der Engine (`Spring.SetUnitGroup`); sie bleiben der einzige Stand, auch Zero-K-Widgets ändern sie (`unit_start_state.lua`: Fabrikgruppe nur mit der ZK-Option «Inherit Factory Control Group»; Umbau behält die Gruppe). `group`: ganze Zahl von -1 bis 9. `add`: bool. `units`: bis 256 verschiedene ganze Zahlen ab 0; leer nur bei `group` ab 0 mit `add` = `false`. Wirkung auf die eigenen lebenden Einheiten aus `units`, andere übergeht die Bridge:
+Manages the control groups of the engine (`Spring.SetUnitGroup`); they remain the only state, Zero-K widgets also change them (`unit_start_state.lua`: factory group only with the ZK option «Inherit Factory Control Group»; a conversion keeps the group). `group`: integer from -1 to 9. `add`: bool. `units`: up to 256 distinct integers from 0; empty only for `group` from 0 with `add` = `false`. Effect on the own living units from `units`; the bridge skips others:
 
-| `group` | `add` | Wirkung |
+| `group` | `add` | Effect |
 | --- | --- | --- |
-| 0..9 | `false` | Die Gruppe besteht danach genau aus `units`: Bisherige Mitglieder verlassen sie; leere Liste löscht die Gruppe |
-| 0..9 | `true` | `units` kommen dazu |
-| -1 | beliebig | `units` verlassen ihre Gruppe |
+| 0..9 | `false` | the group then consists exactly of `units`: previous members leave it; an empty list deletes the group |
+| 0..9 | `true` | `units` are added |
+| -1 | any | `units` leave their group |
 
-Eine Einheit ist in höchstens einer Gruppe. Weder `id` noch `seq`. Eine angenommene Zeile bekommt keine eigene Antwort: Bestätigt ist sie mit dem Einheitenfeld `group` der nächsten Snapshots. Die Auswahl ändert sich nicht; eine Gruppe wählt der Client über `select`. Fehler in dieser Reihenfolge: `not_running` (Zuschauer), `bad_param` (`group`, `add`), `bad_units`; abgelehnte Zeilen ändern nichts. Mehr als 256 Einheiten sendet der Client in mehreren Zeilen, ab der zweiten mit `add` = `true`.
+A unit is in at most one group. Neither `id` nor `seq`. An accepted line gets no answer of its own: it is confirmed by the unit field `group` of the next snapshots. The selection does not change; the client selects a group via `select`. Errors in this order: `not_running` (spectator), `bad_param` (`group`, `add`), `bad_units`; rejected lines change nothing. The client sends more than 256 units in several lines, from the second one with `add` = `true`.
 
-## Nachricht Client an Bridge: `commander`
+## Message client to bridge: `commander`
 
 ```json
 {"protocol_version":6,"msg":"commander","commander":"dyntrainer_recon"}
 ```
 
-Wählt den Commander des eigenen Spielers; `commander` ist eine `id` aus `commanders.options`. Die Bridge sendet wie das Zero-K-Widget die Nachricht `customcomm:<id>` an die Spielregeln (`SendLuaRulesMsg`, wirkt nur für den Absender) und die Chatzeile `I choose: <name>!` an die Verbündeten. Weder `id` noch `seq`. Eine angenommene Wahl bekommt keine eigene Antwort: Bestätigt ist sie, sobald `commanders.chosen` sie nennt. Neu wählen ist erlaubt, solange die Wahl offen ist. Fehler: `no_choice` (Wahl nicht offen, Zuschauer), `bad_commander` (keine angebotene `id`).
+Chooses the commander of the own player; `commander` is an `id` from `commanders.options`. The bridge sends, like the Zero-K widget, the message `customcomm:<id>` to the game rules (`SendLuaRulesMsg`, effective only for the sender) and the chat line `I choose: <name>!` to the allies. Neither `id` nor `seq`. An accepted choice gets no answer of its own: it is confirmed as soon as `commanders.chosen` names it. Choosing again is allowed as long as the choice is open. Errors: `no_choice` (choice not open, spectator), `bad_commander` (no offered `id`).
 
-## Nachricht Client an Bridge: `startpos`
+## Message client to bridge: `startpos`
 
 ```json
 {"protocol_version":6,"msg":"startpos","target":[900.0,0.0,1100.0]}
 ```
 
-Setzt die Startposition des eigenen Teams. `target`: drei endliche Zahlen, x und z innerhalb der Karte; y ersetzt die Bridge durch die Geländehöhe. Die Bridge gibt die Position mit `Spring.RequestStartPosition(x, y, z, false)` an die Engine. Weder `id` noch `seq`. Eine angenommene Zeile bekommt keine eigene Antwort: Bestätigt ist die Position, sobald `startbox.chosen` sie nennt. Liegt sie außerhalb der Startfläche, verwerfen die Spielregeln sie ohne Antwort, `chosen` bleibt dann unverändert. Neu wählen ist erlaubt, solange die Wahl offen ist; dieselbe Position mehrfach zu senden ändert nichts. Fehler: `no_choice` (Wahl nicht offen), `bad_target`.
+Sets the start position of the own team. `target`: three finite numbers, x and z within the map; y is replaced by the bridge with the terrain height. The bridge passes the position to the engine with `Spring.RequestStartPosition(x, y, z, false)`. Neither `id` nor `seq`. An accepted line gets no answer of its own: it is confirmed as soon as `startbox.chosen` names it. If it lies outside the start area, the game rules discard it without answer, `chosen` then stays unchanged. Choosing again is allowed as long as the choice is open; sending the same position several times changes nothing. Errors: `no_choice` (choice not open), `bad_target`.
 
-## Nachricht Client an Bridge: `pause`
+## Message client to bridge: `pause`
 
 ```json
 {"protocol_version":6,"msg":"pause","paused":true}
 ```
 
-Hält das Spiel an (`true`) oder lässt es weiterlaufen (`false`), wie die Pausetaste im Zero-K-Fenster (`Spring.SendCommands("pause 1"` bzw. `"pause 0")`). Der Wert ist absolut: Wiederholtes Senden desselben Werts ändert nichts. Weder `id` noch `seq`. Eine angenommene Zeile bekommt keine eigene Antwort: Bestätigt ist sie, sobald `game.paused` den Wert nennt; das gilt auch für eine Pause, die andere ausgelöst haben. Lehnt der Spielserver ab, bleibt `game.paused` unverändert. Nur bei `phase` = `running` und nicht als Zuschauer, sonst `not_running`; ist `paused` kein bool, `bad_param`. Während der Pause meldet die Bridge weiter und nimmt Befehle an.
+Pauses the game (`true`) or lets it continue (`false`), like the pause key in the Zero-K window (`Spring.SendCommands("pause 1"` resp. `"pause 0")`). The value is absolute: sending the same value repeatedly changes nothing. Neither `id` nor `seq`. An accepted line gets no answer of its own: it is confirmed as soon as `game.paused` names the value; this also applies to a pause that others triggered. If the game server rejects it, `game.paused` stays unchanged. Only with `phase` = `running` and not as a spectator, otherwise `not_running`; if `paused` is not a bool, `bad_param`. During the pause the bridge keeps reporting and accepts commands.
 
-## Nachricht Client an Bridge: `afk`
+## Message client to bridge: `afk`
 
 ```json
 {"protocol_version":6,"msg":"afk"}
 ```
 
-Lebenszeichen für den Lag-Monitor von Zero-K: Eingaben im Anzeigeclient sieht die Engine nicht, ohne Meldung gilt der Spieler nach 38 Spielsekunden als abwesend (`game_lagmonitor.lua`, PlayerRulesParam `lagmonitor_lagging`; nur wenn die Partie die Abwesenheitserkennung nutzt). Die Bridge sendet dafür wie `api_lag_monitor.lua` `Spring.SendLuaRulesMsg("AFK" .. Spring.GetGameSeconds())`, je Spielsekunde höchstens einmal. Weder `id` noch `seq`, keine Antwort und kein Fehler, auch vor Spielbeginn, in der Pause und als Zuschauer.
+Life sign for the Zero-K lag monitor: the engine does not see inputs in the display client; without a message the player counts as absent after 38 game seconds (`game_lagmonitor.lua`, PlayerRulesParam `lagmonitor_lagging`; only if the match uses absence detection). The bridge sends for this, like `api_lag_monitor.lua`, `Spring.SendLuaRulesMsg("AFK" .. Spring.GetGameSeconds())`, at most once per game second. Neither `id` nor `seq`, no answer and no error, also before the match starts, during the pause and as a spectator.
 
-Der Client sendet `afk` nur auf eine echte Nutzereingabe (Taste oder Maustaste gedrückt, auch Wiederholung beim Halten; Mausrad; Mausbewegung mit Weg; Trackpad-Geste) und höchstens alle 2 s. Ohne Eingabe sendet er nichts, auch nichts Zurückgehaltenes: kein Dauertakt.
+The client sends `afk` only on real user input (key or mouse button pressed, also repetition while held; mouse wheel; mouse movement with distance; trackpad gesture) and at most every 2 s. Without input it sends nothing, also nothing held back: no continuous clock.
 
-## Befehlsübernahme durch Widgets (`CommandNotify`)
+## Command handover through widgets (`CommandNotify`)
 
-Regel W12 aus ADR 0011: Ein Befehl aus dem Client wirkt wie eine Eingabe im Zero-K-Fenster, deshalb dürfen die Zero-K-Widgets ihn übernehmen. Für jeden angenommenen `command` gilt:
+Rule W12 from ADR 0011: a command from the client acts like an input in the Zero-K window, therefore the Zero-K widgets may take it over. For every accepted `command` the following applies:
 
-1. Die Bridge wählt in der Engine genau die Einheiten des Befehls aus (`Spring.SelectUnitArray`, danach `widgetHandler:UpdateSelection`, damit `SelectionChanged` sofort ankommt). Bei Zustandsbefehlen leert sie die Auswahl zuvor.
-2. Sie bildet Befehls-ID, Parameter und Optionen (`alt`, `ctrl`, `meta`, `shift`, `right`, `internal` = false, `coded`).
-3. Sie ruft je Schritt (bei `factory` bis zu 11, sonst einen) `widgetHandler:CommandNotify(cmdID, params, options)`. Jedes Widget mit `CommandNotify` wird in der Reihenfolge des Widget-Handlers gefragt; gibt eines `true` zurück, hat es den Befehl übernommen. Optionen, die ein Widget dabei in `options.coded` ändert, gelten für die Ausgabe durch die Bridge.
-4. Nur wenn kein Widget übernimmt, gibt die Bridge den Befehl selbst je Einheit aus (`Spring.GiveOrderToUnit`). Widgeteigene Befehle (`command_descs`, `source` = `widget`) gibt sie nie selbst aus.
-5. Sie stellt die Auswahl aus `select` wieder her. Widgets, die erst später handeln, sehen wieder die Auswahl des Clients.
+1. The bridge selects in the engine exactly the units of the command (`Spring.SelectUnitArray`, then `widgetHandler:UpdateSelection`, so that `SelectionChanged` arrives at once). For state commands it clears the selection beforehand.
+2. It forms the command ID, parameters and options (`alt`, `ctrl`, `meta`, `shift`, `right`, `internal` = false, `coded`).
+3. It calls `widgetHandler:CommandNotify(cmdID, params, options)` for each step (for `factory` up to 11, otherwise one). Each widget with `CommandNotify` is asked in the order of the widget handler; if one returns `true`, it has taken over the command. Options that a widget changes in `options.coded` in the process apply to the output by the bridge.
+4. Only if no widget takes over does the bridge issue the command itself per unit (`Spring.GiveOrderToUnit`). It never issues widget-own commands (`command_descs`, `source` = `widget`) itself.
+5. It restores the selection from `select`. Widgets that act later see the selection of the client again.
 
-Antwort:
+Answer:
 
-| Fall | Antwort |
+| Case | Answer |
 | --- | --- |
-| mindestens ein Schritt von einem Widget übernommen | `status` `accepted`, `via` = `widget`, `offered`; welche Einheit etwas erhielt, ist unbekannt |
-| kein Widget übernimmt, Engine nimmt für mindestens eine Einheit an | `status` `accepted`, `via` = `engine`, `units` |
-| kein Widget übernimmt, Engine lehnt für alle ab, oder widgeteigener Befehl ohne Übernahme | `error` `order_rejected` |
-| `CommandNotify` bricht mit einem Fehler ab | `error` `widget_error`; die Bridge gibt ab diesem Schritt nichts mehr selbst aus, weil ein Widget schon gewirkt haben kann. Frühere Schritte von `factory` können ausgegeben sein (`text` nennt das). Der Client wiederholt nicht von selbst |
+| at least one step taken over by a widget | `status` `accepted`, `via` = `widget`, `offered`; which unit received anything is unknown |
+| no widget takes over, engine accepts for at least one unit | `status` `accepted`, `via` = `engine`, `units` |
+| no widget takes over, engine rejects for all, or widget-own command without takeover | `error` `order_rejected` |
+| `CommandNotify` aborts with an error | `error` `widget_error`; from this step on the bridge issues nothing itself, because a widget may already have acted. Earlier steps of `factory` may have been output (`text` names that). The client does not retry on its own |
 
-Fehlt `widgetHandler.CommandNotify`, gehen alle Befehle direkt an die Engine; die Bridge vermerkt das beim Start im infolog. `select`, `group`, `commander`, `startpos`, `pause` und `afk` laufen nicht über `CommandNotify`.
+If `widgetHandler.CommandNotify` is missing, all commands go directly to the engine; the bridge notes this at start in the infolog. `select`, `group`, `commander`, `startpos`, `pause` and `afk` do not run through `CommandNotify`.
 
-## Regeln
+## Rules
 
-- Die Bridge validiert jeden Befehl; der Client gilt als nicht vertrauenswürdig. Jede Zeile erhält genau eine Antwort: `command` ein `status` oder `error`, `select` ein `command_descs` oder `error`, `group`, `commander`, `startpos` und `pause` nur im Fehlerfall ein `error` (Erfolg: Einheitenfeld `group`, `commanders.chosen`, `startbox.chosen`, `game.paused`), `afk` nie (außer `bad_version`). Das gilt auch bei vollem Sendepuffer; nur wenn die Bridge die Verbindung trennt (`line_too_long`, Sendepuffer über 4 MiB), bleiben Antworten aus. Ungefragte `command_descs` (Änderungen der Auswahl) kommen zusätzlich und warten bei vollem Puffer.
-- Eine andere `protocol_version` führt zu `error`.
-- `id`: 1 bis 64 Zeichen aus `A-Z a-z 0-9 _ . : -`. `seq`: Ganzzahl ab 1, streng aufsteigend je Verbindung. Die Bridge merkt sich die letzten 4096 `id`. Ein Befehl mit gültiger `id` und `seq` verbraucht beide, auch wenn er danach abgelehnt wird.
-- Befehle nur bei `phase` = `running` und nicht als Zuschauer, sonst `not_running`. Pause verhindert Befehle nicht.
-- Mehrfachauswahl: Die Bridge gibt den Befehl an die eigenen Einheiten aus `units`, die ihn können; die übrigen stehen in `status.skipped`. Bleibt keine, antwortet sie `not_capable` (mindestens eine eigene dabei) bzw. `not_own_unit` (keine eigene). Fremd, unsichtbar und nicht vorhanden sind nicht unterscheidbar.
-- `target`: drei endliche Zahlen, x und z innerhalb der Karte; bei Bewegung und Bodenangriff ersetzt die Bridge y durch die Geländehöhe.
-- `target_unit`: ganze Zahl; bei `attack` ein gemeldeter Gegner (`enemy` oder `radar`), bei `repair` eine eigene oder verbündete Einheit. Sonst `bad_target_unit` (fehlend und unsichtbar sind nicht unterscheidbar).
-- `build`: Die Bridge rastet mit `Pos2BuildPos` ein (Antwort `pos`) und lehnt bei `TestBuildOrder` = 0 mit `build_blocked` ab. Ein Bauauftrag gilt einem Gebäude an einer Stelle. Das Einrasten auf Metallpunkte macht der Client; Spielregeln können einen Auftrag auch nach `accepted` verwerfen.
-- `factory`: fügt `count` Stück hinten an, mit `front` vorn; `remove` nimmt `count` Stück aus der Warteschlange. Die Bridge zerlegt `count` in 20er (`OPT_CTRL`), 5er (`OPT_SHIFT`) und einzelne Aufrufe (höchstens 11 je Fabrik); `remove` setzt `OPT_RIGHT`, `front` setzt `OPT_ALT`. Jede passende Fabrik aus `units` bekommt den Auftrag (Ausnahme `behind`). Wirkung von `OPT_CTRL`/`OPT_SHIFT`/`OPT_RIGHT` je Schritt: headless geprüft in `tests/e2e_driver.py`.
-- `factory` mit `behind` (Alt wie in Zero-K, `gui_chili_integral_menu.lua`): maßgeblich ist die erste passende Fabrik in der Reihenfolge von `units`. Ohne Dauerauftrag (Repeat) fügt die Bridge `count` Mal ein Stück an Position 1 ihrer Warteschlange ein, also direkt hinter dem laufenden Bau (dessen Fortschritt bleibt; bei leerer Schlange beginnt der Bau); nur diese Fabrik bekommt den Auftrag, die übrigen stehen in `skipped`; Optionen je Aufruf `OPT_ALT + OPT_CTRL`, höchstens 100 Aufrufe. Mit Dauerauftrag wirkt `behind` wie `front` für alle passenden Fabriken (die Engine entfernt den eingeschobenen Bau nach Fertigstellung). `behind` zusammen mit `remove` oder `front` ergibt `bad_param`. Optionales Feld, das erhöht die Protokollversion nicht (ADR 0008); eine Bridge ohne dieses Feld hängt den Auftrag hinten an.
-- Befehlsweg und Antworten: [Befehlsübernahme durch Widgets](#befehlsübernahme-durch-widgets-commandnotify).
-- `accepted` heißt: von der Engine oder einem Widget entgegengenommen, nicht ausgeführt. Den Erfolg zeigen die Snapshots und `command_descs`.
-- Eine Client-Zeile ist höchstens 4096 Bytes lang, sonst `error` und Trennung.
-- Hängt der Client, lässt die Bridge Snapshots aus; der nächste enthält wieder den vollen Stand.
+- The bridge validates every command; the client is not trusted. Every line receives exactly one answer: `command` a `status` or `error`, `select` a `command_descs` or `error`, `group`, `commander`, `startpos` and `pause` only in the error case an `error` (success: unit field `group`, `commanders.chosen`, `startbox.chosen`, `game.paused`), `afk` never (except `bad_version`). This also applies with a full send buffer; only if the bridge disconnects (`line_too_long`, send buffer above 4 MiB) do answers stay away. Unsolicited `command_descs` (changes of the selection) come additionally and wait with a full buffer.
+- A different `protocol_version` leads to `error`.
+- `id`: 1 to 64 characters from `A-Z a-z 0-9 _ . : -`. `seq`: integer from 1, strictly ascending per connection. The bridge remembers the last 4096 `id`s. A command with valid `id` and `seq` uses both, even if it is rejected afterwards.
+- Commands only with `phase` = `running` and not as a spectator, otherwise `not_running`. Pause does not prevent commands.
+- Multiple selection: the bridge issues the command to the own units from `units` that can carry it out; the others are listed in `status.skipped`. If none remains, it answers `not_capable` (at least one own unit included) resp. `not_own_unit` (no own one). Foreign, invisible and nonexistent cannot be told apart.
+- `target`: three finite numbers, x and z within the map; for movement and ground attack the bridge replaces y with the terrain height.
+- `target_unit`: integer; for `attack` a reported enemy (`enemy` or `radar`), for `repair` an own or allied unit. Otherwise `bad_target_unit` (missing and invisible cannot be told apart).
+- `build`: the bridge snaps in with `Pos2BuildPos` (answer `pos`) and rejects with `build_blocked` if `TestBuildOrder` = 0. A build order applies to one building at one spot. The snapping onto metal spots is done by the client; game rules can discard an order even after `accepted`.
+- `factory`: appends `count` pieces at the back, with `front` at the front; `remove` takes `count` pieces out of the queue. The bridge splits `count` into batches of 20 (`OPT_CTRL`), 5 (`OPT_SHIFT`) and single calls (at most 11 per factory); `remove` sets `OPT_RIGHT`, `front` sets `OPT_ALT`. Every matching factory from `units` receives the order (exception `behind`). Effect of `OPT_CTRL`/`OPT_SHIFT`/`OPT_RIGHT` per step: checked headless in `tests/e2e_driver.py`.
+- `factory` with `behind` (Alt as in Zero-K, `gui_chili_integral_menu.lua`): decisive is the first matching factory in the order of `units`. Without a repeat order the bridge inserts `count` pieces at position 1 of its queue, i.e. directly behind the running build (whose progress remains; with an empty queue the build begins); only this factory receives the order, the others stand in `skipped`; options per call `OPT_ALT + OPT_CTRL`, at most 100 calls. With a repeat order `behind` acts like `front` for all matching factories (the engine removes the inserted build on completion). `behind` together with `remove` or `front` gives `bad_param`. Optional field, which does not raise the protocol version (ADR 0008); a bridge without this field appends the order at the back.
+- Command path and answers: [command handover through widgets](#command-handover-through-widgets-commandnotify).
+- `accepted` means: taken over by the engine or a widget, not executed. The success is shown by the snapshots and `command_descs`.
+- A client line is at most 4096 bytes long, otherwise `error` and disconnect.
+- If the client hangs, the bridge skips snapshots; the next one again contains the full state.
 
-## Fehlercodes
+## Error codes
 
-Prüfreihenfolge, der erste zutreffende Code gilt:
+Check order; the first applicable code applies:
 
-| Code | Anlass |
+| Code | Reason |
 | --- | --- |
-| `bad_json` | Zeile ist kein JSON-Objekt |
-| `bad_version` | `protocol_version` ist nicht 6 |
-| `bad_message` | `msg` ist keine Nachrichtenart des Clients (`command`, `select`, `group`, `commander`, `startpos`, `pause`, `afk`) |
-| `no_choice` | `commander`, `startpos`: Wahl nicht offen (Spiel läuft, aufgestellt, Wiederholung, Zuschauer, nichts angeboten bzw. die Partie verlangt keine Startposition) |
-| `bad_commander` | `commander` fehlt oder ist keine angebotene `id` |
-| `bad_id` | `id` fehlt oder ungültig |
-| `duplicate_id` | `id` schon verwendet |
-| `bad_seq` | `seq` keine aufsteigende Ganzzahl |
-| `bad_type` | unbekannter `type` |
-| `not_running` | Spiel läuft nicht oder Zuschauer |
-| `bad_units` | keine Liste, leer, über 256, keine ganzen Zahlen ab 0, Doppelte |
-| `bad_target` | `target` fehlt, ungültig oder außerhalb der Karte; bei `attack` beide oder keines der Ziele |
-| `bad_target_unit` | `target_unit` fehlt oder ist kein erlaubtes sichtbares Ziel |
-| `bad_def` | `def` fehlt oder unbekannt |
-| `bad_cmd` | `cmd` fehlt oder ist keine ganze Zahl ab 0 |
-| `bad_param` | `facing`, `count` außerhalb des Bereichs; `queue`, `remove`, `front`, `behind`, `alt`, `ctrl`, `meta`, `right` (bei Typen, die das Feld nennen) kein bool; `behind` mit `remove` oder `front`; `params` keine Liste von höchstens 8 endlichen Zahlen |
-| `not_own_unit` | keine eigene Einheit in `units` |
-| `not_capable` | keine eigene Einheit kann den Befehl |
-| `bad_value` | Zustandsbefehl ohne genau einen gültigen Zielwert oder mit `alt`, `ctrl`, `meta`, `right` |
-| `build_blocked` | Bauplatz nicht bebaubar |
-| `widget_error` | Weitergabe an die Widgets gescheitert; ab dem Fehler nicht selbst ausgegeben (bei `factory` ggf. Teil schon ausgegeben), Wirkung unbekannt |
-| `order_rejected` | Engine lehnt den Befehl ab bzw. kein Widget übernimmt den widgeteigenen Befehl |
+| `bad_json` | line is not a JSON object |
+| `bad_version` | `protocol_version` is not 6 |
+| `bad_message` | `msg` is not a message type of the client (`command`, `select`, `group`, `commander`, `startpos`, `pause`, `afk`) |
+| `no_choice` | `commander`, `startpos`: choice not open (match running, placed, replay, spectator, nothing offered resp. the match requires no start position) |
+| `bad_commander` | `commander` missing or not an offered `id` |
+| `bad_id` | `id` missing or invalid |
+| `duplicate_id` | `id` already used |
+| `bad_seq` | `seq` not an ascending integer |
+| `bad_type` | unknown `type` |
+| `not_running` | match not running or spectator |
+| `bad_units` | not a list, empty, over 256, not integers from 0, duplicates |
+| `bad_target` | `target` missing, invalid or outside the map; for `attack` both or neither of the targets |
+| `bad_target_unit` | `target_unit` missing or not an allowed visible target |
+| `bad_def` | `def` missing or unknown |
+| `bad_cmd` | `cmd` missing or not an integer from 0 |
+| `bad_param` | `facing`, `count` out of range; `queue`, `remove`, `front`, `behind`, `alt`, `ctrl`, `meta`, `right` (for types that name the field) not a bool; `behind` with `remove` or `front`; `params` not a list of at most 8 finite numbers |
+| `not_own_unit` | no own unit in `units` |
+| `not_capable` | no own unit can carry out the command |
+| `bad_value` | state command without exactly one valid target value, or with `alt`, `ctrl`, `meta`, `right` |
+| `build_blocked` | build spot not buildable |
+| `widget_error` | handover to the widgets failed; not issued by the bridge itself from the error on (for `factory` possibly part already output), effect unknown |
+| `order_rejected` | engine rejects the command resp. no widget takes over the widget-own command |
 
-Bei `cmd` mit Einheitenziel folgt `bad_target_unit` auch nach `not_capable`, an der Stelle von `bad_value`. Für `startpos` gilt nach `no_choice` nur noch `bad_target`; für `pause` erst `not_running`, dann `bad_param` (`paused` kein bool). Dazu außerhalb der Reihenfolge `line_too_long` (danach Trennung) und `internal` (Fehler in der Bridge, ohne `command_id`). `bad_unit` aus v0 entfällt.
+For `cmd` with a unit target, `bad_target_unit` also follows `not_capable`, in place of `bad_value`. For `startpos`, after `no_choice` only `bad_target` applies; for `pause` first `not_running`, then `bad_param` (`paused` not a bool). In addition, outside the order: `line_too_long` (followed by disconnect) and `internal` (error in the bridge, without `command_id`). `bad_unit` from v0 is dropped.
 
-## Beispiele
+## Examples
 
-Siehe `examples/`. Die Dateien passen zum Anfangsstand der Mock-Szene `skirmish`; `hello_sight.json` und `snapshot_sight.json` (erste Meldung mit geänderten Zeilen) stammen aus der Szene `sight`. `startbox.json` und `startpos.json` gehören zur Mock-Bridge mit `--startpos`.
+See `examples/`. The files match the initial state of the mock scene `skirmish`; `hello_sight.json` and `snapshot_sight.json` (first message with changed rows) come from the scene `sight`. `startbox.json` and `startpos.json` belong to the mock bridge with `--startpos`.

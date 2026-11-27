@@ -1,31 +1,31 @@
-## Zweck
+## Purpose
 
 Overview of the whole map at the top left in the "glass" style (optionally at the bottom right): see where things are, move the camera there and give commands from there.
 
-## ZK-Vorlage
+## ZK template
 
 `LuaUI/Widgets/gui_chili_minimap.lua`, Zero-K v1.14.10.3 (Chili Minimap), bottom right position from `LuaUI/Widgets/gui_hud_presets.lua` (`SetupMinimapRightPreset`, lines 924 to 1023); in Zero-K the engine provides drawing and mouse commands.
 
-## Funktionen
+## Functions
 
-- Karte mit Norden oben im Seitenverhaeltnis der Karte (hoechstens 223 x 180); Kartenbild aus `assets-extern`, ohne Assets eine ruhige Flaeche.
-- Einheiten als Punkte in der Teamfarbe der Welt, Commander groesser, ausgewaehlte weiss umrandet; Radarkontakte als hohler Kreis.
-- Kamerarahmen: die vier Bildecken auf Hoehe des Blickpunkts, am Kartenrand abgeschnitten.
-- Linksklick oder mittlere Taste, auch gezogen: Kamera dorthin (bei weitem Zoom wie in der Welt zur Mitte hin begrenzt).
-- Rechtsklick (rechte Taste oder zwei Finger) mit Auswahl: dieselben Regeln wie in der Welt ([Rechtsklick](../../README.md#rechtsklick): angreifen, bewachen, reparieren, zurueckgewinnen, Metallextraktor, sonst fahren); Shift haengt an. Laeuft eine Zielwahl oder Platzierung, bricht er sie ab.
-- Bei Zielwahl gilt der Linksklick dem Befehl (Boden oder Einheit), bei Platzierung setzt er das Gebaeude; Shift haelt den Modus.
-- Neu gezeichnet wird hoechstens zehnmal je Sekunde und nur nach Aenderungen, der Rahmen nur bei bewegter Kamera. Ab 2000 Einheiten wird der Abstand groesser (50 us je Einheit: 5000 alle 0,25 s, ab 20000 jede Sekunde); eine geaenderte Auswahl erscheint sofort.
-- Nebel, sobald die Bridge ein Sichtraster liefert (Entwurf Fog of War, ZKG-105): in Sicht unveraendert, erkundet ohne Sicht etwa 45 % dunkler und entsaettigt, unbekannt etwa 65 % dunkler und leicht blaugrau, Radar ohne Sicht blass gruen, eigener Stoersender blass rot; helle Linie an der Sichtgrenze, blaue an der Radargrenze. Verdunkelt wird nur die Karte, Einheiten, Radarkontakte und Kamerarahmen liegen darueber. Ohne Raster (alte Bridge, noch kein volles Raster, getrennt) bleibt die Karte unveraendert.
-- Knopf mit Auge rechts neben der Minimap, nur mit Raster: Nebel der Minimap aus und an. Gespeichert als Einstellung `minimap.nebel`, ab Werk an. Ist der Nebel global aus (Ctrl+L), zeigt auch die Minimap keinen und das Auge ist durchgestrichen; ein Klick schaltet dann beide wieder an.
+- Map with north up, in the aspect ratio of the map (at most 223 x 180); map picture from `assets-extern`, without assets a quiet area.
+- Units as dots in the team colour of the world, commander larger, selected units outlined in white; radar contacts as a hollow circle.
+- Camera frame: the four corners of the view at the height of the focus point, cut off at the map edge.
+- Left click or middle button, also dragged: camera there (at wide zoom limited towards the centre, as in the world).
+- Right click (right button or two fingers) with a selection: the same rules as in the world ([right click](../../README.md#right-click): attack, guard, repair, reclaim, metal extractor, otherwise move); Shift appends. If a target selection or placement runs, it cancels it.
+- With a target selection running, left click applies to the command (ground or unit); with a placement running, it places the building; Shift keeps the mode.
+- Redrawn at most ten times per second and only after changes; the frame only when the camera moves. From 2000 units the interval grows (50 µs per unit: 5000 every 0.25 s, from 20000 every second); a changed selection appears at once.
+- Fog as soon as the bridge delivers a sight grid (fog-of-war draft, ZKG-105): in sight unchanged, explored without sight about 45 % darker and desaturated, unknown about 65 % darker and slightly blue-grey, radar without sight pale green, own jammer pale red; a bright line at the sight border, blue at the radar border. Only the map is darkened; units, radar contacts and the camera frame lie above it. Without a grid (old bridge, no full grid yet, disconnected), the map stays unchanged.
+- Button with an eye right beside the minimap, only with a grid: fog of the minimap on and off. Stored as setting `minimap.nebel`, on by default. If fog is switched off globally (Ctrl+L), the minimap shows none either and the eye is crossed out; one click then switches both on again.
 - Button with two arrows beside the map at the bottom: minimap at the bottom right or top left. Stored as setting `minimap.on_right` (off by default). On the right both buttons sit left of the map, and the selection panel shrinks if it would otherwise lie below it (`api.menu.corner`).
-- Helligkeit des Nebels und „erkundet“ (`fog.helligkeit`, `fog.erkundet`, siehe [client](../../README.md)) gelten auch hier.
-- Rechte `zustand`, `absichten`, `bilder` (Kartenbild aus dem lokalen Spiel).
+- Brightness of the fog and "explored" (`fog.helligkeit`, `fog.erkundet`, see [client](../../README.md)) apply here too.
+- Rights: `zustand`, `absichten`, `bilder` (map picture from the local game).
 
-## Abweichungen
+## Deviations
 
 - At the top left by default as in the confirmed HUD design; Zero-K puts the minimap at the bottom right in its preset (`gui_hud_presets.lua:1489-1555`). The right position moves only the minimap, not the other panels; the size cannot be changed.
-- Instead of a button bar only the fog and position buttons: views (height, passability, economy), retreat zones, ferry, markers and last message are missing because the functions behind them are still missing.
-- Sicht und Radar kommen aus dem Raster der Engine (Zellen von mindestens 64 Elmos), keine Reichweitenkreise; der neue Stand springt, ohne Ueberblendung.
-- Keine Befehlslinien durch Ziehen auf der Minimap (in Zero-K nur mit `MiniMapFullProxy`), keine Wegpunkte, Pings oder Zeichnungen.
-- Punkte statt Einheitensymbolen; Metallpunkte nur, soweit sie im Kartenbild gemalt sind.
-- Bei Platzierung zeigt die Welt die Vorschau nicht am Punkt der Minimap, und der Klick setzt immer ein einzelnes Gebaeude.
+- Instead of a button bar only the fog and position buttons: views (height, passability, economy), retreat zones, ferry, markers and last message are missing, because the functions behind them are still missing.
+- Sight and radar come from the engine's grid (cells of at least 64 elmos), no range circles; the new state jumps without cross-fade.
+- No command lines by dragging on the minimap (in Zero-K only with `MiniMapFullProxy`), no waypoints, pings or drawings.
+- Dots instead of unit symbols; metal spots only as far as they are painted in the map picture.
+- With a placement running, the world does not show the preview at the minimap point, and the click always places a single building.

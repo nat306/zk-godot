@@ -1,8 +1,8 @@
 # zk-godot
 
-Godot-Darstellung für Zero-K: Recoil simuliert, Godot zeigt nur an. Siehe docs/adr/ und protocol/PROTOCOL.md.
+Godot display for Zero-K: Recoil simulates, Godot only displays. See docs/adr/ and protocol/PROTOCOL.md.
 
-Ordner: `bridge/` (Recoil-Widget), `protocol/` (Vertrag), `client/` (Godot), `tests/`, `tools/zk_assets/` (Konverter Zero-K -> glTF/PNG/DDS), `assets-extern/` (fremde Assets für den privaten Prototyp, ADR 0004).
+Folders: `bridge/` (Recoil widget), `protocol/` (contract), `client/` (Godot), `tests/`, `tools/zk_assets/` (converter Zero-K -> glTF/PNG/DDS), `assets-extern/` (external assets for the private prototype, ADR 0004).
 
 ## Function list
 

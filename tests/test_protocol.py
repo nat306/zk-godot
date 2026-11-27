@@ -261,10 +261,10 @@ def test_spec_examples():
     for m in lines: assert not check(m, "PROTOCOL.md"), (check(m, "PROTOCOL.md"), m)
 
 def test_spec_codes_and_types():
-    table = SPEC.split("## Fehlercodes")[1].split("## Beispiele")[0]
+    table = SPEC.split("## Error codes")[1].split("## Examples")[0]
     assert re.findall(r"^\| `(\w+)` \|", table, re.M) == ORDERED
     assert all("`%s`" % c in table for c in EXTRA)
-    commands = SPEC.split("## Nachricht Client an Bridge")[1].split("## Regeln")[0]
+    commands = SPEC.split("## Message client to bridge")[1].split("## Rules")[0]
     assert set(re.findall(r"^\| `(\w+)` \|", commands, re.M)) - {"type"} == set(COMMAND) == set(mb.COMMANDS)
 
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich

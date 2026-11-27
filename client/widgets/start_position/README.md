@@ -1,21 +1,21 @@
-# Startposition (`start_position`)
+# Start position (`start_position`)
 
-## Zweck
+## Purpose
 
-Vor Spielbeginn die Startposition ohne Zero-K-Fenster wählen, wenn die Partie sie verlangt.
+Choose the start position before the match starts, without a Zero-K window, if the match requires it.
 
-## Vorlage
+## Template
 
 `LuaUI/Widgets/minimap_startbox_new.lua`, Zero-K v1.14.10.3.
 
-## Funktion
+## Function
 
-- Sichtbar, solange die Bridge `startbox` mit `open` = true meldet; mit Spielbeginn verschwindet alles.
-- In der Welt: Rand der erlaubten Fläche, Ringe an den empfohlenen Punkten, grüner Ring mit Mast an der von den Spielregeln bestätigten Stelle (`api.world`).
-- Linksklick auf den Boden (Kern, `input/controls.gd`) sendet die Stelle; erneuter Klick wählt neu. Außerhalb der Fläche ändert das Spiel nichts.
-- Der Hinweis am oberen Rand fordert zur Wahl auf und zeigt nach der Bestätigung den Haken. Zuschauer sehen nur die Fläche.
+- Visible as long as the bridge reports `startbox` with `open` = true; everything disappears when the match starts.
+- In the world: edge of the allowed area, rings at the recommended points, green ring with a mast at the position confirmed by the game rules (`api.world`).
+- Left click on the ground (core, `input/controls.gd`) sends the position; another click chooses again. Outside the area the game changes nothing.
+- The hint at the top edge asks for the choice and, after confirmation, shows the tick. Spectators see only the area.
 
-## Abweichung
+## Deviation
 
-- Keine Markierungen auf der Minimap und keine Wahl über die Minimap; Linien in einer Farbe statt gefüllter Flächen je Seite.
-- Eigene Gestaltung des Hinweises; ein Klick außerhalb der Fläche bekommt keine eigene Meldung.
+- No markings on the minimap and no choice via the minimap; lines in one colour instead of filled areas per side.
+- Own design of the hint; a click outside the area gets no message of its own.

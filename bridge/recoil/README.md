@@ -1,96 +1,102 @@
-# Recoil-Bridge (Protokoll v6)
+# Recoil bridge (protocol v6)
 
-`zkg_bridge.lua` ist ein LuaUI-Widget von Zero-K. Es verbindet sich mit dem Godot-Client auf
-`127.0.0.1:47800`, liefert den Zustand und nimmt Befehle fuer eigene Einheiten an. Vertrag:
-[`protocol/PROTOCOL.md`](../../protocol/PROTOCOL.md). Es laeuft nur unsynced und aendert keinen
-Spielcode.
+`zkg_bridge.lua` is a LuaUI widget of Zero-K. It connects to the Godot client at
+`127.0.0.1:47800`, delivers the state and accepts commands for own units. Contract:
+[`protocol/PROTOCOL.md`](../../protocol/PROTOCOL.md). It runs only unsynced and changes no
+game code.
 
-## Installieren
+## Install
 
-1. Datei nach `<Datenordner>/LuaUI/Widgets/zkg_bridge.lua` kopieren.
-2. Lokale Widgets freischalten (siehe [`docs/m1-smoke-test.md`](../../docs/m1-smoke-test.md)).
-3. Erst den Client starten, dann das Match. Ohne Client versucht das Widget alle 2 s zu verbinden.
+1. Copy the file to `<data folder>/LuaUI/Widgets/zkg_bridge.lua`.
+2. Enable local widgets (see [`docs/m1-smoke-test.md`](../../docs/m1-smoke-test.md)).
+3. Start the client first, then the match. Without a client the widget tries to connect every 2 s.
 
-## Sichtregeln
+## Sight rules
 
-Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
+Only what the own alliance would also see in the Zero-K window is passed on.
 
-- Einheiten: eigene, verbuendete, Gegner in Sicht, Radarkontakte. Radar: Radarposition, `dir` 0,
-  `team` -1, `defid` nur bei bekanntem Typ, nie `hp` oder `build`.
-- `queue`, `producing` und `economy` nur fuer das eigene Team. `hp` fehlt bei Gegnern mit
-  verborgenem Schaden.
-- `unit_removed` traegt `reason` `destroyed` nur, wenn die Einheit in dem Moment eigen, verbuendet
-  oder in Sicht war.
-- Ereignisse: Das Zero-K-Gadget filtert nach Ort, reicht aber auch unsichtbare Urheber durch und
-  gibt Zuschauern alles. Die Bridge prueft deshalb selbst: Ort in Sicht oder Urheber eigen oder
-  verbuendet; `unit` nur, wenn der Urheber eigen, verbuendet oder in Sicht ist (Radar reicht nicht).
-- Zuschauer: keine Befehle, kein `economy`, keine eigenen Einheiten, keine Radarkontakte.
-- Befehlsziele sind nur gemeldete Einheiten; fremde, unsichtbare und nicht vorhandene Einheiten
-  bekommen dieselbe Antwort.
+- Units: own, allied, enemies in sight, radar contacts. Radar: radar position, `dir` 0,
+  `team` -1, `defid` only for a known type, never `hp` or `build`.
+- `queue`, `producing` and `economy` only for the own team. `hp` is missing for enemies with
+  hidden damage.
+- `unit_removed` carries `reason` `destroyed` only if the unit was own, allied or in sight at
+  that moment.
+- Events: the Zero-K gadget filters by location, but also passes through invisible originators
+  and gives spectators everything. The bridge therefore checks itself: location in sight or
+  originator own or allied; `unit` only if the originator is own, allied or in sight (radar is
+  not enough).
+- Spectators: no commands, no `economy`, no own units, no radar contacts.
+- Command targets are only reported units; foreign, invisible and nonexistent units get the
+  same answer.
 
-## Verhalten, das ein Client kennen muss
+## Behaviour a client must know
 
-- Commanderwahl: Vor Spielbeginn meldet die Bridge dem Spieler `commanders` (Optionen aus
-  `WG.ModularCommAPI` von Zero-K, Wahl aus dem TeamRulesParam `commChoice`) und gibt `commander` als
-  `customcomm:<id>` an die Spielregeln weiter, nur fuer das eigene Team und nur angebotene Kennungen.
-  Zuschauer, Replays, fester Commander (`staticcomm`) und Missionen bekommen keine Wahl. Wie lange die
-  Phase dauert, bestimmt `GameStartDelay` im Startskript (Engine-Vorgabe etwa 4 s).
-- Startposition: Nur wenn die Partie sie verlangt (`startPosType` = 2) und das Spiel nicht begonnen
-  hat, meldet die Bridge dem Spieler `startbox` (Flaechen und Zero-K-Startpunkte des eigenen
-  Allianzteams, eigene Wahl) und gibt `startpos` mit `Spring.RequestStartPosition` weiter. Eine
-  Position ausserhalb verwirft die Engine bzw. Zero-K ohne Antwort; gewaehlt ist, was `chosen` meldet.
-  Grenze: Mit `startPosType` = 2 und `fixedstartpos` = `1` meldet niemand den Spieler bereit, das Spiel
-  bleibt im Vorspiel (PROTOCOL.md, `startbox`).
-- Pause: `pause` setzt `/pause 1` oder `/pause 0` im laufenden Spiel (Zuschauer: `spectator`); ob die
-  Partie es annimmt, zeigt die naechste `game`-Nachricht. Waehrend der Pause laufen Meldungen weiter
-  und Befehle werden angenommen, ausgefuehrt werden sie nach dem Weiterlaufen.
-- Jeder Befehl geht zuerst an `widgetHandler:CommandNotify` (ADR 0011 W12). `accepted` mit
-  `via: engine` heisst: Die Engine hat ihn angenommen; `via: widget`: ein Widget hat ihn
-  uebernommen, wie viele Einheiten ihn bekamen, ist unbekannt. Spielregeln (Zero-K-Gadgets) koennen
-  ihn danach still verwerfen; ob er wirkt, zeigen die folgenden Snapshots und `command_descs`.
-  Grenze: Ein Widget kann uebernehmen, ohne etwas zu geben (`cmd_mex_placement.lua` ohne bebaubaren
-  Platz); das sieht die Bridge nicht, die Zero-K-Oberflaeche verhaelt sich gleich. Fabriken fuehren kein
-  `repair`: `cmd_guard_remove.lua` naehme den Befehl an, ohne ihnen etwas zu geben.
-- Scheitert `CommandNotify`, antwortet die Bridge `widget_error` und gibt ab da nichts mehr selbst aus;
-  bei `factory` koennen fruehere Schritte (20er, 5er, einzelne) schon ausgegeben sein.
-- Lebenszeichen: `afk` wird als `AFK<Spielsekunde>` an die Spielregeln gesendet (wie
-  `api_lag_monitor.lua`), je Spielsekunde hoechstens einmal. Der Client sendet es nur bei Eingaben;
-  ohne Client oder Eingabe stuft `game_lagmonitor.lua` den Spieler nach 38 s als abwesend ein.
-- `select` setzt die Engine-Auswahl wie die des Clients; `command_descs` nennt dazu Befehle und
-  Zustaende, auch widgeteigene (`source: widget`).
-- `group` setzt Kontrollgruppen mit `Spring.SetUnitGroup` (ohne `add` wird die Gruppe vorher ueber
-  `Spring.GetGroupUnits` geleert, `group` -1 loest); fremde Einheiten wirken nie. Die Gruppen fuehrt die
-  Engine, Aenderungen durch Zero-K-Widgets (`unit_start_state.lua`: Fabrikgruppe nach Zero-K-Option, Verwandlung) erscheinen im
-  Snapshot-Feld `group`. `idle` meldet der Snapshot fuer fertige eigene Einheiten ohne Befehl (Fabrik:
-  leere Bauschlange).
-- `build`: Die Engine rastet die Position ein, `status.pos` ist massgeblich. Ein `staticmex` neben
-  einem Metallpunkt kann Zero-K verwerfen; der Client sendet die Koordinaten aus `mex_spots`.
-- Reichweite und Gelaende prueft die Bridge nur ueber `Spring.TestBuildOrder`.
-- `economy`: `storage` ohne den versteckten Zero-K-Speicher (`HIDDEN_STORAGE`), `current` darauf
-  begrenzt. `income`, `expense` und `pull` sind die Rohwerte der Engine; die Korrekturen, die das
-  Zero-K-Wirtschaftsfenster zusaetzlich rechnet (Overdrive, Zusatzverbrauch), fehlen.
-- Ereignisse gibt es nur fuer Waffen, die das Zero-K-Gadget beobachtet (Licht- und
-  Verzerrungseffekte). Hoechstens 256 je Nachricht, Einschlaege verdraengen Muendungsfeuer.
-- Stau: ueber 256 KiB Sendepuffer entfallen Snapshots, Ereignisse und ungefragte `command_descs`;
-  Antworten auf `command`, `select` und `group` gehen weiter raus. Ueber 4 MiB trennt die Bridge.
-- Snapshot-Takt 10 Hz, ab 200 gemeldeten Einheiten 5 Hz.
+- Commander choice: before the match starts, the bridge reports `commanders` to the player
+  (options from `WG.ModularCommAPI` of Zero-K, choice from the TeamRulesParam `commChoice`) and
+  passes `commander` on to the game rules as `customcomm:<id>`, only for the own team and only
+  offered identifiers. Spectators, replays, a fixed commander (`staticcomm`) and missions get no
+  choice. How long the phase lasts is set by `GameStartDelay` in the start script (engine
+  default about 4 s).
+- Start position: only if the match requires it (`startPosType` = 2) and the game has not begun,
+  the bridge reports `startbox` to the player (areas and Zero-K start points of the own alliance
+  team, own choice) and passes `startpos` on with `Spring.RequestStartPosition`. A position
+  outside it is discarded by the engine resp. Zero-K without an answer; what counts as chosen is
+  what `chosen` reports. Limit: with `startPosType` = 2 and `fixedstartpos` = `1` nobody reports
+  the player ready, and the game stays in the pre-game phase (PROTOCOL.md, `startbox`).
+- Pause: `pause` sets `/pause 1` or `/pause 0` in the running game (spectators: `spectator`);
+  whether the match accepts it shows in the next `game` message. During the pause, messages
+  continue and commands are accepted; they are executed after resuming.
+- Every command first goes to `widgetHandler:CommandNotify` (ADR 0011 W12). `accepted` with
+  `via: engine` means: the engine accepted it; `via: widget` means: a widget took it over, how
+  many units received it is unknown. Game rules (Zero-K gadgets) can then silently discard it;
+  whether it takes effect is shown by the following snapshots and `command_descs`. Limit: a
+  widget can take over a command without giving anything (`cmd_mex_placement.lua` without
+  buildable space); the bridge does not see that, and the Zero-K interface behaves the same way.
+  Factories do not carry out `repair`: `cmd_guard_remove.lua` would accept the command without
+  giving them anything.
+- If `CommandNotify` fails, the bridge answers `widget_error` and emits nothing itself from then
+  on; with `factory`, earlier steps (batches of 20, batches of 5, single ones) may already have
+  been output.
+- Life signs: `afk` is sent to the game rules as `AFK<game second>` (like `api_lag_monitor.lua`),
+  at most once per game second. The client sends it only on input; without a client or input,
+  `game_lagmonitor.lua` classifies the player as absent after 38 s.
+- `select` sets the engine selection like the client's; `command_descs` names commands and states
+  for it, including widget-own ones (`source: widget`).
+- `group` sets control groups with `Spring.SetUnitGroup` (without `add`, the group is first
+  emptied via `Spring.GetGroupUnits`; `group` -1 releases it); foreign units never take effect.
+  The engine manages the groups; changes made by Zero-K widgets (`unit_start_state.lua`: factory
+  group per Zero-K option, transformation) appear in the snapshot field `group`. The snapshot reports `idle` for
+  finished own units without a command (factory: empty build queue).
+- `build`: the engine snaps the position in; `status.pos` is decisive. A `staticmex` next to a
+  metal spot can be discarded by Zero-K; the client sends the coordinates from `mex_spots`.
+- Range and terrain are checked by the bridge only via `Spring.TestBuildOrder`.
+- `economy`: `storage` without the hidden Zero-K storage (`HIDDEN_STORAGE`), `current` limited to
+  it. `income`, `expense` and `pull` are the raw values of the engine; the corrections that the
+  Zero-K economy window additionally calculates (overdrive, additional consumption) are missing.
+- Events exist only for weapons that the Zero-K gadget observes (light and distortion effects).
+  At most 256 per message; impacts displace muzzle flashes.
+- Congestion: above a 256 KiB send buffer, snapshots, events and unsolicited `command_descs` are
+  dropped; answers to `command`, `select` and `group` continue to go out. Above 4 MiB the bridge
+  disconnects.
+- Snapshot rate 10 Hz, from 200 reported units 5 Hz.
 
-## Katalog
+## Catalog
 
-Typen: die Grundtypen der dynamischen Commander und alles, was von ihnen aus baubar ist. Die
-Modul-Varianten (`dynstrike3_010`) meldet die Bridge unter dem Grundtyp (`dynstrike3`), sonst
-passt der Katalog nicht unter 256 KiB. Alte feste Commander-Typen, Drohnen und andere nicht
-baubare Einheiten fehlen; ein Client muss fuer eine unbekannte `defid` einen Platzhalter zeigen.
-`weapons` ohne Doppelte, Schilde und Todesexplosionen. `menu` stammt aus der
-Konfiguration des Zero-K-Integral-Menues, je Typ ein Eintrag (Fabriken vor ihren Ablegern); laesst
-sich die Konfiguration nicht laden, fehlt `menu`. Groesse und Bauzeit des Katalogs stehen im
+Types: the base types of the dynamic commanders and everything buildable from them. The bridge
+reports module variants (`dynstrike3_010`) under the base type (`dynstrike3`); otherwise the
+catalog does not fit under 256 KiB. Old fixed commander types, drones and other non-buildable
+units are missing; a client must show a placeholder for an unknown `defid`.
+`weapons` without duplicates, shields and death explosions. `menu` comes from the configuration
+of the Zero-K integral menu, one entry per type (factories before their derivatives); if the
+configuration cannot be loaded, `menu` is missing. Size and build time of the catalog are in
 `infolog.txt` (`ZKG Bridge: Katalog ...`).
 
-## Pruefen
+## Testing
 
-- Ohne Engine: `python3 tests/test_protocol.py` (Vertrag, Beispiele, Mock; fuehrt dieses Widget
-  nicht aus).
-- Mit Engine: erst `python3 -B tests/e2e_driver.py`, dann das Match gegen eine Gegner-KI starten
-  (Startskript siehe Smoke-Test). Der Treiber spielt den Client, baut Fabrik, Mex und Solar,
-  prueft jeden Befehlstyp, Befehlskatalog, Zustandsbefehle, Negativfaelle, Sicht und Reconnect und gibt `PASS`, `FAIL` oder
-  `UNGEPRUEFT` aus. `--end-wait <Sekunden>` wartet zusaetzlich auf das Spielende.
+- Without engine: `python3 tests/test_protocol.py` (contract, examples, mock; does not run this
+  widget).
+- With engine: first `python3 -B tests/e2e_driver.py`, then start the match against an opponent
+  AI (start script see smoke test). The driver plays the client, builds factory, mex and solar,
+  checks every command type, command catalog, state commands, negative cases, sight and
+  reconnect, and outputs `PASS`, `FAIL` or `UNGEPRUEFT`. `--end-wait <seconds>` additionally
+  waits for the end of the game.
