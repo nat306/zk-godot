@@ -281,13 +281,18 @@ Common required fields: `id`, `seq`, `type`, `units` (list of own unit IDs, 1 to
 | `repair` | `target_unit` | `CMD.REPAIR {unitID}` | `repair` in `orders` |
 | `build` | `def`, `target`; opt. `facing` (0..3, default 0) | `-unitDefID {x,y,z,facing}` | no factory, `def` in `build_options` |
 | `factory` | `def`; opt. `count` (1..100, default 1), `remove`, `front`, `behind` (bool) | `-unitDefID {}` with options; `behind`: `CMD.INSERT {1, -unitDefID, 0}` | factory, `def` in `build_options` |
-| `cmd` | `cmd` (command ID from 0); opt. `params` (at most 8 finite numbers), `alt`, `ctrl`, `meta`, `right` (bool) | `cmd params` with options | command present on the unit and not `disabled`; widget-own: every own unit |
+| `cmd` | `cmd` (command ID from 0); opt. `params` (at most 8 finite numbers), `alt`, `ctrl`, `meta`, `right`, `more` (bool) | `cmd params` with options | command present on the unit and not `disabled`; widget-own: every own unit |
 
 `move`, `fight`, `patrol`, `attack` and `repair` additionally have opt. `right` (bool, default false): the command comes from a right click on the map (click or drawn line), not from a command button with a left click. The bridge then sets the right option bit; Zero-K widgets evaluate it. Example `cmd_no_duplicate_orders.lua`: a second right click on the same construction site or the same enemy does not replace the running command; the answer then names `via: widget`.
 
 Fields that the `type` does not name are ignored.
 
 `cmd` executes every command from `command_descs`. For state commands (`states`), `params` is exactly `[target value]` (0 to number-of-states minus 1), an absolute value; `alt`, `ctrl`, `meta`, `right` are then forbidden (`bad_value`). Sending the same value repeatedly changes nothing. For other commands the bridge passes `params` on unchanged; it does not check meaning and number, except for commands with a unit target (`icon_unit...`) with exactly one parameter: if it is a possible unit ID (integer from 0 and below the engine's `Game.maxUnits`; the mock assumes 32000), it must designate an own, allied, seen or radar-detected unit (`bad_target_unit`). Other values pass on unchanged.
+
+Two commands have no button and are accepted by `cmd` although no unit lists them (new optional field `more`, no version change):
+
+* `81` (engine `CMD.UNLOAD_UNIT`, one unload at a point): for units that offer `80` (unload units). The command is handled like any other `cmd`.
+* `38825` (Zero-K wanted speed, speed cap of a group): for all own units in `units`; `params` is empty or `[value]` (more values: `bad_param`). Empty `params` with `ctrl` true: the bridge caps the units to the slowest of them (UnitDef speed times the rules parameter `totalMoveSpeedChange`, ignoring immobile units; 99999 if none moves); empty `params` without `ctrl`: the cap is cleared (`-1`). `more` true: the units are collected and nothing is given yet; the next message without `more` gives one value to all collected units, so groups above 256 units get a common speed. The order takes the usual command path (selection mirrored, `CommandNotify` first); the engine's return value is ignored because the game rules consume the command. Answer: `status` with `via` `engine` and `units` = own units of this message.
 
 ```json
 {"protocol_version":6,"msg":"command","id":"g1764180000-7","seq":7,"type":"attack","units":[312,313,318],"target_unit":205}

@@ -87,7 +87,8 @@ EVIDENCE = {}
 for _evidence, _rows in {
     "Test: tests/test_client.py::test_formation":
         "G0-A-021 G0-A-025 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-031 G1-075 G3-008 "
-        "G1-005",
+        "G1-005 G0-A-052 G0-A-055 G0-A-074 G0-A-077 G1-003 G1-004 G1-007 G1-008 G1-009 G1-010 G1-012 "
+        "G1-013 G1-014 G1-015",
     "Test: tests/test_client.py::test_play":
         "G0-001 G0-009 G0-A-044 G0-A-046 G1-018 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001 "
         "G0-113-2 G1-069",
@@ -95,17 +96,13 @@ for _evidence, _rows in {
     "Test: tests/test_client.py::test_start": "G5-005 G7-015",
     "Test: tests/test_client.py::test_commander": "G7-021",
     "Test: tests/test_rightclick.py::test_rules":
-        "G0-A-014 G0-Z-009 G0-108 G1-004 G1-079 G1-080 G1-081 G3-006 G0-028",
+        "G0-A-014 G0-Z-009 G0-108 G1-079 G1-080 G1-081 G3-006 G0-028",
     "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002 G0-A-020",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
     "Code: client/widgets/orders/state_tile.gd::_draw":
         "G0-A-062 G0-A-069 G0-Z-001 G0-Z-002 G0-Z-003 G0-Z-004 G0-Z-005",
-    "Code: client/input/formation.gd::_assign": "G1-007",
-    "Code: client/state/commands.gd::formation": "G1-009",
-    "Code: client/input/controls.gd::cancel_drag": "G1-012",
-    "Code: client/view/formation_preview.gd::show_line": "G1-014",
     "Code: client/state/commands.gd::_mirror_selection": "G2-002",
     "Code: client/state/catalog.gd::load_command_descs": "G4-004",
     "Code: client/widgets/host/manifest.gd::SLOTS": "G4-007",
@@ -131,8 +128,6 @@ for _evidence, _rows in {
         "G0-011",
     "Code: client/widgets/build_menu/widget.gd::_show_tab":
         "G0-A-007",
-    "Code: client/input/formation.gd::_match":
-        "G1-008",
     "Code: client/widgets/orders/widget.gd::_cycle":
         "G1-021 G1-071",
     "Code: client/state/commands.gd::area":

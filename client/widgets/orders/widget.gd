@@ -31,6 +31,7 @@ func start() -> void:
 	api.mode_changed.connect(_refresh)
 	api.keys_changed.connect(_refresh)
 	api.menu.tab_changed.connect(_refresh)
+	api.setting_changed.connect(_mark.unbind(1))
 	_refresh()
 
 func stop() -> void:
@@ -69,7 +70,9 @@ func _refresh() -> void:
 			var action: String = entry["action"]
 			var name: String = action if action != "" else "cmd%d" % entry["id"]
 			if entry.has("states"):
-				if not action in Layout.HIDDEN_STATES and states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
+				# ZK hides the formation rank button unless the user enables it (setting "formation_rank").
+				if (not action in Layout.HIDDEN_STATES or action == "formation_rank" \
+						and api.setting(action) == true) and states.size() < Layout.STATE_ROWS * Layout.STATE_COLUMNS:
 					states.append(_state(name, entry))
 					listed[name] = entry
 			# Befehle mit Ziel kann die api nicht ausloesen: nur Sofortbefehle (CMDTYPE.ICON).

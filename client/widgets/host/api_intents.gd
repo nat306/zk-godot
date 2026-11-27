@@ -2,6 +2,8 @@ extends RefCounted
 # Absichten eines Widgets (ADR 0011 W2): der Host reicht sie an input/controls.gd und die Befehle weiter.
 
 var _state: RefCounted
+const OrderMarker := preload("res://view/order_marker.gd")
+
 var _controls: Node
 var _commands: Object
 
@@ -106,6 +108,29 @@ func map_target(at: Vector2, target: int, queue := false) -> bool:
 		return true
 	print("Minimap: %s hat an diesem Punkt kein Ziel, nichts gesendet" % order)
 	return false
+
+# Line orders dragged on the minimap; screen: position in the widget, mods: "shift", "alt", "ctrl".
+# false: the press keeps its click meaning (map_command, map_target, camera).
+func map_press(button: int, at: Vector2, screen: Vector2, target: int, mods: Dictionary) -> bool:
+	return _controls.map_press(button, _ground(at), screen, target, mods)
+
+func map_move(at: Vector2, screen: Vector2) -> void:
+	_controls.map_move(_ground(at), screen)
+
+func map_release(at: Vector2, screen: Vector2, target: int, mods: Dictionary) -> void:
+	_controls.map_release(_ground(at), screen, target, mods)
+
+func map_cancel() -> void:
+	_controls.cancel_drag()
+
+# The line of the running gesture in map coordinates: {"line", "targets", "color"}, empty without one.
+func map_line() -> Dictionary:
+	var shown: Dictionary = _controls.dragged_line()
+	if shown.is_empty():
+		return {}
+	var flat := func(p): return Vector2(p.x, p.z)
+	return {"line": shown["line"].map(flat), "targets": shown["targets"].map(flat),
+		"color": OrderMarker.COLORS.get(shown["type"], OrderMarker.COLORS["move"])}
 
 func _ground(at: Vector2) -> Vector3:
 	return _controls.view.ground(Vector3(at.x, 0, at.y))

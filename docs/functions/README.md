@@ -57,7 +57,8 @@ The check script holds fixed lists, so that changes show up in review:
 ## State
 
 - Code checked at `zk-godot` @ `0c75869` (main merged into this package; ZKG-113, selection and control groups, is included).
-- ZKG-115 (menu bar) is not in main; no row takes a status from it.
+- ZKG-115 (menu bar) was merged after that check; no row takes a status from it.
+- Line formation rows (`G1-001` to `G1-015` of Custom Formations, `G0-A-021`, `-050`, `-052`, `-055`, `-074`, `-077`, `-079`) were compared again on the ZKG-119 branch (main `7ade937` merged) with `client/formation_test.gd`: headless with a mock bridge, not the real engine.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
 
@@ -75,15 +76,15 @@ How the rows were checked:
 
 | Section | Rows | done | partial | open | dropped |
 | --- | --- | --- | --- | --- | --- |
-| G0 commands (part A) | 91 | 0 | 38 | 53 | 0 |
+| G0 commands (part A) | 91 | 0 | 42 | 49 | 0 |
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
 | G0 gadgets | 185 | 0 | 34 | 151 | 0 |
-| G1 unit behaviour | 102 | 0 | 37 | 65 | 0 |
+| G1 unit behaviour | 102 | 0 | 41 | 61 | 0 |
 | G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 27 | 100 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 0 | 0 | 8 | 0 |
-| **Total** | **575** | **0** | **153** | **403** | **19** |
+| **Total** | **575** | **0** | **161** | **395** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

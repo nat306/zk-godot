@@ -11,7 +11,7 @@ Godot client (project 4.7.2) for contract v6: displays the state and sends comma
 | Left click, frame, double click | select own units as in Zero-K, with modifier keys and rank filter: [selection](#selection-and-control-groups) |
 | 0 to 9, with Ctrl or Shift; Shift+Q | control groups: [selection](#selection-and-control-groups) |
 | Right click (right button or two fingers) | as in Zero-K, rules under [right click](#right-click): attack, guard, repair, reclaim, metal extractor, otherwise move. Shift appends |
-| Right drag (with target selection M, A, P also left) | command line as in Zero-K "Custom Formations": one own point per unit at equal distance, types evenly distributed, short paths; preview while dragging, Shift on release appends. Units with another formation rank (state button, 0 to 3) stand on a line of their own per rank, offset by 100 elmos per step below the highest rank (not for attack). A single unit walks the line as waypoints (from 50 elmos distance). Under 20 elmos counts as a click; another key or Esc discards |
+| Right drag (with a targeting mode: left drag) | Formation line like Zero-K "Custom Formations": [Line formation](#line-formation) |
 | Command menu: tabs X C V B N, grid keys QWERTY / ASDFGH / ZXCVBN, states K H O Ctrl+R Ctrl+Q | see [build_menu](widgets/build_menu/README.md) and [orders](widgets/orders/README.md) |
 | Command buttons or M A P F R S | move, fight, patrol, attack, repair, stop; target commands wait for a left click, Shift appends |
 | Area commands: target selection (F, R, E = reclaim), left drag | circle around the pressure point from 25 pixels of mouse path (wide pictures: 50); Shift appends and keeps the target selection, Alt/Ctrl/Meta are sent along. Attack dragged with Alt is an attack line |
@@ -25,7 +25,7 @@ Godot client (project 4.7.2) for contract v6: displays the state and sends comma
 | Ctrl+L | fog on/off (like `togglelos` in Zero-K); on at start |
 | Ctrl+Shift+B | frame rate display on/off (FPS and longest frame of the last second) |
 
-Keys as in Zero-K (`LuaUI/Configs/zk_keys.lua`), centrally in `widgets/host/keys.gd`; the command buttons show the valid binding. Changes are stored in `user://keys.cfg`, one line per action, for example `fight=["T"]` under `[tasten]` (empty list: no key); there is no menu for it yet. Deviations from Zero-K: rotation is on Alt+Left/Right, "move to selection" (`camera_selection`) is unbound, and the factory keys with Alt do not yet match Zero-K; deviations of the selection are listed under [selection](#selection-and-control-groups).
+Keys as in Zero-K (`LuaUI/Configs/zk_keys.lua`), centrally in `widgets/host/keys.gd`; the command buttons show the valid binding. Changes are stored in `user://keys.cfg`, one line per action, for example `fight=["Y"]` under `[tasten]` (empty list: no key); there is no menu for it yet. Deviations from Zero-K: rotation is on Alt+Left/Right, "move to selection" (`camera_selection`) is unbound, and the factory keys with Alt do not yet match Zero-K; deviations of the selection are listed under [selection](#selection-and-control-groups).
 
 UI in the "Glas" style (colours and shapes in `widgets/shared/`, no blur): game time top right, metal and energy top centre, command and build menu bottom left (tabs, 6 x 3 grid by `catalog.menu`, states from `command_descs`, modelled on the Chili menu), selection next to it, health and build bars above units, radar contacts as diamonds, muzzle and impact effects from `events`, result screen at game end. Tiles show the build picture from the foreign assets if there is one, otherwise the client renders it from the model (headless: short name).
 
@@ -87,7 +87,27 @@ Deviations from Zero-K: no automatic groups (Alt+digit), no `selectmissiles`, no
 | ground at most 60 elmos next to a free metal spot, all selected build extractors | extractor on the spot; if an unfinished own or allied one stands there, continue building it; with Meta nothing (the protocol cannot queue building at the front) | `cmd_mex_placement.lua:357-374, 1322-1347, 1392-1397`, `api_shared_functions.lua:290-316` |
 | otherwise | move | as before |
 
-Right drag over something guardable draws a line; only releasing without a line guards (`cmd_customformations2.lua:95-109, 182-184`). On the metal spot the press already builds; dragging draws no line there.
+Right drag over something guardable draws a line; only releasing without a line guards (`cmd_customformations2.lua:95-109, 182-184`). On the metal spot the press already builds; dragging draws no line there. A short drag over a guardable unit stays a guard order, see [Line formation](#line-formation) for the guard override.
+
+## Line formation
+
+After `cmd_customformations2.lua`. A line gives every unit its own point at equal spacing with short ways; it is visible from the start of the drag and fades after release. Under 20 elmos it counts as a click; another button or Esc discards it.
+
+| Input | Effect |
+| --- | --- |
+| Right drag, or left drag with M, A, P, J (jump), placing a beacon | line order; Shift on release appends and keeps the targeting mode until Shift is released |
+| Alt + drag with attack, manual fire (D), unload (U), set target, set target circle (T) | the targets are spread along the line |
+| One unit, or Alt with a movement order | path mode: waypoints while dragging, at least 50 elmos apart; Esc only stops further ones |
+| Ctrl with a line; with a right click that moves; with a targeting click for move, fight, patrol, jump or placing a beacon; for attack, manual fire, unload, set target and set target circle only if Alt is held too | group speed: the units drive at the pace of the slowest one (Zero-K wanted speed); counts at release, in path mode when the first waypoint is sent |
+| Space (Meta) | insert at the front of the queue |
+| Drag starting on a guardable unit | a long drag becomes a movement line (setting `override_guard`), a click or short drag guards |
+| Drag on the minimap | the same line, shown on the minimap |
+
+Such a line or click without Ctrl lifts the cap again, only for selected units this client has capped. Other orders leave it: an attack, manual fire, unload or set target click without Alt, a right click that attacks, guards or repairs at once, area circles, building, command buttons. Unlike Zero-K, an Alt right click on an enemy also attacks at once here (Zero-K handles it in the line widget, with group speed). After a new connection the client no longer knows which units it capped.
+
+Units with another formation rank (state button, 0 to 3) get their own line per rank, offset by `rank_gap` per step below the highest rank (movement orders only). With an active targeting mode the right button cancels, as in Zero-K, unless `right_line` is set.
+
+Settings in `user://widgets.cfg` under `[formation]` (no menu yet): `spread` (`never`, `move` default, `all`: spread unit types evenly), `ignore_size` (1: types with at most this many units join the largest type), `rank_gap` (100), `draw_mode` (`both`, `lines`, `dots`), `line_width` (1 or 2), `dot_size` (0.5 to 2), `override_guard` (`true`), `right_line` (`false`).
 
 ## Structure
 
@@ -109,7 +129,7 @@ Signals of the state: `map_changed`, `frame_changed`, `catalog_changed`, `spots_
 
 - `GODOT=<path> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) plays via mouse and keyboard events against `mock_bridge.py --scene skirmish`. `--ui-shots=<folder>` saves pictures of the menus with graphics. `commander_test.gd` (`--commander-test`) likewise checks the commander choice against `mock_bridge.py --scene skirmish --pregame 240`, `start_test.gd` (`--start-test`) start position and pause against `mock_bridge.py --scene skirmish --pregame 240 --startpos`.
 - The same call checks with `host_test/run.gd` without bridge the widget host, settings storage and key binding (test widgets in `host_test/`).
-- The same call checks with `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 units) command lines, send rhythm and the gestures (build row, rectangle, build spacing, area commands, formation ranks, front queueing, split from 256 units, commands from the minimap, compute time of the build row).
+- The same call checks with `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 units) command lines, send rhythm and the gestures (build row, rectangle, build spacing, area commands, formation ranks, front queueing, split from 256 units, commands from the minimap, compute time of the build row). It also covers the unit assignment, path mode, group speed, target commands as lines, guard override, line settings and minimap lines.
 - `GODOT=<path> python3 -B tests/test_ranges.py`: range rings (`host_test/ranges_run.gd`), see [tests](../tests/README.md).
 - Every second the client writes a line `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (longest frame, age of the last snapshot, -1 without). Positions and rotations move smoothly over the measured snapshot interval (10 and 5 Hz alike).
 - `shots.gd` saves a fixed camera move as PNG (1920 x 1080) with camera data (`godot --path client -- --shots=<folder>`, scene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), plus one close-up per model kind `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` limits to single views.

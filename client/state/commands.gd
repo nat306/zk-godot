@@ -13,6 +13,8 @@ const BURST_MS := 50
 const ACTIONS := {"move": "rawmove", "fight": "fight", "patrol": "patrol", "attack": "attack", "repair": "repair"}
 const RANK_ACTION := "formation_rank"  # ZK "Custom Formations": 0 (vorn zuletzt) bis 3 (auf der Linie)
 const DEFAULT_RANK := 2
+const CMD_WANTED_SPEED := 38825  # ZK "Wanted Speed": caps the speed (group speed of a formation)
+const CMD_UNLOAD_UNIT := 81      # engine: one unload per unit, offered through "unloadunits"
 const MEX_REACH := 60.0  # Rechtsklick: groesster Abstand zum Metallpunkt (ZK)
 
 var state: WorldState
@@ -23,6 +25,7 @@ var burst_at := -BURST_MS
 var burst_lines := 0
 var burst_bytes := 0
 var ranks := {}  # Einheit -> Formationsrang, wie ihn dieser Client zuletzt gesetzt hat
+var paced := {}  # units this client has capped to a group speed
 
 func _init(world: WorldState) -> void:
 	state = world
@@ -88,6 +91,7 @@ func group(ids: Array, number: int, add := false) -> void:
 func reset() -> void:
 	seq = 0
 	ranks.clear()
+	paced.clear()
 	outbox.clear()
 	burst_at = -BURST_MS
 	burst_lines = 0
@@ -173,12 +177,22 @@ func factory(def: String, count: int, remove := false, behind := false) -> Strin
 		extra["behind"] = true
 	return _send("factory", builders(def, true), extra, false, {})
 
-# Befehl je Einheit aus einer gezogenen Linie: pairs [[id, Ziel], ...]. Weitere Ziele derselben Einheit
-# werden angehaengt. meta (vorn einreihen): erstes Ziel als cmd mit meta; bei mehreren Einheiten ohne
-# queue (ZK setzt je Einheit an Position 0). Liefert die Anzahl der Befehle.
+# Selected units that take a line order: a common order (move, fight, patrol, attack) or a map target
+# command of the catalog (action name, e.g. "jump" or "manualfire").
+func line_units(type: String) -> Array:
+	if ACTIONS.has(type):
+		return able(type)
+	var entry := state.catalog.command(type)
+	if entry.is_empty() or entry["disabled"]:
+		return []
+	return _takers(state.selected, entry["units"])
+
+# One command per unit from a dragged line: pairs [[id, target], ...]. Further targets of a unit are
+# appended. meta (insert at the front): the first target goes as cmd with meta; with several units without
+# queue (ZK inserts at position 0 per unit). Returns the number of commands.
 func formation(type: String, pairs: Array, queue := false, right := false, meta := false) -> int:
 	var able_now := {}
-	for id in able(type):
+	for id in line_units(type):
 		able_now[id] = true
 	var path := pairs.size() > 1 and pairs.all(func(pair): return pair[0] == pairs[0][0])
 	var seen := {}
@@ -187,18 +201,52 @@ func formation(type: String, pairs: Array, queue := false, right := false, meta 
 		var id: int = pair[0]
 		if not able_now.has(id):
 			continue
-		var sent := ""
-		if meta and not seen.has(id):
-			sent = _front(type, [id], pair[1], queue and path, right)
-			if sent == "":
-				continue  # ohne vorderstes Ziel keine weiteren
-		else:
-			sent = _send(type, [id], _right({"target": _list(pair[1])}, right), queue or seen.has(id),
-				{"target": pair[1]})
+		var front_now: bool = meta and not seen.has(id)
+		var sent := _line_order(type, [id], pair[1],
+			queue and path if front_now else queue or seen.has(id), front_now, right)
 		if sent != "":
 			seen[id] = true
 			count += 1
+		elif front_now:
+			continue  # without the first target no further ones
 	return count
+
+# The same point for all selected units that take the order (path mode, ZK "Alt path").
+func waypoint(type: String, point: Vector3, queue := false, meta := false, right := false) -> bool:
+	return _line_order(type, line_units(type), point, queue, meta, right) != ""
+
+func _line_order(type: String, units: Array, point: Vector3, queue: bool, meta: bool, right: bool) -> String:
+	if ACTIONS.has(type):
+		if meta:
+			return _front(type, units, point, queue, right)
+		return _send(type, units, _right({"target": _list(point)}, right), queue, {"target": point})
+	var entry := state.catalog.command(type)
+	if entry.is_empty():
+		return ""
+	# ZK turns "unload units" into single unloads when dragged.
+	var wire: int = CMD_UNLOAD_UNIT if type == "unloadunits" else entry["id"]
+	var extra := {"cmd": wire, "params": _list(point)}
+	if meta:
+		extra["meta"] = true
+	return _send("cmd", units, _right(extra, right), queue, {})
+
+# ZK "SendSetWantedMaxSpeed" after a formation order: with Ctrl the bridge caps all selected units to the
+# slowest of them; without Ctrl the cap is cleared, only for units this client capped before. More than
+# MAX_UNITS units go in several messages marked "more", which the bridge evaluates together.
+func group_speed(on: bool) -> void:
+	var units: Array = state.selected.filter(func(id): return on or paced.has(id))
+	for from in range(0, units.size(), MAX_UNITS):
+		var extra := {"cmd": CMD_WANTED_SPEED, "params": []}
+		if on:
+			extra["ctrl"] = true
+		if from + MAX_UNITS < units.size():
+			extra["more"] = true
+		_message("cmd", units.slice(from, from + MAX_UNITS), extra, false, {})
+	for id in units:
+		if on:
+			paced[id] = true
+		else:
+			paced.erase(id)
 
 # Vorn einreihen (Zero-K "CommandInsert", Meta = Leertaste): cmd mit meta; target ist Bodenpunkt oder
 # Einheit. Mit queue waehlt das ZK-Widget die Stelle mit dem kleinsten Umweg. Ohne Katalogeintrag wird
@@ -416,7 +464,8 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 	elif type == "cmd":
 		# Ziele aus dem Befehlskatalog zeigt der Client nicht; ein Zustand oder vorn Eingereihtes (meta)
 		# laesst offene Ziele stehen.
-		if not queue and not extra.has("meta") and not state.catalog.command(extra["cmd"]).has("states"):
+		if not queue and not extra.has("meta") and extra["cmd"] != CMD_WANTED_SPEED \
+				and not state.catalog.command(extra["cmd"]).has("states"):
 			state.clear_orders(units)
 	elif type != "factory":
 		for unit in units:

@@ -55,6 +55,13 @@ func _run() -> void:
 	await _click_mods()
 	await _button_front()
 	await _minimap()
+	_assignment()
+	await _path_mode()
+	await _group_speed()
+	await _target_lines()
+	await _guard_override()
+	await _line_settings()
+	await _minimap_line()
 	_line_cost()
 	await _loss()
 	DirAccess.remove_absolute(SPACING_FILE)
@@ -314,6 +321,12 @@ func _orders() -> void:
 	await _answered_all(before)
 	_check(sent.size() == before + 60 and sent.slice(before).all(func(m): return m.get("queue") == true),
 		"Shift-Linie: 60 angehaengte Befehle")
+	# With an active order the right button cancels unless "right_line" is set.
+	await _key(KEY_A)
+	before = sent.size()
+	await _sweep([Vector3(1400, 0, 2300), Vector3(2600, 0, 2300)], RIGHT)
+	_check(sent.size() == before and controls.order == "", "right drag with an order, right_line off: cancel only")
+	_setting("right_line", true)
 	# Mit gewaehltem Befehl: fight rechts, patrol links.
 	for run in [["fight", KEY_A, RIGHT, 2300.0], ["patrol", KEY_P, LEFT, 2550.0], ["move", KEY_M, LEFT, 2800.0]]:
 		await _key(run[1])
@@ -334,7 +347,15 @@ func _orders() -> void:
 	await _sweep([Vector3(1400, 0, 2400), Vector3(2600, 0, 2400)], LEFT, {"shift": true})
 	await _answered_all(before)
 	_check(controls.order == "fight" and sent.size() == before + 60, "Shift laesst die Zielwahl an")
-	await _key(KEY_ESCAPE)
+	_hold(KEY_SHIFT, true)
+	_hold(KEY_SHIFT, false)
+	_check(controls.order == "", "releasing Shift ends the targeting mode kept after a line")
+	await _key(KEY_A)
+	before = sent.size()
+	var spot := _screen_of(Vector3(2000, 0, 2300))
+	await _click(spot, RIGHT)
+	_check(sent.size() == before and controls.order == "", "right click with right_line: cancels")
+	_setting("right_line", false)
 
 func _clicks_and_cancel() -> void:
 	var group := _army().slice(0, 60)
@@ -400,11 +421,13 @@ func _single() -> void:
 	var before := sent.size()
 	var at: Vector2 = await _pull([Vector3(1300, 0, 2400), Vector3(1300, 0, 2600), Vector3(1700, 0, 2600)], RIGHT)
 	var shown: int = view.formation.points.size()
+	var during := sent.size() - before
+	_check(during >= 8 and during == shown, "one unit: waypoints are sent while dragging (%d, shown %d)" % [during, shown])
 	_button(at, RIGHT, false)
 	await _frames()
 	await _answered_all(before)
 	var list := sent.slice(before)
-	_check(list.size() == shown and shown >= 8 and list.all(func(m): return m["units"] == [CON]) \
+	_check(list.size() - shown in [0, 1] and list.all(func(m): return m["units"] == [CON]) \
 		and not list[0].has("queue") and list.slice(1).all(func(m): return m.get("queue") == true),
 		"eine Einheit: %d Wegpunkte, erster ersetzt, Rest angehaengt" % list.size())
 	_check(state.orders.get(CON, []).size() >= list.size() - 2, "Wegpunkte vorgemerkt")
@@ -664,6 +687,7 @@ func _area() -> void:
 	_check(sent.size() == before and controls.order == "attack" and not view.formation.visible, "Rechtsklick bricht den Kreis ab")
 	# Alt: Angriffslinie statt Kreis (ZK requiresAlt), links und rechts, ohne Raenge.
 	for button in [LEFT, RIGHT]:
+		_setting("right_line", button == RIGHT)  # a right button line needs the setting (ZK RMBLineFormation)
 		if controls.order == "":
 			await _key(KEY_F)
 		before = sent.size()
@@ -673,6 +697,7 @@ func _area() -> void:
 		_check(list.size() == 60 and list.all(func(c): return c["type"] == "attack" and c["units"].size() == 1 \
 			and absf(c["target"][2] - 2300.0) < 3.0 and c.has("right") == (button == RIGHT)) \
 			and _spread_of(list) > 12.0 and controls.order == "", "Alt-Zug: 60 Angriffe auf der Linie")
+	_setting("right_line", false)
 	await _key(KEY_F)
 	before = sent.size()
 	await _click(at, RIGHT)
@@ -766,6 +791,7 @@ func _ranks() -> void:
 	_check(commands.rank(high[0]) == 3 and commands.rank(mid[0]) == 2 and commands.rank(low[9]) == 0, "Raenge gemerkt")
 	state.select(group)
 	await _frames()
+	_setting("right_line", true)
 	for run in [[[1400.0, 2600.0], 100.0, ""], [[2600.0, 1400.0], -100.0, "fight"]]:
 		if run[2] == "fight":
 			await _key(KEY_A)
@@ -796,7 +822,25 @@ func _ranks() -> void:
 	commands.cmd(13988, [3], false, {"right": true})
 	_check(commands.rank(high[0]) == 1, "Rechtsklick: Rang (3 + 2) %% 4")
 	await _drain(first)
+	# The button: hidden by default as in Zero-K, shown by the orders setting; both mouse buttons cycle.
+	var panel: Control = main.host.widget("orders").panel
+	_check(not panel.state_tiles.has("formation_rank"), "rank button hidden by default")
+	main.host.settings.set_value("orders", "formation_rank", true)
+	await _frames()
+	_check(panel.state_tiles.has("formation_rank"), "rank button shown by the setting")
+	first = sent.size()
+	for entry in [[LEFT, 3], [RIGHT, 2]]:
+		var before_click := sent.size()
+		await _tile(panel.state_tiles, "formation_rank", entry[0])
+		_check(_since(before_click) == [{"msg": "command", "type": "cmd", "units": high, "cmd": 13988,
+			"params": [entry[1]]}] and commands.rank(high[0]) == entry[1],
+			"rank button: value %d: %s" % [entry[1], _since(before_click)])
+	await _drain(first)
+	main.host.settings.set_value("orders", "formation_rank", false)
+	await _frames()
+	_check(not panel.state_tiles.has("formation_rank"), "rank button hidden again")
 	commands.ranks.clear()
+	_setting("right_line", false)
 
 func _cmd_message(units: Array, command: int, point: Vector3, extra: Dictionary, m: Dictionary) -> bool:
 	var body := m.duplicate()
@@ -869,7 +913,9 @@ func _front() -> void:
 	await _sweep([Vector3(1300, 0, 2400), Vector3(1700, 0, 2400)], RIGHT)
 	await _answered_all(before)
 	list = _since(before)
-	_check(list.size() >= 8 and _cmd_message([CON], 31109, Vector3(1300, 0, 2400), {"right": true}, list[0]) \
+	var begin: Array = list[0].get("params", [0, 0, 0])  # ZK: the first waypoint is where the line has begun
+	_check(list.size() >= 4 and begin[0] > 1300.0 and begin[0] < 1400.0 \
+		and _cmd_message([CON], 31109, Vector3(begin[0], 0, 2400), {"right": true}, list[0]) \
 		and list.slice(1).all(func(m): return m["type"] == "move" and m["queue"] == true and not m.has("meta")),
 		"Wegpunkte: erster vorn, %d angehaengt" % (list.size() - 1))
 	controls.start_build(SOLAR)
@@ -1161,6 +1207,334 @@ func _minimap_catalog(at: Vector2, spot: Vector3) -> void:
 	_check(sent.size() == before + 1 and _last().get("cmd") == 30100 and _flat([_last()["params"][0], 0, _last()["params"][2]], spot) < 40.0 \
 		and _last()["params"][3] == 0.0 and controls.order == "", "Minimap: Metallbereich am Punkt %s" % [_since(before)])
 	await _drain(first)
+
+# ---- Line formation: assignment, path mode, group speed, target orders, guard, settings, minimap
+
+func _setting(key: String, value: Variant) -> void:
+	main.host.settings.set_value("formation", key, value)
+	_check(controls.option(key) == value, "setting %s = %s" % [key, value])
+
+func _selected(group: Array) -> void:
+	controls.cancel_mode()
+	state.select(group)
+	await _frames(20)
+
+# Small groups get the assignment with the smallest total distance; options of plan().
+func _assignment() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 7
+	var worst := 0.0
+	for run in 60:
+		var n := 2 + run % 5
+		var units := []
+		for i in n:
+			units.append({"id": i, "def": "a", "from": Vector3(random.randf_range(0, 900), 0, random.randf_range(0, 900))})
+		var line := [Vector3(0, 0, 400), Vector3(300, 0, 700), Vector3(900, 0, 100)]
+		var spots: Array = Formation.nodes(line, n)
+		var total := 0.0
+		for pair in Formation.plan(units, line):
+			total += _flat([pair[1].x, 0, pair[1].z], units[pair[0]]["from"])
+		worst = maxf(worst, total - _best(units, spots, 0, {}))
+	_check(worst < 0.01, "up to 6 units: minimal total distance (worst excess %.3f)" % worst)
+	var mixed := []
+	for i in 12:
+		mixed.append({"id": i, "def": "a" if i < 6 else "b", "from": Vector3(i * 20.0, 0, 0), "rank": 1 if i < 6 else 2})
+	var line := [Vector3(0, 0, 500), Vector3(1100, 0, 500)]
+	var spread: Array = Formation.plan(mixed, line, Vector2.ZERO, {"gap": 200.0})
+	var back := spread.filter(func(p): return p[0] < 6)
+	_check(back.size() == 6 and back.all(func(p): return is_equal_approx(absf(p[1].z - 500.0), 200.0)),
+		"rank gap from the options: %s" % [back])
+	for ignore in [1, 6]:
+		var flat := mixed.map(func(u): return {"id": u["id"], "def": u["def"], "from": u["from"]})
+		var left := Formation.plan(flat, line, Vector2.ZERO, {"ignore": ignore}).filter(
+			func(p): return p[0] < 6 and p[1].x < 550.0).size()
+		_check((left == 3) if ignore == 1 else (left == 6), "ignored group size %d: %d of type a on the left" % [ignore, left])
+
+func _best(units: Array, spots: Array, i: int, used: Dictionary) -> float:
+	if i == units.size():
+		return 0.0
+	var best := INF
+	for j in spots.size():
+		if not used.has(j):
+			used[j] = true
+			best = minf(best, _flat([spots[j].x, 0, spots[j].z], units[i]["from"]) + _best(units, spots, i + 1, used))
+			used.erase(j)
+	return best
+
+func _path_mode() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 6)
+	for run in [["move", KEY_M, false], ["move", KEY_M, true], ["fight", KEY_A, false]]:
+		await _selected(group)
+		await _key(run[1])
+		if run[2]:
+			_hold(KEY_SPACE, true)
+		var before := sent.size()
+		var at: Vector2 = await _pull([Vector3(1500, 0, 2300), Vector3(2100, 0, 2300)], LEFT, {"alt": true})
+		var during := sent.size()
+		_check(during - before >= 6 and view.formation.visible and view.formation.points.size() == during - before,
+			"Alt path %s: %d waypoints while dragging" % [run[0], during - before])
+		_button(at, LEFT, false, {"alt": true})
+		_hold(KEY_SPACE, false)
+		await _frames()
+		await _answered_all(before)
+		var list := _since(before)
+		var apart := range(1, list.size()).all(func(i): return _step(list[i - 1], list[i]) > 50.0)
+		_check(sent.size() - during <= 1 and apart and list.all(func(m): return m["units"] == group) \
+			and not list[0].has("queue") and list.slice(1).all(func(m): return m.get("queue") == true \
+			and not m.has("meta")) and controls.order == "",
+			"Alt path: whole group per waypoint, first replaces, the rest appended, more than 50 apart: %s" % [list.slice(0, 2)])
+		_check(list[0].get("meta", false) == run[2], "Alt path with Space: only the first waypoint goes to the front")
+	# A catalog command as path of one unit.
+	await _selected([2000])
+	await _key(KEY_J)
+	var before := sent.size()
+	await _sweep([Vector3(1500, 0, 2300), Vector3(2100, 0, 2300)], LEFT)
+	await _answered_all(before)
+	var jumps := _since(before)
+	_check(jumps.size() >= 6 and jumps.all(func(m): return m["type"] == "cmd" and m["cmd"] == 38521 \
+		and m["params"].size() == 3) and not jumps[0].has("queue") and jumps[1].get("queue") == true,
+		"one unit jumps along a path: %d" % jumps.size())
+
+func _step(a: Dictionary, b: Dictionary) -> float:
+	var p: Array = a.get("target", a.get("params"))
+	var q: Array = b.get("target", b.get("params"))
+	return Vector2(p[0] - q[0], p[2] - q[2]).length()
+
+func _speeds(from: int) -> Array:
+	return _since(from).filter(func(m): return m.get("cmd") == Commands.CMD_WANTED_SPEED)
+
+func _group_speed() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 12)
+	await _selected(group)
+	commands.paced.clear()
+	var line := [Vector3(1500, 0, 2300), Vector3(2600, 0, 2300)]
+	var before := sent.size()
+	await _sweep(line, RIGHT)
+	await _answered_all(before)
+	_check(sent.size() == before + 12 and _speeds(before).is_empty(), "without Ctrl and never capped: no speed message")
+	before = sent.size()
+	main.set_process(false)  # no snapshot: the targets cannot be reached and dropped meanwhile
+	await _sweep([line[0] + Vector3(0, 0, 400), line[1] + Vector3(0, 0, 400)], RIGHT, {"ctrl": true})
+	var held: bool = state.orders.has(group[0])
+	main.set_process(true)
+	await _answered_all(before)
+	var capped := {"msg": "command", "type": "cmd", "cmd": 38825, "params": [], "units": group, "ctrl": true}
+	_check(sent.size() == before + 13 and _since(before)[-1] == capped and held,
+		"Ctrl: group speed after the formation, targets stay: %s" % [_speeds(before)])
+	before = sent.size()
+	await _sweep(line, RIGHT)
+	await _answered_all(before)
+	var cleared := capped.duplicate()
+	cleared.erase("ctrl")
+	_check(_speeds(before) == [cleared] and commands.paced.is_empty(), "without Ctrl the cap is cleared")
+	before = sent.size()
+	await _click(_screen_of(Vector3(2000, 0, 2200)), RIGHT, {"ctrl": true})
+	await _answered_all(before)
+	_check(_speeds(before) == [capped], "a short Ctrl click caps the speed too")
+	await _selected(_army())
+	before = sent.size()
+	await _sweep(line, RIGHT, {"ctrl": true})
+	await _answered_all(before)
+	var parts := _speeds(before)
+	_check(parts.size() == 2 and parts[0].get("more") == true and not parts[1].has("more") \
+		and parts[0]["units"] + parts[1]["units"] == _army(), "300 units: one cap over two messages")
+	commands.paced.clear()
+
+func _target_lines() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 6) + _army().slice(220, 223)
+	var line := [Vector3(1500, 0, 2300), Vector3(2600, 0, 2300)]
+	# [order, key (0: button), Alt needed, command id on the wire]
+	for run in [["jump", KEY_J, false, 38521], ["placebeacon", 0, false, 35170], ["manualfire", KEY_D, true, 105],
+			["unloadunits", KEY_U, true, 81], ["settargetcircle", KEY_T, true, 34925], ["settarget", 0, true, 34923]]:
+		await _selected(group)
+		if run[1] == 0:
+			controls.start_order(run[0])
+		else:
+			await _key(run[1])
+		_check(controls.order == run[0], "targeting %s: %s" % [run[0], controls.order])
+		var before := sent.size()
+		var at: Vector2 = await _pull(line, LEFT, {"alt": run[2]})
+		_check(sent.size() == before and view.formation.visible and view.formation.points.size() == 9,
+			"%s: preview with one target per unit" % run[0])
+		_button(at, LEFT, false, {"alt": run[2]})
+		await _frames()
+		await _answered_all(before)
+		var list := _since(before)
+		_check(list.size() == 9 and _reached(before, group) and list.all(func(m): return m["type"] == "cmd" \
+			and m["cmd"] == run[3] and m["params"].size() == 3 and _on_line(m["params"], line, 12.0)) \
+			and controls.order == "", "%s as formation: %s" % [run[0], list.slice(0, 2)])
+	# Without Alt these orders are a click or a circle.
+	await _selected(group)
+	await _key(KEY_D)
+	var before := sent.size()
+	await _click(_screen_of(Vector3(3400, 0, 2100)), LEFT)  # free ground
+	_check(sent.size() == before + 1 and _last()["cmd"] == 105 and _last()["units"] == group \
+		and _last()["params"].size() == 3, "manual fire click on the ground: one command for all")
+	await _selected(group)
+	await _key(KEY_U)
+	before = sent.size()
+	await _sweep([line[0], line[0] + Vector3(200, 0, 0)], LEFT)
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last()["cmd"] == 80 and _last()["params"].size() == 4,
+		"unload without Alt stays an area command: %s" % [_since(before)])
+	controls.cancel_mode()
+
+func _guard_override() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 6)
+	var friend := 110
+	await _selected(group)
+	main.set_process(false)
+	await _descs([[25, "guard", "icon_unit", group], [31109, "rawmove", "icon_map", group]])
+	var at := _screen(friend)
+	var away := at + Vector2(160, 0)
+	_check(commands.context_type(view.pick(at)) == "guard", "the unit under the pointer would be guarded")
+	var first := sent.size()
+	# [mouse positions on the way out and back, setting, guard expected]
+	for run in [[1, true, true], [8, true, false], [8, false, true]]:
+		_setting("override_guard", run[1])
+		var before := sent.size()
+		_motion(at)
+		_button(at, RIGHT, true)
+		for k in range(1, run[0] + 1):
+			_motion(at.lerp(away, float(k) / run[0]), 2)
+		for k in range(run[0] - 1, -1, -1):
+			_motion(at.lerp(away, float(k) / run[0]), 2)
+		_button(at, RIGHT, false)
+		await _frames()
+		await _until(func(): return commands.outbox.is_empty(), "queue empty")
+		var list := _since(before)
+		var guarded: bool = list.size() == 1 and list[0].get("cmd") == 25 and list[0].get("params") == [friend]
+		var formed: bool = list.size() == 6 and list.all(func(m): return m["type"] == "move")
+		_check(guarded if run[2] else formed, "drag from a friend, %d steps, override %s: %s" % [run[0], run[1], list.slice(0, 2)])
+	_setting("override_guard", true)
+	var before := sent.size()
+	await _sweep([state.units[friend]["pos"], state.units[friend]["pos"] + Vector3(700, 0, 0)], RIGHT)
+	await _until(func(): return commands.outbox.is_empty(), "queue empty")
+	_check(sent.size() == before + 6 and _since(before).all(func(m): return m["type"] == "move"),
+		"released away from the friend: movement formation")
+	before = sent.size()
+	await _click(_screen(friend), RIGHT)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 25, "click on the friend: guard")
+	main.set_process(true)
+	# The mock does not offer guard and rejects it: every command is answered one way or the other.
+	await _until(func(): return commands.outbox.is_empty() and sent.slice(first).filter(func(m):
+		return accepted.has(m["id"])).size() + rejected.size() >= sent.size() - first, "guard commands answered")
+	rejected.clear()
+
+# The band is one quad (six vertices: 0 start edge, 2 end edge) per drawn terrain step along a straight
+# line. Dashed (ZK): several separate dashes covering about two thirds of the length.
+func _check_dashed(mesh: Mesh, what: String) -> void:
+	var drawn: PackedVector3Array = RenderingServer.mesh_surface_get_arrays(mesh.get_rid(), 0)[Mesh.ARRAY_VERTEX]
+	var flat := func(i: int): return Vector2(drawn[i].x, drawn[i].z)
+	var gaps := 0
+	var covered := 0.0
+	for i in range(0, drawn.size(), 6):
+		covered += flat.call(i).distance_to(flat.call(i + 2))
+		if i > 0 and flat.call(i).distance_to(flat.call(i - 4)) > 0.01:
+			gaps += 1
+	var share: float = covered / maxf(flat.call(0).distance_to(flat.call(drawn.size() - 4)), 0.01)
+	_check(gaps >= 10 and share > 0.5 and share < 0.8, "%s: %d gaps, %.2f drawn" % [what, gaps, share])
+
+func _line_settings() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 12)
+	var line := [Vector3(1500, 0, 2300), Vector3(2600, 0, 2300)]
+	await _selected(group)
+	# The line shows from the start of the drag, below the formation length too.
+	await _look(line[0], 500.0)
+	var at: Vector2 = await _pull([line[0], line[0] + Vector3(15, 0, 0)], RIGHT)
+	_check(view.formation.visible and view.formation.points.is_empty(), "short line is visible, no targets yet")
+	controls.cancel_drag()
+	_button(at, RIGHT, false)
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	for mode in ["lines", "dots", "both"]:
+		_setting("draw_mode", mode)
+		at = await _pull(line, RIGHT)
+		_check(view.formation.band.visible == (mode != "dots") \
+			and view.formation.points.size() == (0 if mode == "lines" else 12), "draw mode %s" % mode)
+		if mode != "dots":
+			_check_dashed(view.formation.ribbon, "dragged line is dashed (%s)" % mode)
+		controls.cancel_drag()
+		_button(at, RIGHT, false)
+		await _frames()
+	for ghost in view.formation.fading.duplicate():
+		ghost.queue_free()
+	view.formation.fading.clear()
+	var before := sent.size()
+	await _sweep(line, RIGHT)
+	_check(not view.formation.visible and view.formation.fading.size() == 1, "released line fades out")
+	if view.formation.fading.size() == 1:
+		_check_dashed(view.formation.fading[0].mesh, "fading line is dashed")
+	await _until(func(): return view.formation.fading.is_empty(), "faded line removed", 5.0)
+	await _answered_all(before)
+	_setting("spread", "never")
+	_check(controls._movers("move", false).all(func(u): return u["def"] == ""), "spread never: no type groups")
+	_setting("spread", "move")
+	_check(controls._movers("move", false).all(func(u): return u["def"] != "") \
+		and controls._movers("attack", false).all(func(u): return u["def"] == "" and not u.has("rank")),
+		"spread move: types for movement orders only, no ranks for attack")
+	_setting("spread", "all")
+	_check(controls._movers("attack", false).all(func(u): return u["def"] != ""), "spread all: types for attack too")
+	_setting("spread", "move")
+
+func _minimap_line() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 12)
+	var widget: Node = main.host.widget("minimap")
+	commands.paced.clear()
+	# [order, button, key, Ctrl, speed messages: the cap, then its removal]
+	for run in [["move", RIGHT, 0, false, 0], ["move", RIGHT, 0, true, 1], ["fight", LEFT, KEY_A, false, 1]]:
+		await _selected(group)
+		if run[2] != 0:
+			await _key(run[2])
+		var line := [Vector3(1500, 0, 1200), Vector3(5500, 0, 1200)]
+		var mods := {"ctrl": run[3]}
+		var mask: int = 1 << (int(run[1]) - 1)
+		var before := sent.size()
+		var goal: Vector3 = view.camera.focus_goal
+		var at := _minimap_at(line[0])
+		_motion(at)
+		_button(at, run[1], true, mods)
+		for k in range(1, 9):
+			at = _minimap_at(line[0].lerp(line[1], k / 8.0))
+			_motion(at, mask, mods)
+		await _frames()
+		_check(sent.size() == before and view.formation.visible and not widget.line.is_empty() \
+			and widget.line["targets"].size() == 12, "minimap %s: line and targets shown while dragging" % run[0])
+		await _shot("f5-minimap-" + run[0])
+		_button(at, run[1], false, mods)
+		await _frames()
+		await _answered_all(before)
+		var list := _since(before)
+		var orders := list.filter(func(m): return m["type"] == run[0])
+		_check(orders.size() == 12 and _reached_by(orders, group) and orders.all(func(m):
+			return _on_line(m["target"], line, 60.0)) and _spread_of(sent.slice(before, before + 12)) > 200.0,
+			"minimap %s as formation: %s" % [run[0], list.slice(0, 2)])
+		_check(_speeds(before).size() == run[4] and controls.order == "" \
+			and _flat([goal.x, 0, goal.z], view.camera.focus_goal) < 1.0, "minimap line: speed, mode ended, camera stays")
+		await _frames()
+		_check(widget.line.is_empty() and widget.drawing == 0, "minimap line gone after release")
+	var before := sent.size()
+	var at := _minimap_at(Vector3(1500, 0, 1200))
+	_motion(at)
+	_button(at, RIGHT, true)
+	_motion(_minimap_at(Vector3(5500, 0, 1200)), 2)
+	await _other(_minimap_at(Vector3(5500, 0, 1200)), LEFT)
+	_button(_minimap_at(Vector3(5500, 0, 1200)), RIGHT, false)
+	await _frames()
+	_check(sent.size() == before and controls.drag.is_empty(), "minimap: the other button cancels the line")
+	commands.paced.clear()
+
+func _reached_by(list: Array, ids: Array) -> bool:
+	var got := []
+	for m in list:
+		got.append_array(m["units"])
+	got.sort()
+	return got == ids
 
 # Bauzeile mit 256 Plaetzen bei 5394 offenen Zielen: je Bild bezahlbar (ohne Raster ueber 1 s).
 func _line_cost() -> void:

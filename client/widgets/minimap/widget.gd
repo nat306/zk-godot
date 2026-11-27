@@ -40,6 +40,8 @@ var waited := 0.0
 var pause := REDRAW         # Abstand zur naechsten Zeichnung, nach der Einheitenzahl der letzten
 var held := 0               # Maustaste, die gerade die Kamera zieht
 var hover := false          # Maus ueber dem Nebelknopf
+var drawing := 0            # mouse button that draws a line order on the minimap
+var line := {}              # dragged line (api.intents.map_line), drawn over the camera frame
 
 func start() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -102,6 +104,10 @@ func _process(delta: float) -> void:
 	var now: PackedVector2Array = api.map.frame()
 	if now != frame:
 		frame = now
+		view.queue_redraw()
+	var dragged: Dictionary = api.intents.map_line() if api.intents != null else {}
+	if dragged != line:
+		line = dragged
 		view.queue_redraw()
 	var mode: Dictionary = api.mode()
 	panel.mouse_default_cursor_shape = Control.CURSOR_ARROW if mode["order"] == "" and mode["build"] == "" \
@@ -239,6 +245,8 @@ func unit_at(at: Vector2) -> int:
 func _on_input(event: InputEvent) -> void:
 	if api.intents == null:
 		return
+	if drawing != 0 and _on_line(event):
+		return
 	if event is InputEventMouseButton:
 		if not event.pressed:
 			if event.button_index == held:
@@ -251,9 +259,31 @@ func _on_input(event: InputEvent) -> void:
 		else:
 			held = 0  # Loslassen ging verloren
 
+# Movement and release of a line order; true: the event belongs to the line.
+func _on_line(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		if event.button_mask & (1 << (drawing - 1)):
+			api.intents.map_move(to_world(event.position), event.position)
+		else:
+			drawing = 0  # release got lost
+			api.intents.map_cancel()
+		return true
+	if event is InputEventMouseButton and event.button_index == drawing and not event.pressed:
+		drawing = 0
+		api.intents.map_release(to_world(event.position), event.position, unit_at(event.position), _mods(event))
+		return true
+	return false
+
+func _mods(event: InputEventWithModifiers) -> Dictionary:
+	return {"shift": event.shift_pressed, "alt": event.alt_pressed, "ctrl": event.ctrl_pressed}
+
 func _press(event: InputEventMouseButton) -> void:
 	var button := event.button_index
 	var at := to_world(event.position)
+	if button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT] \
+			and api.intents.map_press(button, at, event.position, unit_at(event.position), _mods(event)):
+		drawing = button
+		return
 	if button == MOUSE_BUTTON_RIGHT:
 		api.intents.map_command(at, unit_at(event.position), event.shift_pressed)
 		return
@@ -322,6 +352,10 @@ func _draw_units() -> void:
 			units.draw_rect(dot, color)
 
 func _draw_view() -> void:
+	if not line.is_empty() and line["line"].size() > 1:
+		view.draw_polyline(PackedVector2Array(line["line"].map(to_map)), line["color"], 1.4, true)
+		for target in line["targets"]:
+			view.draw_circle(to_map(target), 1.5, line["color"])
 	if frame.size() != 4:
 		return
 	var points := PackedVector2Array()

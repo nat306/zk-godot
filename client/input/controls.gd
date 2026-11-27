@@ -8,6 +8,8 @@ extends Node
 # und Bauen (links: Shift Reihe, Shift+Alt Rechteck, Shift+Alt+Ctrl Rand; ohne Shift ein Gebaeude).
 # Meta (Leertaste) reiht vorn ein. Bauabstand: Z/X oder Shift+Mausrad.
 # Waehrend des Ziehens gedrueckt = Geste "drag"; was sie war, entscheidet sich beim Loslassen.
+# Line orders also start on the minimap (map_press, map_move, map_release). Path mode (one unit, or Alt with
+# a movement order) sends waypoints while dragging; Ctrl caps the group speed; settings: SETTINGS.
 
 signal mode_changed
 
@@ -31,7 +33,28 @@ const DRAG_PX := 6.0
 # gui_selection_modkeys.lua "leeway_time"/"leeway_distance": ein kurzer Zug ab einer Einheit ist ein Klick.
 const LEEWAY_MS := 150
 const LEEWAY_PX := 150.0
-const LINE_ORDERS := ["move", "fight", "patrol"]
+# ZK cmd_customformations2.lua "formationCmds": the first list draws a line, the second only with Alt.
+const FREE_LINES := ["move", "fight", "patrol", "jump", "placebeacon"]
+const ALT_LINES := ["attack", "manualfire", "airmanualfire", "unloadunits", "settarget", "settargetcircle"]
+# Movement orders: ranks, and type spreading with the setting "move".
+const MOVEMENT := ["move", "fight", "patrol", "unloadunits", "jump", "placebeacon"]
+# Map target commands of the catalog the client can aim (besides area commands).
+const TARGET_ORDERS := ["jump", "placebeacon", "manualfire", "airmanualfire", "settarget", "settargetcircle"]
+const FIRE_ORDERS := ["manualfire", "airmanualfire", "placebeacon"]  # share the key D (zk_keys.lua)
+const PATH_STEP := 50.0   # elmos between two waypoints of path mode (ZK "minPathSpacingSq")
+const GUARD_NODES := 8    # fewer mouse positions: a drag over a guardable unit stays a guard order
+const MAP_DRAG_PX := 5.0  # ZK ignores smaller mouse movement on the minimap
+const SETTINGS_ID := "formation"
+const SETTINGS := [
+	{"schluessel": "spread", "typ": "auswahl", "standard": "move", "bereich": ["never", "move", "all"]},
+	{"schluessel": "ignore_size", "typ": "zahl", "standard": 1.0, "bereich": [0.0, 50.0, 1.0]},
+	{"schluessel": "rank_gap", "typ": "zahl", "standard": 100.0, "bereich": [20.0, 250.0, 5.0]},
+	{"schluessel": "draw_mode", "typ": "auswahl", "standard": "both", "bereich": ["both", "lines", "dots"]},
+	{"schluessel": "line_width", "typ": "zahl", "standard": 2.0, "bereich": [1.0, 2.0, 1.0]},
+	{"schluessel": "dot_size", "typ": "zahl", "standard": 1.0, "bereich": [0.5, 2.0, 0.1]},
+	{"schluessel": "override_guard", "typ": "bool", "standard": true},
+	{"schluessel": "right_line", "typ": "bool", "standard": false},
+]
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
 const WIDE_PX := 3000.0
 # Engine ZeroRadiusAllowed: nur diese Flaechenbefehle ohne eigenes Ziel wirken beim Klick auf den Boden.
@@ -62,10 +85,12 @@ var mouse := Vector2.ZERO
 var hovering := false    # Zeiger wurde im Fenster bewegt und hat es nicht verlassen
 var box: SelectionBox = null  # Anzeige des Auswahlrahmens, ohne add_box() keine
 # Laufende Geste, leer: keine. {"button" (gedrueckte Taste), "right" (zaehlt als Rechtsklick), "type"
-# (move, fight, patrol, attack, build oder "area"), "order" (Flaechenbefehl), "at" (Bildschirm), "point"
+# (line order, "build" or "area"), "order" (area command), "at" (Bildschirm), "point"
 # (Boden), "target" (Einheit), "shift", "alt", "ctrl" (laufend), "units" (Auswahl beim Druecken), "dragged",
 # "moved" (Mausweg in Pixeln), "last", "line" (Bodenpunkte)}
 var drag := {}
+var settings: RefCounted = null  # widgets/host/settings.gd, via use_settings(); without: defaults
+var shift_kept := false  # Shift kept the targeting mode after a line order; releasing Shift ends it
 var space := false       # Leertaste gehalten (Engine "fakemeta")
 var mouse_mods := {}  # "alt", "ctrl", "meta" des letzten Mausereignisses (auch ueber der Oberflaeche)
 
@@ -89,6 +114,8 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 		for number in 10:
 			_define("group%d" % number, ["Any+%d" % number])
 		_define("groupclear", ["Shift+Q"])
+		for entry in [["manualfire", "D"], ["settargetcircle", "T"], ["jump", "J"], ["unloadunits", "U"]]:
+			_define(entry[0], [entry[1]], "global", true)
 	if OS.get_name() == "macOS" and is_inside_tree():
 		get_window().window_input.connect(mac.adapt)
 
@@ -97,6 +124,18 @@ func _define(action: String, specs: Array, where := "global", shift := false) ->
 		var error: String = keys.define(action, specs, where, shift)
 		if error != "":
 			push_warning(error)
+
+func use_settings(store: RefCounted) -> void:
+	settings = store
+	settings.declare(SETTINGS_ID, SETTINGS)
+
+func option(key: String) -> Variant:
+	if settings != null:
+		return settings.value(SETTINGS_ID, key)
+	for entry in SETTINGS:
+		if entry["schluessel"] == key:
+			return entry["standard"]
+	return null
 
 # Gruppennummern und Auswahlrahmen anlegen, auf dem HUD (blenden mit ihm aus).
 func add_box(hud: Node) -> void:
@@ -151,13 +190,14 @@ func cancel_mode() -> void:
 	if order == "" and (placement == null or not placement.active()):
 		return
 	order = ""
+	shift_kept = false
 	placement.cancel()
 	mode_changed.emit()
 
 # type: Befehlsart oder Aktionsname eines Flaechenbefehls aus dem Katalog (z. B. "reclaim").
 func start_order(type: String) -> void:
 	if not state.can_command() or commands.able(type).is_empty() and (type in ORDER_ACTIONS.values() \
-			or _area_entry(type).is_empty()):
+			or _area_entry(type).is_empty() and _target_entry(type).is_empty()):
 		return
 	if type == "stop":
 		cancel_mode()
@@ -169,6 +209,7 @@ func start_order(type: String) -> void:
 	cancel_drag()
 	placement.cancel()
 	order = type
+	shift_kept = false
 	mode_changed.emit()
 
 func start_build(def: String) -> void:
@@ -206,6 +247,8 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.
 		mouse_mods["meta"] = event.pressed if event.keycode == KEY_META else event.meta_pressed
+	if shift_kept and event is InputEventKey and event.keycode == KEY_SHIFT and not event.pressed:
+		cancel_mode()
 	if not drag.is_empty():
 		_drag_input(event)
 	if not pressed:
@@ -269,6 +312,13 @@ func _key(action: String, event: InputEventKey) -> void:
 			placement.change_spacing(-1)
 		"reclaim":
 			start_order(action)
+		"manualfire":
+			for type in FIRE_ORDERS:
+				if not _target_entry(type).is_empty():
+					start_order(type)
+					break
+		"settargetcircle", "jump", "unloadunits":
+			start_order(action)
 		"toggleoverview":
 			follow_start = false
 			view.camera.frame_map(state.map_size)
@@ -300,7 +350,7 @@ func _left(event: InputEventMouseButton) -> void:
 			_start_drag(event, "build", false)
 		else:
 			_place(event.position, event.shift_pressed, _meta(event))
-	elif _line_order(event) and _ground(event.position) != null:
+	elif _line_order(event.alt_pressed) and _ground(event.position) != null:
 		_start_drag(event, order, false)
 	elif order != "" and not _area_entry(order).is_empty() and _ground(event.position) != null:
 		_start_drag(event, "area", false)
@@ -321,9 +371,21 @@ func _left(event: InputEventMouseButton) -> void:
 		press_unit = view.pick_own(event.position)
 		press_ms = Time.get_ticks_msec()
 
-# Zieht dieser Druck eine Befehlslinie? attack nur mit Alt (ZK "requiresAlt"), sonst ist es ein Kreis.
-func _line_order(event: InputEventMouseButton) -> bool:
-	return order in LINE_ORDERS or order == "attack" and event.alt_pressed
+# Does a press draw a line for the active order? Orders of ALT_LINES only with Alt (ZK "requiresAlt"),
+# otherwise they are a click or a circle.
+func _line_order(alt: bool) -> bool:
+	if not (order in FREE_LINES or order in ALT_LINES and alt):
+		return false
+	return not commands.line_units(order).is_empty()
+
+# Catalog entry of a map target command the selection offers, else empty.
+func _target_entry(type: String) -> Dictionary:
+	if not type in TARGET_ORDERS:
+		return {}
+	var entry := state.catalog.command(type)
+	if entry.is_empty() or entry["disabled"] or not state.selected.any(func(id): return id in entry["units"]):
+		return {}
+	return entry
 
 # Katalogeintrag, wenn der Befehl als Kreis gezogen werden kann, sonst leer. attack meldet die Bridge als
 # "icon_unit_or_map"; die Engine behandelt ihn als Flaechenbefehl.
@@ -455,37 +517,94 @@ func _select_idle_con(add: bool) -> void:
 		con_next += 1
 
 # Gegner angreifen und reparieren wirken sofort; Fahren erst beim Loslassen (Klick oder Linie).
+# With an active order the right button cancels, unless "right_line" lets it draw the line.
 func _right(event: InputEventMouseButton) -> void:
 	var at := event.position
-	if _line_order(event) and _ground(at) != null:
-		_start_drag(event, order, true)
-		return
 	if order != "" or placement.active():
-		cancel_mode()
+		if order != "" and option("right_line") and _line_order(true) and _ground(at) != null:
+			_start_drag(event, order, true)
+		else:
+			cancel_mode()
 		return
 	if state.selected.is_empty():
 		return
 	var target := view.pick(at)
 	# Ziehen faehrt auch ueber Bewachenswertem (cmd_customformations2.lua:95-109, 182-184); ein Klick bewacht.
-	if not pressed and state.can_command() and commands.context_type(target, _ground(at)) in ["move", "guard"] \
-			and not commands.able("move").is_empty() and _ground(at) != null:
+	if not pressed and _ground(at) != null and _moves(target, _ground(at)):
 		_start_drag(event, "move", true)
-		drag["target"] = target
+		_aimed(target)
 		return
 	_context(target, _ground(at), event.shift_pressed, _meta(event))
 
-func _context(target: int, point, queue: bool, meta := false) -> void:
-	if commands.context(target, point, queue, meta) != "":
-		follow_start = false
+# Does a right click on this target start a movement line (move, or guard which a longer drag overrides)?
+func _moves(target: int, point) -> bool:
+	return state.can_command() and commands.context_type(target, point) in ["move", "guard"] \
+		and not commands.able("move").is_empty()
+
+# Target under the press of a right button drag; over a guardable unit there is no path mode.
+func _aimed(target: int) -> void:
+	drag["target"] = target
+	if commands.context_type(target, drag["point"]) == "guard":
+		drag["guard"] = true
+		drag["path"] = false
+
+func _context(target: int, point, queue: bool, meta := false) -> String:
+	var type := commands.context_type(target, point)
+	if commands.context(target, point, queue, meta) == "":
+		return ""
+	follow_start = false
+	return type
 
 # ---- Gesten
 
 func _start_drag(event: InputEventMouseButton, type: String, right: bool) -> void:
-	var point = _ground(event.position)
-	drag = {"button": event.button_index, "right": right, "type": type, "at": event.position, "point": point,
-		"target": -1, "shift": event.shift_pressed, "alt": event.alt_pressed, "ctrl": event.ctrl_pressed,
-		"units": state.selected.duplicate(), "dragged": false, "moved": 0.0, "last": event.position,
-		"line": [] if point == null else [point]}
+	_new_drag(event.button_index, event.position, _ground(event.position), type, right,
+		{"shift": event.shift_pressed, "alt": event.alt_pressed, "ctrl": event.ctrl_pressed,
+		"meta": _meta(event)})
+
+func _new_drag(button: int, at: Vector2, point, type: String, right: bool, mods: Dictionary) -> void:
+	var line_type := type in FREE_LINES or type in ALT_LINES
+	drag = {"button": button, "right": right, "type": type, "at": at, "point": point, "target": -1,
+		"shift": mods["shift"], "alt": mods["alt"], "ctrl": mods["ctrl"], "meta": mods["meta"],
+		"units": state.selected.duplicate(), "dragged": false, "moved": 0.0, "last": at,
+		"line": [] if point == null else [point], "map": false, "guard": false, "nodes": 1,
+		# ZK "pathCandidate": one unit, or Alt with an order that does not need it.
+		"path": line_type and (state.selected.size() == 1 or mods["alt"] and type in FREE_LINES),
+		"sent": []}
+
+# ---- Minimap: point is the ground point, screen the position in the minimap
+
+# Starts a line on the minimap like a press in the world; false: the click keeps its old meaning.
+func map_press(button: int, point: Vector3, screen: Vector2, target: int, mods: Dictionary) -> bool:
+	if not drag.is_empty() or placement.active() or state.selected.is_empty() or not state.can_command():
+		return false
+	var right := button == MOUSE_BUTTON_RIGHT
+	var all := {"shift": mods.get("shift", false), "alt": mods.get("alt", false),
+		"ctrl": mods.get("ctrl", false), "meta": meta_held()}
+	if order == "":
+		if not right or not _moves(target, point):
+			return false
+		_new_drag(button, screen, point, "move", true, all)
+		_aimed(target)
+	elif _line_order(all["alt"] or right) and (not right or option("right_line")):
+		_new_drag(button, screen, point, order, right, all)
+		drag["target"] = target
+	else:
+		return false
+	drag["map"] = true
+	return true
+
+func map_move(point: Vector3, screen: Vector2) -> void:
+	if not drag.is_empty() and drag["map"]:
+		_drag_to(screen, point)
+
+func map_release(point: Vector3, screen: Vector2, target: int, mods: Dictionary) -> void:
+	if drag.is_empty() or not drag["map"]:
+		return
+	drag["shift_now"] = mods.get("shift", false)
+	drag["ctrl"] = mods.get("ctrl", false)
+	drag["meta"] = meta_held()
+	_finish_drag(screen, point, target, mods.get("shift", false))
 
 func _drag_input(event: InputEvent) -> void:
 	if event is InputEventKey:
@@ -493,18 +612,23 @@ func _drag_input(event: InputEvent) -> void:
 		for entry in [[KEY_SHIFT, "shift_now"], [KEY_ALT, "alt"], [KEY_CTRL, "ctrl"]]:
 			if event.keycode == entry[0]:
 				drag[entry[1]] = event.pressed
+		if event.keycode in [KEY_SPACE, KEY_META]:
+			drag["meta"] = _meta(event) and event.pressed
 		return
 	if event is InputEventMouseMotion:
+		if drag["map"]:
+			return  # the minimap reports its own movement
 		if not event.button_mask & (1 << (drag["button"] - 1)):
 			cancel_drag()  # Loslassen ging verloren
 			return
 		_held_keys(event)
-		_drag_to(event.position)
+		_drag_to(event.position, _ground(event.position))
 	elif event is InputEventMouseButton and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		if event.button_index == drag["button"]:
-			if not event.pressed:
+			if not event.pressed and not drag["map"]:
 				_held_keys(event)
-				_finish_drag(event.position, event.shift_pressed, _meta(event))
+				var end = _ground(event.position)
+				_finish_drag(event.position, end, view.pick(event.position), event.shift_pressed)
 		elif event.pressed:  # andere Taste bricht die Linie ab
 			cancel_drag()
 			get_viewport().set_input_as_handled()
@@ -513,24 +637,51 @@ func _held_keys(event: InputEventWithModifiers) -> void:
 	drag["shift_now"] = event.shift_pressed
 	drag["alt"] = event.alt_pressed
 	drag["ctrl"] = event.ctrl_pressed
+	drag["meta"] = _meta(event)
 
-func _drag_to(at: Vector2) -> void:
+# at: screen position, point: ground point there (null: off the map).
+func _drag_to(at: Vector2, point) -> void:
 	drag["moved"] += at.distance_to(drag["last"])
 	drag["last"] = at
-	if at.distance_to(drag["at"]) > DRAG_PX:
+	if at.distance_to(drag["at"]) > (MAP_DRAG_PX if drag["map"] else DRAG_PX):
 		drag["dragged"] = true
-	var point = _ground(at)
-	if point != null:
-		Formation.extend(drag["line"], point)
+	if point == null or drag["map"] and not drag["dragged"]:
+		return
+	if drag["line"].is_empty() or drag["line"][-1] != point:
+		drag["nodes"] += 1
+	Formation.extend(drag["line"], point)
+	if drag["dragged"] and drag["path"] and drag["line"].size() >= 2:
+		_walk(point)
 
-func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
-	_drag_to(at)
+# Path mode: the first waypoint as soon as the line has a second point (replaces the queue unless Shift),
+# then one more every PATH_STEP elmos, appended.
+func _walk(point: Vector3) -> void:
+	var sent: Array = drag["sent"]
+	if not state.can_command() or not sent.is_empty() \
+			and Vector2(point.x - sent[-1].x, point.z - sent[-1].z).length() <= PATH_STEP:
+		return
+	var first := sent.is_empty()
+	if commands.waypoint(drag["type"], point, drag["shift"] if first else true, first and drag["meta"],
+			drag["right"]):
+		sent.append(point)
+		follow_start = false
+		if first:
+			commands.group_speed(drag["ctrl"])
+
+# at/end: release position on screen and on the ground, picked: unit there or -1.
+func _finish_drag(at: Vector2, end, picked: int, shift: bool) -> void:
+	_drag_to(at, end)
 	var done := drag
-	var end = _ground(at)
 	if end != null and not done["line"].is_empty() and done["line"][-1] != end:
 		done["line"].append(end)  # genau bis zum Loslassen
 	var row := _row()
 	var circle := _circle()
+	var meta: bool = done["meta"]
+	var ctrl: bool = done["ctrl"]
+	var long: bool = done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH
+	var is_line: bool = not done["type"] in ["build", "area"]
+	if is_line and (long or not done["sent"].is_empty()):
+		view.formation.release()
 	cancel_drag()
 	if not state.can_command():
 		return
@@ -548,30 +699,53 @@ func _finish_drag(at: Vector2, shift: bool, meta: bool) -> void:
 			follow_start = false
 			if not shift:
 				cancel_mode()
-	elif done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH:
-		var plan := Formation.plan(_movers(done["type"], shift), done["line"], state.map_size)
+	elif not done["sent"].is_empty():
+		_line_done(shift)  # path mode: everything is sent already
+	elif done["guard"] and picked == done["target"] and done["units"] != [picked] \
+			and (not option("override_guard") or done["nodes"] < GUARD_NODES):
+		_context(done["target"], done["point"], done["shift"], meta)
+	elif long:
+		var plan := Formation.plan(_movers(done["type"], shift), done["line"], state.map_size,
+			{"gap": option("rank_gap"), "ignore": int(option("ignore_size"))})
 		if commands.formation(done["type"], plan, shift, done["right"], meta) > 0:
 			follow_start = false
-			if order != "" and not shift:
-				cancel_mode()
+			commands.group_speed(ctrl)
+			_line_done(shift)
+	elif done["guard"] and picked != done["target"]:
+		if commands.waypoint("move", done["point"], done["shift"], meta, true):
+			commands.group_speed(ctrl)
 	elif order == "":
-		_context(done["target"], done["point"], done["shift"], meta)
+		if _context(done["target"], done["point"], done["shift"], meta) == "move":
+			commands.group_speed(ctrl)
 	elif done["right"]:
 		cancel_mode()
+	elif done["map"]:
+		if order_at(done["target"], done["point"], shift, meta, done):
+			commands.group_speed(ctrl)
+	elif _target(done["at"], shift, meta, done):
+		commands.group_speed(ctrl)
+
+# After a line order the targeting mode ends; with Shift it stays until Shift is released (ZK).
+func _line_done(shift: bool) -> void:
+	if order == "":
+		return
+	if shift:
+		shift_kept = true
 	else:
-		_target(done["at"], shift, meta)
+		cancel_mode()
 
 # Einheiten fuer die Zuordnung; beim Anhaengen zaehlt ihr letztes Ziel als Standort.
 func _movers(type: String, queue: bool) -> Array:
-	return commands.able(type).map(func(id):
+	var movement := type in MOVEMENT
+	var spread: String = option("spread")
+	var by_type := spread == "all" or spread == "move" and movement
+	return commands.line_units(type).map(func(id):
 		var from := state.position_of(id)
 		if queue and state.orders.has(id):
 			from = state.orders[id][-1]["target"]
-		var unit := {"id": id, "def": "", "from": from}
-		if type in LINE_ORDERS:
-			# Nach Typ gruppiert und nach Rang gestaffelt nur bei Bewegungsbefehlen (ZK "spreadtypes=move");
-			# die Angriffslinie verteilt alle gemeinsam.
-			unit["def"] = state.units[id]["defid"]
+		# Types are spread by the setting "spread", ranks count for movement orders only.
+		var unit := {"id": id, "def": state.units[id]["defid"] if by_type else "", "from": from}
+		if movement:
 			unit["rank"] = commands.rank(id)
 		return unit)
 
@@ -612,23 +786,34 @@ func _show_line() -> void:
 	if not circle.is_empty():
 		view.formation.show_circle(circle["center"], circle["radius"], drag["order"], view.mark_scale())
 		return
-	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] \
-			or Formation.length(drag["line"]) < Formation.MIN_LENGTH:
+	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] or drag["line"].size() < 2:
 		view.formation.clear()
 		return
-	var movers := _movers(drag["type"], false)
 	var points: Array = []
-	if movers.size() == 1:
-		points = Formation.path(drag["line"])
-	elif movers.size() > 1:
-		var spots := Formation.rank_nodes(drag["line"],
-			movers.map(func(u): return u.get("rank", Formation.DEFAULT_RANK)), state.map_size)
-		for list in spots.values():
-			points.append_array(list)
-	view.formation.show_line(drag["line"], points, drag["type"], view.mark_scale())
+	var mode: String = option("draw_mode")
+	if drag["path"]:
+		points = drag["sent"]
+	elif mode != "lines" and Formation.length(drag["line"]) >= Formation.MIN_LENGTH:
+		var movers := _movers(drag["type"], false)
+		if not movers.is_empty():
+			var spots := Formation.rank_nodes(drag["line"],
+				movers.map(func(u): return u.get("rank", Formation.DEFAULT_RANK)), state.map_size,
+				option("rank_gap"))
+			for list in spots.values():
+				points.append_array(list)
+	# ZK "drawmode": a path always shows its line.
+	view.formation.show_line(drag["line"], points, drag["type"], view.mark_scale(),
+		{"line": drag["path"] or mode != "dots", "width": option("line_width") / 2.0,
+		"dot": option("dot_size"), "dashed": true})
 
-func _target(at: Vector2, keep: bool, meta := false, mods := {}) -> void:
-	order_at(view.pick(at), _ground(at), keep, meta, mods)
+# Line of the running gesture for the minimap: {"line", "targets", "type"}, empty without one.
+func dragged_line() -> Dictionary:
+	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] or not view.formation.visible:
+		return {}
+	return {"line": drag["line"], "targets": view.formation.points, "type": drag["type"]}
+
+func _target(at: Vector2, keep: bool, meta := false, mods := {}) -> bool:
+	return order_at(view.pick(at), _ground(at), keep, meta, mods)
 
 # Klick bei laufender Zielwahl auf die Einheit picked (-1: keine) am Bodenpunkt point (null: keiner), aus
 # Welt und Minimap; mods: "alt", "ctrl". true: Befehl gesendet (ohne keep endet die Zielwahl).
@@ -651,10 +836,16 @@ func order_at(picked: int, point, keep: bool, meta: bool, mods := {}) -> bool:
 func _catalog_target(picked: int, point, keep: bool, options: Dictionary) -> String:
 	var entry := _area_entry(order)
 	if entry.is_empty():
+		entry = _target_entry(order)
+	if entry.is_empty():
 		return ""
 	if picked >= 0 and "unit" in entry["type"]:
 		return commands.cmd(entry["id"], [picked], keep, options)
-	if point == null or entry["type"] != "icon_area" or order in NO_ZERO_RADIUS:
+	if point == null:
+		return ""
+	if "map" in entry["type"]:
+		return commands.cmd(entry["id"], [point.x, point.y, point.z], keep, options)
+	if entry["type"] != "icon_area" or order in NO_ZERO_RADIUS:
 		return ""
 	return commands.area(order, point, 0.0, keep, options)
 

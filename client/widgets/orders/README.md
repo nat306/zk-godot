@@ -28,6 +28,7 @@ Rights: `zustand` (selection, command catalog), `absichten` (`start_order`, `cmd
 - States in the order of the bridge (Zero-K has fixed slots).
 - Movement behaviour and fire behaviour always cycle through all three values. Zero-K skips roam and return fire unless the options «Enable roam move state» and «Enable return fire state» are on.
 - Hidden by default as in Zero-K: the commands Area Attack, Area Terra Mex, Cancel Target, Disembark, Exclude Pad, Guard, Set Target, Wait and the states Auswahlrang (selection rank), Transporter rufen (call transporter), Formationsrang (formation rank), Unit AI, Overkill-Vermeidung (overkill avoidance), Feuern auf Schilde (fire on shields) (`integral_menu_culling.lua`). Allow Attack Commands, Global Build and Kill Captured are also hidden by Zero-K, but are still shown here.
+- The formation rank button (Lowest to High; left click next value, right click previous) appears with the setting `formation_rank=true` under `[orders]` in `user://widgets.cfg` (default off, as in Zero-K).
 - Action names that do not occur in `zk_keys.lua` (slots and symbols in `layout.gd`) are unchecked: unknown ones stand at the back and get a general symbol.
 
 Compared with the template, these are missing:
