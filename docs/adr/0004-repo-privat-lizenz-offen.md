@@ -1,18 +1,18 @@
-# ADR 0004: Repo privat, Lizenz offen, fremde Assets nur in assets-extern/
+# ADR 0004: Repo private, license open, third-party assets only in assets-extern/
 
-Status: angenommen; geändert 2026-11-26 (ZKG-31, Nutzerentscheid in ZKG-28; ZKG-45, privates GitHub-Repo)
+Status: accepted; changed 2026-11-26 (ZKG-31, user decision in ZKG-28; ZKG-45, private GitHub repo); repo moved 2026-11-27 to the team account (ZKG-123).
 
-## Entscheidung
+## Decision
 
-Das Repo liegt privat unter https://github.com/snoke/zk-godot. Der Nutzer hat am 2026-11-26 zugesagt, dass alles, auch Originalassets und Ableitungen, ins private Git darf (ZKG-3; ersetzt die frühere Vorgabe „nur lokal“). Öffentlich wird das Repo nur mit ausdrücklicher Zusage des Nutzers. Die Lizenz ist offen und wird später entschieden.
+The repo lies privately at https://github.com/nat306/zk-godot (team account, moved there on 2026-11-27). The earlier repo snoke/zk-godot is named only as history. The user agreed on 2026-11-26 that everything, including original assets and derivatives, may go into private Git (ZKG-3; replaces the earlier requirement "only local"). The repo becomes public only with the explicit consent of the user. The license is open and will be decided later.
 
-Für den Prototyp nimmt der Nutzer an, dass die Nutzung der Zero-K-Inhalte lizenzrechtlich in Ordnung ist; die Prüfung folgt später. Deshalb gilt:
+For the prototype, the user assumes that the use of the Zero-K content is legally fine; the check follows later. Therefore:
 
-- Fremde Assets (Originale aus Zero-K und Karten) und daraus abgeleitete Dateien liegen ausschließlich in `assets-extern/` an der Repo-Wurzel, jede Datei mit einer Zeile in `assets-extern/HERKUNFT.csv` (Pfad, SHA-256, Quelle, Autor, Lizenzangabe, Art, Ableitung, Werkzeug). `tests/test_assets.py` schlägt fehl, wenn eine Zeile fehlt oder ein Hash nicht passt.
-- Erzeugt werden sie nur durch den eigenen Konverter `tools/zk_assets/` (Formatfakten, kein Code aus Engine oder Spiel). Nur benötigte Dateien, nicht das ganze Spielpaket.
-- Eigene Assets und Platzhalter liegen weiter unter `assets/` bzw. im Client; der Client läuft ohne `assets-extern/` mit Platzhaltern.
-- Asset-Commits bleiben getrennt von Code-Commits, damit sich der Ordner vor einer Veröffentlichung samt Historie entfernen lässt (`git filter-repo --path assets-extern --invert-paths`). Ausnahme im Bestand: Der Asset-Commit 24ee08b (ZKG-35) löscht außerdem `client/view/terrain_edge.gdshader` samt `.uid`; das Entfernen des Ordners betrifft diese Löschung nicht.
+- Third-party assets (originals from Zero-K and maps) and files derived from them lie exclusively in `assets-extern/` at the repo root, each file with one line in `assets-extern/HERKUNFT.csv` (path, SHA-256, source, author, license note, kind, derived from, tool). `tests/test_assets.py` fails if a line is missing or a hash does not match.
+- They are generated only by our own converter `tools/zk_assets/` (format facts, no code from engine or game). Only the required files, not the whole game package.
+- Own assets and placeholders remain under `assets/` or in the client; the client runs without `assets-extern/` using placeholders.
+- Asset commits stay separate from code commits, so that the folder can be removed with its history before a publication (`git filter-repo --path assets-extern --invert-paths`). Exception in the existing history: the asset commit 24ee08b (ZKG-35) also deletes `client/view/terrain_edge.gdshader` together with its `.uid`; removing the folder does not affect that deletion.
 
-## Folgen
+## Consequences
 
-Eine Veröffentlichung ist erst nach Nutzerzusage und Lizenzentscheidung möglich; vorher `assets-extern/` entfernen oder je Datei klären (offene Punkte: Recherche ZKG-28, Abschnitt 8). Ein exportierter Client braucht den Ordner beigelegt oder über `--assets=`/`ZKG_ASSETS`.
+A publication is possible only after the user's consent and a license decision; before that, remove `assets-extern/` or clarify each file (open points: research ZKG-28, section 8). An exported client needs the folder attached or specified via `--assets=` / `ZKG_ASSETS`.

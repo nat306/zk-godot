@@ -1,48 +1,48 @@
-# Wirtschaftsleiste (`economy`)
+# Economy bar (`economy`)
 
-## Zweck
+## Purpose
 
-Metall und Energie des eigenen Teams oben in der Mitte, mit Warnung bei Metallüberschuss und Energiemangel.
+Metal and energy of the own team at the top centre, with a warning for metal surplus and energy stall.
 
-## Vorlage
+## Template
 
 `LuaUI/Widgets/gui_chili_economy_panel2.lua`, Zero-K v1.14.10.3.
 
-## Funktion
+## Function
 
-Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, Abschnitt «Chili Economy Panel Default».
+Inventory (in the team's archive, not in the repo): `docs/inventur/gruppe-5-wirtschaft-info-minimap.md`, section «Chili Economy Panel Default».
 
-Rechte: `zustand`. Keine Tasten, keine Einstellungen.
+Rights: `zustand`. No keys, no settings.
 
-- Sichtbar, sobald Metall und Energie gemeldet sind.
-- Je Zeile: Symbol, Vorrat (ganzzahlig), Balken Vorrat/Speicher, Speichergröße, Einnahmen, Ausgaben, Saldo (Einnahmen minus Ausgaben, rot ab -0,05).
-- Blinken des Balkens und Warnschild nach den Schwellen unten (`rules.gd`); Test: `tests/test_economy.py`.
-- Warnschild unter der Leiste, Metall links, Energie rechts, nie beide; die Mitte bleibt für die Hinweiszeile frei. Es zeigt ein Dreieck und ein Wort und lässt die Maus durch. Die Leiste selbst fängt die Maus ab.
-- Ohne Lager ersetzt eine Linie mit "Kein Lager" den Balken. Sie wird rot und pulsiert: ohne Metalllager bei Metallwarnung, ohne Energielager nach der Deckung des Bedarfs (siehe Schwellen), unabhängig vom Warnschild.
-- Tooltip je Zeile: Einkommen, Nötig (Bedarf), Bauarbeiten (Metall) bzw. Ausgaben (Energie), Gelagert/Speicher; steht ein Warnschild, endet der Tooltip der betroffenen Zeile mit dem Rat. Kurzschreibweise ab 1000 mit "k".
+- Visible as soon as metal and energy are reported.
+- Per row: symbol, stock (whole number), bar stock/storage, storage size, income, expense, balance (income minus expense, red from -0.05).
+- Flashing of the bar and warning sign according to the thresholds below (`rules.gd`); test: `tests/test_economy.py`.
+- Warning sign below the bar, metal on the left, energy on the right, never both; the middle stays free for the hint line. It shows a triangle and a word and lets the mouse through. The bar itself catches the mouse.
+- Without storage, a line with "Kein Lager" (`resbar_no_storage`, "no storage") replaces the bar. It turns red and pulses: without metal storage on a metal warning, without energy storage after the need is covered (see thresholds), independent of the warning sign.
+- Tooltip per row: income, need (demand), construction work (metal) or expenses (energy), stored/storage; if a warning sign is present, the tooltip of the affected row ends with the advice. Short notation from 1000 on with "k".
 
-## Schwellen
+## Thresholds
 
-Werkseinstellungen von Zero-K; Zeilen der Vorlage (SHA-256 `df2f978b…2d5d`). Saldo der Regeln: Einnahmen minus Bedarf (`pull`; fehlt er, Ausgaben). Das verborgene Lager (`HIDDEN_STORAGE` = 10000, `LuaRules/Configs/constants.lua:1`) zieht die Bridge ab.
+Zero-K factory settings; lines of the template (SHA-256 `df2f978b…2d5d`). Balance of the rules: income minus need (`pull`; if it is missing, expenses). The hidden storage (`HIDDEN_STORAGE` = 10000, `LuaRules/Configs/constants.lua:1`) is subtracted by the bridge.
 
-| Regel | Bedingung | Vorlage |
+| Rule | Condition | Template |
 | --- | --- | --- |
-| Metall blinkt schnell | Saldo > 0 und Vorrat >= Speicher | `:860-861` |
-| Metall blinkt langsam | Saldo > 0 und Vorrat >= 90 % (`metalFlash` 0.9) | `:375-380`, `:862-864` |
-| Energie blinkt | Vorrat <= 10 % (`energyFlash` 0.1) und < 1000; schnell bei Saldo < 0 | `:388-393`, `:885-890` |
-| Warnung Metall | Saldo > 0 und Vorrat > 90 % (`metalWarning` 0.9) oder kein Lager; nur ohne Energiewarnung | `:381-386`, `:903`, `:905` |
-| Warnung Energie | Vorrat < 10 % (`energyWarning` 0.1); ohne Lager: Einnahmen Energie < Einnahmen Metall und keine Metallwarnung | `:394-399`, `:904`, `:906` |
-| Kein Lager | Speicher <= 1 (mindestens `MIN_STORAGE` 0.5) | `:21`, `:844-845`, `:908-926` |
-| Linie ohne Metalllager pulsiert | Metallwarnung | `:914` |
-| Linie ohne Energielager pulsiert | Energiebedarf nicht gedeckt, und Metall gedeckt oder zu kleinerem Anteil gedeckt als Energie (Anteil = Einnahmen / Bedarf, ohne Bedarf gedeckt) | `:736-750`, `:922` |
-| Blinktakt | Schritt 0,06 s, Index 0 bis 23; Stärke langsam Periode 12, schnell Periode 8, Linie Periode 12 | `:98`, `:671-709`, `:1223-1232` |
-| Kurzschreibweise | `Format` | `:187-211` |
+| Metal blinks fast | balance > 0 and stock >= storage | `:860-861` |
+| Metal blinks slowly | balance > 0 and stock >= 90 % (`metalFlash` 0.9) | `:375-380`, `:862-864` |
+| Energy blinks | stock <= 10 % (`energyFlash` 0.1) and < 1000; fast at balance < 0 | `:388-393`, `:885-890` |
+| Warning metal | balance > 0 and stock > 90 % (`metalWarning` 0.9) or no storage; only without energy warning | `:381-386`, `:903`, `:905` |
+| Warning energy | stock < 10 % (`energyWarning` 0.1); without storage: energy income < metal income and no metal warning | `:394-399`, `:904`, `:906` |
+| No storage | storage <= 1 (at least `MIN_STORAGE` 0.5) | `:21`, `:844-845`, `:908-926` |
+| Line without metal storage pulses | metal warning | `:914` |
+| Line without energy storage pulses | energy need not covered, and metal covered or covered to a smaller share than energy (share = income / need, without need covered) | `:736-750`, `:922` |
+| Blink cycle | step 0.06 s, index 0 to 23; strength slow period 12, fast period 8, line period 12 | `:98`, `:671-709`, `:1223-1232` |
+| Short notation | `Format` | `:187-211` |
 
-Wörter nach `LuaUI/Configs/lang/resbars.de.json` (`resbar_no_storage`, `resbar_income`, `resbar_pull`, `resbar_construction`, `resbar_expenses`, `resbar_stored`). Schild und Rat kürzen `metal_excess_warning` ("Metallüberschuss! …") und `energy_stall_warning` ("Energiemangel! …").
+Words after `LuaUI/Configs/lang/resbars.de.json` (`resbar_no_storage`, `resbar_income`, `resbar_pull`, `resbar_construction`, `resbar_expenses`, `resbar_stored`). Sign and advice shorten `metal_excess_warning` ("Metallüberschuss! …", "metal surplus! …") and `energy_stall_warning` ("Energiemangel! …", "energy stall! …").
 
-## Abweichung
+## Deviation
 
-- Eigene Gestaltung nach dem Theme; Balken blinken in dessen Warnfarbe.
-- Saldo-Feld und Ausgabenspalte zeigen den Verbrauch; Zero-K zeigt dort den Bedarf (`:1046-1047`). Warnung und Blinken rechnen schon mit dem Bedarf, deshalb kann das Saldo-Feld bei blinkendem Balken 0 oder grün sein.
-- Es fehlen, weil Bridge oder Protokoll die Daten nicht liefern: geteilte Ressourcen (`mReci`, `mSent`), `extraMetalPull`/`extraEnergyPull`, Overdrive-Werte (`OD_*`: Anteil an Energieeinnahmen und -bedarf, Grundförderung, Verschwendung, Effizienz, Rat), Reserve (Anzeige und Setzen, `set_reserve`), Einheitenwert, Baustellen und Reclaim-Summen (`stats_history_*`), Team- und Allianzwerte, Wind. Ohne Overdrive-Werte können Energiewarnungen von Zero-K abweichen, und Verschwendung löst kein Pulsieren aus (`:922`).
-- Noch nicht nachgebaut: Flusspfeile am Balken, Einstellungen (Schwellen sind fest), Zusatzfenster.
+- Own design following the theme; bars flash in its warning colour.
+- The balance field and the expense column show consumption; Zero-K shows the need there (`:1046-1047`). Warning and flashing already compute with the need, therefore the balance field can be 0 or green while the bar flashes.
+- Missing, because the bridge or the protocol does not deliver the data: shared resources (`mReci`, `mSent`), `extraMetalPull`/`extraEnergyPull`, overdrive values (`OD_*`: share of energy income and need, basic yield, waste, efficiency, advice), reserve (display and setting, `set_reserve`), unit value, construction sites and reclaim sums (`stats_history_*`), team and alliance values, wind. Without overdrive values, energy warnings can deviate from Zero-K, and waste triggers no pulsing (`:922`).
+- Not yet rebuilt: flow arrows on the bar, settings (thresholds are fixed), extra windows.

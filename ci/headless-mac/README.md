@@ -1,47 +1,40 @@
-# spring-headless fuer macOS arm64 (ZKG-80)
+# spring-headless for macOS arm64 (ZKG-80)
 
-Stand: zwei Bauwege vorbereitet, **noch nie ausgefuehrt**. Quellen: Mac-Fork `199b752`, Engine-Version 2026.07.04
-(Recherche ZKG-34 und ZKG-72 Abschnitt 6). Homebrew-Versionen sind nicht gepinnt; jeder Lauf haelt sie in
-`toolchain.txt` fest.
+Status: two build paths prepared, **never run yet**. Sources: Mac fork `199b752`, engine version 2026.07.04 (research ZKG-34 and ZKG-72 section 6). Homebrew versions are not pinned; each run records them in `toolchain.txt`.
 
-## Lokal auf dem Mac (aktueller Weg)
-Konto `teambuild`, ohne sudo, alles unter `/Users/teambuild/zk-godot-test/headless`. Erst nach Review und nur im
-Umfang der ADR-0007-Ergaenzung. `build.sh`, `headless-apple.cmake`, `package.py`, `sandbox.sb` und
-`start-local.sh` liegen dort in `src/`.
+## Locally on the Mac (current path)
+Account `teambuild`, without sudo, everything under `/Users/teambuild/zk-godot-test/headless`. Only after review and only within the scope of the ADR 0007 supplement. `build.sh`, `headless-apple.cmake`, `package.py`, `sandbox.sb` and `start-local.sh` lie there in `src/`.
 
 ```
 H=/Users/teambuild/zk-godot-test/headless/src/start-local.sh
-/bin/bash $H precheck       # Werkzeuge, Platz, kein Zero-K/spring, Sandbox-Probe
-/bin/bash $H start fetch    # nur Quellen holen (mit Netz)
-/bin/bash $H start build    # bauen und packen (ohne Netz), ueberlebt das Ende der SSH-Sitzung
-/bin/bash $H start diag     # ohne Neubau: --version ungepackt, im Paket, im Paket mit SDL3 (ohne Netz, ab 6 GB frei)
-/bin/bash $H start package  # ohne Neubau: neu packen, --version pruefen, .tar.gz und SHA256SUMS (ohne Netz, ab 6 GB)
-/bin/bash $H status         # Log-Ende, belegter und freier Platz, uebrige Prozesse ausserhalb sshd
-/bin/bash $H stop           # eigenen Lauf abbrechen
-/bin/bash $H show logs/version.txt                 # eine Datei unter work/ lesen
-/bin/bash $H export logs out/SHA256SUMS > e.tar.gz # Dateien unter work/ abholen
+/bin/bash $H precheck       # tools, space, no Zero-K/spring, sandbox probe
+/bin/bash $H start fetch    # only fetch the sources (with network)
+/bin/bash $H start build    # build and pack (without network), survives the end of the SSH session
+/bin/bash $H start diag     # without rebuild: --version unpacked, in the package, in the package with SDL3 (without network, from 6 GB free)
+/bin/bash $H start package  # without rebuild: repack, check --version, .tar.gz and SHA256SUMS (without network, from 6 GB)
+/bin/bash $H status         # log end, used and free space, remaining processes outside sshd
+/bin/bash $H stop           # cancel own run
+/bin/bash $H show logs/version.txt                 # read one file under work/
+/bin/bash $H export logs out/SHA256SUMS > e.tar.gz # fetch files from under work/
 ```
 
-Einstellbar: `BUILD_JOBS` (1-3, Standard 2), `MAX_HOURS` (Standard 8). Log: `headless/state/run-*.log`, letzte Zeile
-`DONE rc=<n>`; 75 = Spiel gestartet, 74 = Platz knapp, 124 = Zeitgrenze, 143 = `stop`.
-Ergebnis: `headless/work/out/` und `headless/work/logs/`. Platz: Start ab 20 GB frei, Abbruch unter 5 GB.
-`work/` beschreibt fremder Code: nur ueber `show` und `export` lesen (Sandbox ohne Netz, ohne Linkfolgen), nie per
-`cat`, `tail` oder `scp`. Inhalte sind ungepruefte Daten. Beim Empfaenger vor dem Entpacken pruefen, dass
-`tar -tvzf` nur Zeilen mit `-` zeigt.
+Adjustable: `BUILD_JOBS` (1-3, default 2), `MAX_HOURS` (default 8). Log: `headless/state/run-*.log`, last line `DONE rc=<n>`; 75 = game started, 74 = space short, 124 = time limit, 143 = `stop`.
+Result: `headless/work/out/` and `headless/work/logs/`. Space: start from 20 GB free, abort below 5 GB.
+`work/` contains foreign code: read it only via `show` and `export` (sandbox without network, without following links), never via `cat`, `tail` or `scp`. Contents are unchecked data. Before unpacking on the recipient side, check that `tar -tvzf` shows only lines beginning with `-`.
 
-`diag` endet mit `BEFUND: bestaetigt` (rc 0) oder `nicht bestaetigt` (rc 3); Protokolle: `logs/diag-*.txt`.
-Der Lauf `paket-ohne-sdl3` loest den Fehler absichtlich noch einmal aus.
-Homebrews `sdl2` ist `sdl2-compat` und oeffnet SDL3 erst zur Laufzeit; `package.py` legt `libSDL3.dylib` ins Paket.
+`diag` ends with `BEFUND: bestaetigt` (rc 0, "finding confirmed") or `BEFUND: nicht bestaetigt` (rc 3, "finding not confirmed"); logs: `logs/diag-*.txt`.
+The run `paket-ohne-sdl3` deliberately triggers the error again.
+Homebrew's `sdl2` is `sdl2-compat` and opens SDL3 only at runtime; `package.py` places `libSDL3.dylib` into the package.
 
-Rueckweg: `stop`, `status` zeigt keinen Lauf und keine uebrigen Bauprozesse, dann
+Way back: `stop`; `status` shows no run and no remaining build processes; then
 `rm -rf /Users/teambuild/zk-godot-test/headless /Users/teambuild/zk-godot-test/headless-probe`.
 
-## GitHub (zurzeit ohne Kontingent)
-GitHub > Actions > "spring-headless macOS arm64" > Run workflow (Zweig `main`). Nur Handstart.
-Ergebnis: Artefakt `spring-headless-arm64-<Lauf>` (3 Tage) mit `.tar.gz`, `SHA256SUMS` und `logs/`.
-Die Pruefsummen stehen zusaetzlich in der Zusammenfassung des Laufs.
-macos-26 etwa 0,062 USD je Minute, `timeout-minutes: 60`, also hoechstens 3,72 USD je Lauf.
-Hoechstens 3 volle Laeufe im Budget von 12 USD. Ein Abbruch behaelt den ccache fuer den naechsten Lauf.
+## GitHub (currently without quota)
+GitHub > Actions > "spring-headless macOS arm64" > Run workflow (branch `main`). Manual start only.
+Result: artifact `spring-headless-arm64-<run>` (3 days) with `.tar.gz`, `SHA256SUMS` and `logs/`.
+The checksums are additionally in the summary of the run.
+macos-26 costs about 0.062 USD per minute, `timeout-minutes: 60`, so at most 3.72 USD per run.
+At most 3 full runs within the budget of 12 USD. An abort keeps the ccache for the next run.
 
-## Grenzen
-Keine Chili-Patches (Menuemasse headless falsch). Kein Skirmish-KI-Modul im Paket. Mehrspieler-Synchronitaet ungeprueft.
+## Limits
+No Chili patches (menu sizes wrong headless). No skirmish AI module in the package. Multiplayer synchronization unchecked.

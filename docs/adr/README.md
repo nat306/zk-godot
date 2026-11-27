@@ -1,12 +1,12 @@
-Architekturentscheidungen (ADR), nummeriert ab 0001.
+Architecture decisions (ADR), numbered from 0001.
 
-| ADR | Titel | Status |
+| ADR | Title | Status |
 | --- | --- | --- |
-| [0001](0001-recoil-simuliert-godot-stellt-dar.md) | Recoil simuliert, Godot stellt nur dar | angenommen |
-| [0002](0002-umfang-phase-0-1.md) | Umfang Phase 0/1, erweitert für Protokoll v1 | angenommen |
-| [0003](0003-plattformneutral.md) | Plattformneutral | angenommen |
-| [0004](0004-repo-privat-lizenz-offen.md) | Repo privat, Lizenz offen, fremde Assets nur in assets-extern/ | angenommen |
-| [0005](0005-transport-tcp-loopback.md) | Transport TCP auf 127.0.0.1 | angenommen |
-| [0006](0006-gui-start-ueber-sudoers.md) | GUI-Start auf dem Mac über einen eng begrenzten sudoers-Eintrag | vorgeschlagen |
-| [0007](0007-ssh-zugriff-mac.md) | SSH-Zugriff des Teams auf den Test-Mac | angenommen |
-| [0008](0008-komponenten.md) | Komponentenschnitt und austauschbare Anzeige | vorgeschlagen |
+| [0001](0001-recoil-simuliert-godot-stellt-dar.md) | Recoil simulates, Godot only displays | accepted |
+| [0002](0002-umfang-phase-0-1.md) | Scope of phases 0/1, extended for protocol v1 | accepted |
+| [0003](0003-plattformneutral.md) | Platform-neutral | accepted |
+| [0004](0004-repo-privat-lizenz-offen.md) | Repo private, license open, third-party assets only in assets-extern/ | accepted |
+| [0005](0005-transport-tcp-loopback.md) | Transport TCP on 127.0.0.1 | accepted |
+| [0006](0006-gui-start-ueber-sudoers.md) | GUI start on the Mac via a narrowly limited sudoers entry | proposed |
+| [0007](0007-ssh-zugriff-mac.md) | SSH access of the team to the test Mac | accepted |
+| [0008](0008-komponenten.md) | Component split and replaceable display | proposed |

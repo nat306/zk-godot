@@ -360,7 +360,7 @@ class Checker:
         if not os.path.isfile(path):
             return
         text = read(path).lower()
-        for word in ("Zweck", "Vorlage", "Funktion", "Abweichung"):
+        for word in ("Purpose", "Template", "Function", "Deviation"):
             if word.lower() not in text:
                 self.add("W1", path, "README nennt «%s» nicht" % word)
 
@@ -707,7 +707,7 @@ GOOD_TREE = {
     "client/widgets/economy/part.gd": "extends RefCounted\n",
     "client/widgets/economy/panel.tscn": '[gd_scene format=3 uid="uid://abc"]\n'
         '[ext_resource type="Script" uid="uid://def" path="res://widgets/economy/part.gd" id="1"]\n',
-    "client/widgets/economy/README.md": "# Wirtschaft\nZweck, ZK-Vorlage, Funktionen, Abweichungen.\n",
+    "client/widgets/economy/README.md": "# Economy\nPurpose, ZK template, Functions, Deviations.\n",
     "client/main.gd": 'const Host := preload("res://widgets/host/host.gd")\n'
         'const Style := preload("widgets/shared/style.gd")\n',
     "bridge/recoil/zkg_bridge.lua": GOOD_BRIDGE,

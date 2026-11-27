@@ -1,19 +1,19 @@
 # debug_perf
 
-## Zweck
+## Purpose
 
-Die Leistung des Clients messen.
+Measure the performance of the client.
 
-## Vorlage
+## Template
 
-`LuaUI/Widgets/dbg_widget_profiler_new.lua` (Zero-K v1.14.10.3, dort standardmäßig aus) als nächstes Gegenstück.
+`LuaUI/Widgets/dbg_widget_profiler_new.lua` (Zero-K v1.14.10.3, off by default there) as the next counterpart.
 
-## Funktion
+## Function
 
-Inventur (in der Ablage des Teams, nicht im Repo): `docs/inventur/abdeckung.tsv`, Zeile `dbg_widget_profiler_new.lua`. Die Vorlage ist dort nicht gelesen (Standard aus); einen Abschnitt in den Gruppendateien hat sie nicht.
+Inventory (in the team's archive, not in the repo): `docs/inventur/abdeckung.tsv`, row `dbg_widget_profiler_new.lua`. The template is not read there (default off); it has no section in the group files.
 
-Je Sekunde eine Log-Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…`, auch bei verborgener Anzeige. Die Aktion `debug_perf.toggle` (Standard Ctrl+Shift+B; B gehoert in Zero-K dem Fabrikreiter) blendet oben rechts unter der Statusanzeige Bildrate und längstes Bild ein und aus; anfangs aus. Rechte: `zustand`. Ist das Widget abgeschaltet, entfällt auch die Log-Zeile.
+Once per second, a log line `perf: fps=… worst_ms=… units=… snapshot_age_ms=…`, also when the display is hidden. The action `debug_perf.toggle` (default Ctrl+Shift+B; B belongs to the factory tab in Zero-K) shows and hides frame rate and longest frame at the top right, below the status display; initially off. Rights: `zustand`. If the widget is switched off, the log line is omitted as well.
 
-## Abweichung
+## Deviation
 
-Die Vorlage misst Zeit und Speicher je Lua-Widget; das fehlt hier ganz. Gemessen wird nur der Client als Ganzes.
+The template measures time and memory per Lua widget; that is missing here entirely. Only the client as a whole is measured.

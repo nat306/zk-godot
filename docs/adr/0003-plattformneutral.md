@@ -1,11 +1,11 @@
-# ADR 0003: Plattformneutral
+# ADR 0003: Platform-neutral
 
-Status: angenommen
+Status: accepted
 
-## Entscheidung
+## Decision
 
-Es gibt ein Godot-Projekt (Version 4.7.2) für alle Plattformen. Der Mac ist nur Testgerät, keine Entwicklungsplattform. Keine festen Pfade: Orte kommen aus Konfiguration, Umgebung oder Argumenten. Plattformspezifisches liegt nur in launcher/macos und launcher/windows.
+There is one Godot project (version 4.7.2) for all platforms. The Mac is only a test device, not a development platform. No fixed paths: locations come from configuration, environment or arguments. Platform-specific code lies only in launcher/macos and launcher/windows.
 
-## Folgen
+## Consequences
 
-Pfade und Starter sind je Plattform zu testen; der Code im Client bleibt plattformfrei.
+Paths and launchers are to be tested per platform; the code in the client stays platform-free.
