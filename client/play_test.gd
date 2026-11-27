@@ -648,8 +648,9 @@ func _catalog() -> void:
 		"Zustandsknopf zeigt den Wert: %s" % [panel.state_tiles.keys()])
 	_check(tile.position == panel.states.slots[0].position and tile.position.x > panel.states.size.x * 0.6 \
 		and tile.position.y < 10.0, "erster Zustand oben rechts: %s" % tile.position)
-	# Links weiter, rechts zurueck, ueber die Enden hinweg; gesendet wird der absolute Wert.
-	for step in [[MOUSE_BUTTON_LEFT, 3], [MOUSE_BUTTON_LEFT, 0], [MOUSE_BUTTON_RIGHT, 3], [MOUSE_BUTTON_LEFT, 0]]:
+	# Retreat as in Zero-K: left steps through the thresholds (never off), right is off; the absolute value is sent.
+	for step in [[MOUSE_BUTTON_LEFT, 3], [MOUSE_BUTTON_LEFT, 1], [MOUSE_BUTTON_RIGHT, 0], [MOUSE_BUTTON_LEFT, 1],
+			[MOUSE_BUTTON_RIGHT, 0]]:
 		var before := sent.size()
 		await _tile(panel.state_tiles, "retreat", step[0])
 		var message := _last()
@@ -764,8 +765,11 @@ func _states() -> void:
 	for entry in [[KEY_K, {}], [KEY_H, {}], [KEY_O, {}], [KEY_R, {"ctrl": true}]]:
 		await _key(entry[0], entry[1])
 	_check(sent.size() == before and controls.order == "", "Tasten fehlender Zustaende ohne Wirkung")
-	await _tile(panel.state_tiles, "retreat", MOUSE_BUTTON_RIGHT)
-	await _until(func(): return panel.state_tiles["retreat"].value == 3, "Bauer: Retreat 3")
+	for step in [[MOUSE_BUTTON_LEFT, 1], [MOUSE_BUTTON_LEFT, 2], [MOUSE_BUTTON_LEFT, 3], [MOUSE_BUTTON_RIGHT, 0],
+			[MOUSE_BUTTON_LEFT, 1], [MOUSE_BUTTON_LEFT, 2], [MOUSE_BUTTON_LEFT, 3]]:
+		await _tile(panel.state_tiles, "retreat", step[0])
+		_check(_last().get("params") == [step[1]], "builder: click sends %d: %s" % [step[1], _last()])
+		await _until(func(): return panel.state_tiles["retreat"].value == step[1], "builder: retreat %d" % step[1])
 	state.select([CON, RAIDS[0]])
 	await _until(func(): return panel.state_tiles.has("retreat") and panel.state_tiles["retreat"].mixed,
 		"gemischte Auswahl")
@@ -775,8 +779,8 @@ func _states() -> void:
 		"gemischt: Wert der ersten Einheit: %s" % panel.state_tiles["retreat"].tooltip_text)
 	await _shot("6a-gemischt")
 	await _tile(panel.state_tiles, "retreat")
-	_check(_last().get("params") == [0] and _last().get("units") == [CON, RAIDS[0]], "alle auf denselben Wert: %s" % [_last()])
-	await _until(func(): return panel.state_tiles["retreat"].value == 0 and not panel.state_tiles["retreat"].mixed,
+	_check(_last().get("params") == [1] and _last().get("units") == [CON, RAIDS[0]], "alle auf denselben Wert: %s" % [_last()])
+	await _until(func(): return panel.state_tiles["retreat"].value == 1 and not panel.state_tiles["retreat"].mixed,
 		"nicht mehr gemischt")
 	state.select([CON])
 	await _until(func(): return panel.state_tiles.keys() == ["retreat", "priority"], "wieder der Bauer")

@@ -97,7 +97,9 @@ The end of the match is triggered from outside: the test program or starter crea
 
 `--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works`.
 
-Known result at the time of writing (Zero-K `zk:stable` of the test data, fresh write folder, so default widget settings): `move_state_roam` and `fire_state_return` have no effect. The Zero-K widget `cmd_state_reverse_toggle.lua` treats roam and return fire as removed from the toggle cycle (`WG.RemoveRoamState`, `WG.RemoveReturnFireState`, set by `gui_chili_integral_menu.lua`) and turns 2 into 0 (move state) and 1 into 2 (fire state). The run therefore ends with Test-Exit 1 until this is changed. Cross-check: with both `WG` flags set to false by a temporarily modified probe, all ten functions were judged `works`.
+After the ten functions, every state button of the units `fire_free`, `cloak_control`, `air_control` and `radar` is set to every value, stepping forwards and then backwards, and read back from the engine's command descriptions (`STATES … ok | WRONG`; a `WRONG` line fails the run, not part of the negative control).
+
+Zero-K hides roam and return fire by default: its widget `cmd_state_reverse_toggle.lua` then turns roam into hold position and return fire into fire at will (`WG.RemoveRoamState`, `WG.RemoveReturnFireState`, set by `gui_chili_integral_menu.lua`). The bridge lifts the flag of the command's state for the duration of its `CommandNotify` call, so the sent value arrives. Counter-check: `--bridge` with a bridge without this must yield `no effect` for `move_state_roam` and `fire_state_return` and `WRONG` for both buttons.
 
 Reach: headless engine on Linux, one unit type per function, the bridge command path with one unit per command. Not covered: the Godot interface (clicks), several selected units, factories and inherited states.
 

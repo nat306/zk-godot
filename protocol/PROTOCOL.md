@@ -358,7 +358,7 @@ The client sends `afk` only on real user input (key or mouse button pressed, als
 
 Rule W12 from ADR 0011: a command from the client acts like an input in the Zero-K window, therefore the Zero-K widgets may take it over. For every accepted `command` the following applies:
 
-1. The bridge selects in the engine exactly the units of the command (`Spring.SelectUnitArray`, then `widgetHandler:UpdateSelection`, so that `SelectionChanged` arrives at once). For state commands it clears the selection beforehand.
+1. The bridge selects in the engine exactly the units of the command (`Spring.SelectUnitArray`, then `widgetHandler:UpdateSelection`, so that `SelectionChanged` arrives at once). For state commands it clears the selection beforehand. Move state and fire state: while it calls `CommandNotify`, it sets `WG.RemoveRoamState` resp. `WG.RemoveReturnFireState` to false and restores the flag afterwards; otherwise the Zero-K widget `cmd_state_reverse_toggle.lua` replaces roam and return fire with another value (the Zero-K menu hides both by default).
 2. It forms the command ID, parameters and options (`alt`, `ctrl`, `meta`, `shift`, `right`, `internal` = false, `coded`).
 3. It calls `widgetHandler:CommandNotify(cmdID, params, options)` for each step (for `factory` up to 11, otherwise one). Each widget with `CommandNotify` is asked in the order of the widget handler; if one returns `true`, it has taken over the command. Options that a widget changes in `options.coded` in the process apply to the output by the bridge.
 4. Only if no widget takes over does the bridge issue the command itself per unit (`Spring.GiveOrderToUnit`). It never issues widget-own commands (`command_descs`, `source` = `widget`) itself.
