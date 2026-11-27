@@ -26,6 +26,7 @@ var panel: Control
 var folder := ""
 var sent := []     # gesendete Befehle
 var selects := []  # gesendete select-Nachrichten
+var catalog_message := {}  # letzter Katalog der Bridge, unveraendert
 var rejected := []
 var accepted := {}
 var checks := 0
@@ -43,6 +44,9 @@ func setup(owner_node: Node, shots: String) -> void:
 	commands.send = func(m):
 		(selects if m["msg"] == "select" else sent).append(m)
 		return real.call(m)
+	main.link.message.connect(func(m):
+		if m.get("msg") == "catalog":
+			catalog_message = m)
 	state.command_answered.connect(func(id, ok, code):
 		if ok:
 			accepted[id] = true
@@ -311,6 +315,7 @@ func _run() -> void:
 	_check(panel.order_tiles.keys() == ["move", "fight", "patrol", "attack", "stop"], "gemeinsame Befehle: %s" % [panel.order_tiles.keys()])
 	await _shot("2-gruppe")
 	await _selection_clicks()
+	await _selection_updates()
 	await _click(_screen(COMMANDER), MOUSE_BUTTON_LEFT, {"shift": true})
 	_check(state.selected == RAIDS, "Shift-Klick entfernt")
 	await _click(_screen(RAIDS[1]))
@@ -544,6 +549,51 @@ func _selection_clicks() -> void:
 		"Einzelauswahl zeigt das Leben")
 	state.select(both)
 	await _frames()
+
+# Auswahlfenster bei unveraenderter Auswahl: neues Leben (Einzelwert, Mittelwert je Typ) und neuer Katalog.
+func _selection_updates() -> void:
+	main.set_process(false)  # kein Snapshot der Bridge zwischen Aenderung und Pruefung
+	var window := _selection()
+	var raid: String = state.units[RAIDS[0]]["defid"]
+	var both: Array = state.selected.duplicate()
+	# Binaer exakte Werte: Mittelwert 0.5, anders als Summe (1.5), erster, mittlerer und letzter Wert.
+	var health := [0.25, 0.375, 0.875]
+	for i in RAIDS.size():
+		_set_health(RAIDS[i], health[i])
+	await _frames()
+	_check(state.selected == both and window.tiles[raid].health == 0.5,
+		"Kachel zeigt das mittlere Leben der Gruppe: %s" % window.tiles[raid].health)
+	state.select([RAIDS[0]])
+	await _frames()
+	_check(window.single.get("health") == 0.25, "Einzelauswahl: Leben %s" % window.single.get("health"))
+	_set_health(RAIDS[0], 0.625)
+	await _frames()
+	_check(state.selected == [RAIDS[0]] and window.single.get("health") == 0.625,
+		"Leben folgt bei bestehender Auswahl: %s" % window.single.get("health"))
+	var renamed := catalog_message.duplicate(true)
+	if _check(renamed.get("units", {}).has(raid), "Katalog der Bridge mitgeschrieben"):
+		var old: String = state.catalog.human(raid)
+		renamed["units"][raid]["human"] = "Neuname"
+		state.handle(renamed)
+		await _frames()
+		_check(window.single.get("name") == "Neuname" and window.tiles[-1].short == "Neu",
+			"neuer Katalog: Name der Einheit %s" % window.single.get("name"))
+		state.select(both)
+		await _frames()
+		_check(window.tiles[raid].tooltip_text == "Neuname", "Hinweis der Kachel: %s" % window.tiles[raid].tooltip_text)
+		state.handle(catalog_message)
+		await _frames()
+		_check(old != "Neuname" and window.tiles[raid].tooltip_text == old,
+			"alter Katalog: Hinweis wieder %s" % window.tiles[raid].tooltip_text)
+	state.select(both)
+	await _frames()
+	main.set_process(true)
+
+# Dieselbe Einheit mit anderem Leben, auf dem Weg eines Snapshots (apply_unit meldet unit_changed).
+func _set_health(id: int, value: float) -> void:
+	var unit: Dictionary = state.units[id].duplicate(true)
+	unit["hp"] = value
+	state.apply_unit(unit)
 
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
