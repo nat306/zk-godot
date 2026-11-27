@@ -214,6 +214,8 @@ func _manifest() -> void:
 	var read := Manifest.parse("economy", JSON.stringify(good))
 	_check(read["error"] == "" and read["data"]["default"] == true and read["data"]["api"] == 1, "gueltiges Manifest")
 	var setting: Dictionary = good["einstellungen"][0]
+	var per_system := good.merged({"einstellungen": [setting.merged({"standard_macos": setting["standard"]})]}, true)
+	_check(Manifest.parse("economy", JSON.stringify(per_system))["error"] == "", "Manifest mit standard_macos")
 	var key: Dictionary = good["tasten"][0]
 	var bad := [{"extra": 1}, {"id": "orders"}, {"api": 2}, {"api": "1"}, {"platz": "unbekannt"}, {"platz": "orders"},
 		{"ebene": 1.5}, {"ebene": "1"}, {"default": "ja"}, {"default": 1}, {"rechte": "zustand"}, {"rechte": ["dateien"]},
@@ -224,7 +226,7 @@ func _manifest() -> void:
 		{"einstellungen": [setting, setting]}, {"vorlage": "gui_x.lua"}, {"vorlage": "v1.14.10.3"}]
 	for change in [{"schluessel": "aktiv"}, {"schluessel": ""}, {"typ": "text"}, {"standard": "ja"}, {"pfad": ""},
 			{"quelle": "engine"}, {"quelle": "datei"}, {"bereich": [1, 2]}, {"mehr": 1}, {"typ": "auswahl", "standard": "a"},
-			{"typ": "zahl", "standard": 3, "bereich": [5, 1]}]:
+			{"typ": "zahl", "standard": 3, "bereich": [5, 1]}, {"standard_macos": "ja"}, {"standard_macos": null}]:
 		bad.append({"einstellungen": [setting.merged(change, true)]})
 	for change in bad:
 		var data := good.merged(change, true)

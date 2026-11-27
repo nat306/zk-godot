@@ -13,6 +13,7 @@ const TYPES := ["bool", "zahl", "auswahl", "farbe", "taste"]
 var path := "user://widgets.cfg"
 var user := ConfigFile.new()
 var declared := {}  # id -> {schluessel -> Eintrag aus dem Manifest}
+var platform := OS.get_name()  # decides about "standard_macos"; tests set it before declare
 
 func load_user() -> void:
 	user = Store.read(path)
@@ -20,6 +21,9 @@ func load_user() -> void:
 func declare(id: String, entries: Array) -> void:
 	declared[id] = {}
 	for entry in entries:
+		# Everything below reads "standard": a stored value wins, and only a deviation is stored.
+		if platform == "macOS" and entry.has("standard_macos"):
+			entry = entry.merged({"standard": entry["standard_macos"]}, true)
 		declared[id][entry["schluessel"]] = entry
 
 # Gueltiger gespeicherter Wert, sonst Standard; null bei unbekanntem Schluessel. farbe liefert Color.

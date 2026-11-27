@@ -7,7 +7,7 @@ const Settings := preload("res://widgets/host/settings.gd")
 const FIELDS := ["id", "api", "platz", "ebene", "default", "rechte", "tasten", "einstellungen", "vorlage"]
 const API_VERSION := 1
 const RIGHTS := ["zustand", "absichten", "welt", "bilder", "engine_optionen"]
-const SETTING_FIELDS := ["schluessel", "typ", "standard", "bereich", "pfad", "quelle"]
+const SETTING_FIELDS := ["schluessel", "typ", "standard", "standard_macos", "bereich", "pfad", "quelle"]
 # Feste Plaetze mit dem Anker ihrer Flaeche.
 const SLOTS := {
 	"build_menu": Control.PRESET_BOTTOM_LEFT,
@@ -145,6 +145,8 @@ static func _settings(value) -> String:
 			return "%s: bereich gibt es nur bei zahl und auswahl" % key
 		if not Settings.valid(entry, entry["standard"]):
 			return "%s: standard passt nicht zu typ und bereich" % key
+		if entry.has("standard_macos") and not Settings.valid(entry, entry["standard_macos"]):
+			return "%s: standard_macos passt nicht zu typ und bereich" % key
 	return ""
 
 static func _fail(error: String) -> Dictionary:

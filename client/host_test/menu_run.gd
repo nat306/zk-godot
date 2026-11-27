@@ -101,6 +101,7 @@ func _setup() -> void:
 	host = Host.new()
 	var hud := CanvasLayer.new()
 	controls.keys = host.keys
+	host.settings.platform = "Linux"  # same defaults on every test machine; _platform_checks covers the others
 	var pictures := Portraits.new()  # build buttons need pictures or short labels
 	pictures.state = world
 	# Order as in main.gd: HUD before the host in the tree, so it is torn down after it.
@@ -343,6 +344,7 @@ func _test() -> void:
 	_keys_checks()
 	await _grab_checks()
 	await _focus_checks()
+	_platform_checks()
 	await _corner_checks()
 	finished = true
 
@@ -528,6 +530,60 @@ func _focus_checks() -> void:
 	spy.calls.clear()
 	host.stop("menu")
 	_check(spy.calls == [false], "stop() releases the pointer %s" % [spy.calls])
+	host.start("menu")
+	menu = host.widget("menu")
+
+# Default of "confine mouse" per platform (off on macOS) and precedence of a stored choice: real manifest,
+# settings file and widget; the widget starts anew each time. The file holds only a deviation from the default.
+func _platform_checks() -> void:
+	var settings = host.settings
+	_check(settings.get_script().new().platform == OS.get_name(), "platform: the running system unless set")
+	var spy := MouseSpy.new()
+	# Restart on this platform with this stored value (null: nothing stored), then let the widget apply it.
+	var restart := func(platform: String, stored):
+		host.stop("menu")
+		var file := ConfigFile.new()
+		if stored != null:
+			file.set_value("menu", GRAB, stored)
+		_check(file.save(settings.path) == OK, "settings file written")
+		settings.platform = platform
+		settings.load_user()
+		settings.declare("menu", host.found["menu"]["manifest"]["einstellungen"])
+		host.start("menu")
+		menu = host.widget("menu")
+		menu.api.intents = spy
+		spy.calls.clear()
+		notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+		menu.panel.button_pressed.emit()  # opens the menu: the tiles exist only there
+	# What the settings file holds (null: nothing).
+	var saved := func():
+		var file := ConfigFile.new()
+		file.load(settings.path)
+		return file.get_value("menu", GRAB) if file.has_section_key("menu", GRAB) else null
+	for case in [["macOS", null, false], ["macOS", true, true], ["macOS", false, false],
+			["Linux", null, true], ["Linux", true, true], ["Linux", false, false],
+			["Windows", null, true], ["Windows", true, true], ["Windows", false, false]]:
+		restart.call(case[0], case[1])
+		var text := "%s, stored %s: confine %s" % case
+		_check(menu.api.setting(GRAB) == case[2] and menu.panel.tiles["grab"].active == case[2] \
+			and spy.calls == [case[2]], "%s (tile %s, calls %s)" % [text, menu.panel.tiles["grab"].active, spy.calls])
+	for platform in ["macOS", "Linux"]:
+		var standard: bool = platform != "macOS"
+		restart.call(platform, null)
+		menu.panel.grab_toggled.emit()
+		_check(menu.api.setting(GRAB) == (not standard) and saved.call() == (not standard),
+			"%s: toggled away from the default: stored %s" % [platform, saved.call()])
+		restart.call(platform, saved.call())
+		_check(menu.api.setting(GRAB) == (not standard) and spy.calls == [not standard],
+			"%s: choice survives a restart %s" % [platform, spy.calls])
+		menu.panel.grab_toggled.emit()
+		_check(menu.api.setting(GRAB) == standard and saved.call() == null,
+			"%s: back to the default: nothing stored (%s)" % [platform, saved.call()])
+	restart.call("macOS", true)
+	_check(settings.reset("menu", GRAB) == "" and menu.api.setting(GRAB) == false and saved.call() == null,
+		"macOS: reset gives off")
+	restart.call("Linux", null)
+	host.stop("menu")
 	host.start("menu")
 	menu = host.widget("menu")
 

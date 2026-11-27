@@ -11,7 +11,7 @@ FIELDS = ("id", "api", "platz", "ebene", "default", "rechte", "tasten", "einstel
 API_VERSIONS = (1,)
 RIGHTS = ("zustand", "absichten", "welt", "bilder", "engine_optionen")
 CONTEXTS = ("global", "zielwahl", "platzierung", "fokus", "menue")
-SETTING_FIELDS = ("schluessel", "typ", "standard", "bereich", "pfad", "quelle")
+SETTING_FIELDS = ("schluessel", "typ", "standard", "standard_macos", "bereich", "pfad", "quelle")
 SETTING_TYPES = ("bool", "zahl", "auswahl", "farbe", "taste")
 SOURCES = ("godot", "engine")
 NAME = re.compile(r"[a-z][a-z0-9_]*")
@@ -482,9 +482,10 @@ class Checker:
             kind = s.get("typ")
             if "typ" in s and kind not in SETTING_TYPES:
                 self.add("W6", path, "%s: unbekannter typ %r" % (key, kind))
-            if "standard" in s and (kind == "bool" and not isinstance(s["standard"], bool) or
-                                    kind == "zahl" and not (is_int(s["standard"]) or isinstance(s["standard"], float))):
-                self.add("W6", path, "%s: standard passt nicht zum typ %s" % (key, kind))
+            for field in ("standard", "standard_macos"):
+                if field in s and (kind == "bool" and not isinstance(s[field], bool) or
+                                   kind == "zahl" and not (is_int(s[field]) or isinstance(s[field], float))):
+                    self.add("W6", path, "%s: %s passt nicht zum typ %s" % (key, field, kind))
             if "pfad" in s and not (isinstance(s["pfad"], str) and s["pfad"]):
                 self.add("W6", path, "%s: pfad ist der Menueort" % key)
             if "quelle" in s and s["quelle"] not in SOURCES:
@@ -637,8 +638,8 @@ def check(root):
 GOOD_MANIFEST = {
     "id": "economy", "api": 1, "platz": "economy", "ebene": 10, "default": True, "rechte": ["zustand"],
     "tasten": [{"aktion": "economy.toggle", "taste": "Ctrl+E", "kontext": "global"}],
-    "einstellungen": [{"schluessel": "show_storage", "typ": "bool", "standard": True, "pfad": "HUD/Wirtschaft",
-                       "quelle": "godot"}],
+    "einstellungen": [{"schluessel": "show_storage", "typ": "bool", "standard": True, "standard_macos": False,
+                       "pfad": "HUD/Wirtschaft", "quelle": "godot"}],
     "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_economy_panel2.lua"], "version": "v1.14.10.3"},
 }
 
@@ -803,6 +804,7 @@ BAD = [
     ("W5", key_clash(default=True, platz="economy_alt")),
     ("W6", code('api.setting("fehlt")')), ("W6", setting(typ="text")), ("W6", setting(standard="ja")),
     ("W6", setting(extra=1)), ("W6", manifest(einstellungen=[{"schluessel": "a"}])),
+    ("W6", setting(standard_macos="ja")),
     ("W6", manifest(einstellungen=GOOD_MANIFEST["einstellungen"] * 2)), ("W6", code("var c := ConfigFile.new()")),
     ("W6", code('var p = "user://economy.cfg"')),
     ("W7", {"client/play_test.gd": "func t():\n\tvar w = main.economy\n"}),
