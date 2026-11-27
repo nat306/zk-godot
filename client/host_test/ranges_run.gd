@@ -84,9 +84,19 @@ func _kinds(list: Array) -> Array:
 	out.sort()
 	return out
 
+# Grosse Auswahlen waehlt range_rings.gd ueber mehrere Bilder: warten, bis keine Wahl mehr offen ist.
+func _settle() -> void:
+	await _frames()
+	for i in 2000:
+		var ranges: RefCounted = main.view.ranges
+		if ranges.job == null and not ranges.stale and not ranges.reselected:
+			return
+		await process_frame
+	_check(false, "Wahl wird nicht fertig")
+
 func _select(ids: Array) -> Array:
 	main.state.select(ids)
-	await _frames()
+	await _settle()
 	return _shown()
 
 func _logic() -> void:
@@ -161,9 +171,18 @@ func _logic() -> void:
 	units[1].erase("sensors")
 
 	# Mittelpunkte folgen der angezeigten Einheit.
+	_snap(units)
+	await create_timer(0.5).timeout
 	await _select([1])
 	units[0]["pos"] = [1400, 0, 1200]
 	_snap(units)
+	main.view.ranges.update(0.0)  # im selben Bild: die Einheit ist noch unterwegs
+	var from: Vector3 = main.view.views[1].position
+	var target: Vector3 = main.state.units[1]["pos"]
+	list = _shown()
+	_check(Vector2(from.x, from.z).distance_to(Vector2(target.x, target.z)) > 100.0 and list.size() == 1
+		and Vector2(list[0].x, list[0].y).distance_to(Vector2(from.x, from.z)) < 0.01,
+		"Ringmitte an der angezeigten Position, nicht am Ziel (%s, angezeigt %s, Ziel %s)" % [list, from, target])
 	await create_timer(0.5).timeout
 	var at: Vector3 = main.view.views[1].position
 	list = _shown()
@@ -245,6 +264,8 @@ func _logic() -> void:
 	list = await _select(_ids(spread))
 	_check(list.size() == 32, "verstreut: genau 32 (%d)" % list.size())
 	_time("verstreut", spread.size())
+	_check(main.view.ranges._pick(32) == _reference(spread, 500, 32), "Wahl wie die Regel (Vergleichsrechnung)")
+	await _spread_over_frames(spread)
 	# Genau 32 Kreise: alle, auch deckungsgleiche.
 	var exact := range(33).map(func(i): return _unit(2000 + i, "scout", 4000, 4000))
 	_snap(exact.slice(0, 32))
@@ -259,6 +280,7 @@ func _logic() -> void:
 	main.controls.start_build("tower")
 	root.push_input(motion)
 	await _frames(4)
+	await _settle()
 	list = _shown()
 	_check(list.size() == 32 and list.filter(func(r): return r.w == RADAR + 3).size() == 1,
 		"Vorschau neben 32er Grenze (%d)" % list.size())
@@ -288,6 +310,88 @@ func _logic() -> void:
 	finished = true
 	_done.call_deferred()  # erst nach dem Ende hier: sonst haelt quit() die lokalen Verweise
 
+# Die Regel schlicht nachgerechnet (nur Sichtkreise mit gleichem Radius radius).
+func _reference(units: Array, radius: float, room: int) -> Array:
+	var sorted := units.duplicate()
+	sorted.sort_custom(func(a, b): return a["id"] < b["id"])
+	var excess := sorted.map(func(_u): return INF)
+	var out := []
+	while out.size() < room:
+		var best := -1
+		for i in sorted.size():
+			if excess[i] > RangeRings.SLACK * radius and (best < 0 or excess[i] > excess[best]):
+				best = i
+		if best < 0:
+			break
+		out.append([sorted[best]["id"], radius, SIGHT])
+		var at := Vector2(sorted[best]["pos"][0], sorted[best]["pos"][2])
+		for i in sorted.size():
+			excess[i] = minf(excess[i], at.distance_to(Vector2(sorted[i]["pos"][0], sorted[i]["pos"][2])))
+	return out
+
+# Wahl ueber viele Bilder (budget 0: ein Abschnitt je Bild).
+func _spread_over_frames(spread: Array) -> void:
+	var ranges: RefCounted = main.view.ranges
+	for u in spread:
+		u["sensors"] = {"los": 650}
+	_snap(spread)
+	await _select([])
+	var expected: Array = _reference(spread, 650, 32)
+	ranges.budget = 0
+	main.state.select(_ids(spread))
+	await process_frame
+	await process_frame
+	_check(ranges.job != null and _shown().size() < 32, "grosse Wahl laeuft ueber mehrere Bilder")
+	var counts := []
+	for i in 2000:
+		if ranges.job == null:
+			break
+		counts.append(_shown().size())
+		await process_frame
+	var ordered := counts.duplicate()
+	ordered.sort()
+	_check(counts == ordered and counts.any(func(n): return n > 0 and n < 32),
+		"Ringe erscheinen nach und nach (%d Bilder)" % counts.size())
+	_check(ranges.picked == expected and _shown().size() == 32, "unterbrochene Wahl: gleiches Ergebnis")
+
+	# Ohne neues Spielbild keine neue Wahl; mit neuem Spielbild eine, ohne Flackern.
+	ranges.age = 10.0
+	ranges.update(0.0)
+	_check(ranges.job == null, "ohne neues Spielbild keine neue Wahl")
+	_snap(spread)
+	ranges.age = 10.0
+	ranges.update(0.0)
+	_check(ranges.job != null and _shown().size() == 32, "neues Spielbild: neue Wahl, alte Ringe bleiben so lange")
+
+	# Verlust waehrend der Wahl: sie laeuft weiter, der Ring der Einheit verschwindet sofort.
+	var running: RefCounted = ranges.job
+	var lost: int = ranges.picked[0][0]
+	main.state.remove_unit(lost)
+	ranges.update(0.0)
+	_check(ranges.job == running and _shown().size() == 31, "Verlust: Wahl laeuft weiter (%d)" % _shown().size())
+	for i in 2000:
+		if ranges.job != running:
+			break
+		await process_frame
+	_check(not ranges.picked.any(func(e): return e[0] == lost), "Verlorene Einheit nicht in der fertigen Wahl")
+
+	# Neue Auswahl waehrend einer Wahl: beginnt neu, alte Ringe sofort weg.
+	_check(ranges.job != null or ranges.stale, "nach dem Verlust folgt eine weitere Wahl")
+	await _settle()
+	_snap(spread.filter(func(u): return u["id"] != lost) + [_unit(3000, "scout", 4100, 4100)])
+	ranges.age = 10.0
+	ranges.update(0.0)
+	running = ranges.job
+	main.state.select([3000])
+	ranges.update(0.0)
+	_check(running != null and ranges.job != running and _shown().all(func(r): return r.x == 4100),
+		"neue Auswahl: alte Ringe sofort weg (%s)" % [_shown()])
+	await _settle()
+	_check(_shown() == [Vector4(4100, 4100, 500, SIGHT)], "neue Auswahl gewaehlt (%s)" % [_shown()])
+	ranges.budget = RangeRings.BUDGET
+	for u in spread:
+		u.erase("sensors")
+
 func _ids(units: Array) -> Array:
 	return units.map(func(u): return u["id"])
 
@@ -312,6 +416,10 @@ func _rows() -> void:
 	_check(list.size() == 3 and list[2] == Vector4(700, 4000, 2100, RADAR + 3), "Bauzeile: je Platz ein Ring (%s)" % [list])
 	main.view.ghost.show_row(placement, spots)
 	_check(main.view.ranges._preview().size() == 32, "lange Bauzeile: 32 Ringe")
+	main.view.ranges.invalidate()
+	main.view.ranges.update(0.0)
+	_check(main.view.ranges.job == null and main.view.ranges.stale and main.view.ranges.rings.size() == 32
+		and main.view.ranges._pick(0).is_empty(), "kein Platz neben der Vorschau: keine Wahl")
 	main.view.ghost.show_row(placement, [])
 	_check(main.view.ranges._preview().is_empty(), "Bauzeile beendet: keine Vorschau")
 	placement.cancel()

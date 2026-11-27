@@ -4,6 +4,7 @@ extends RefCounted
 # Gelaendeshader (range_rings.gdshaderinc); ohne Ringe bleibt dort nur die Abfrage ring_count.
 # Einstellungen (widgets.cfg, Abschnitt [ranges]) gelten fuer die Auswahl, die Vorschau erscheint immer.
 
+const RangePick := preload("res://view/range_pick.gd")
 const ID := "ranges"
 const SETTINGS := [
 	{"schluessel": "sicht", "typ": "bool", "standard": true},
@@ -13,21 +14,29 @@ const SETTINGS := [
 const MAX := 32          # wie range_rings.gdshaderinc
 const SENSORS := ["los", "radar", "jammer"]  # Reihenfolge = Art im Shader
 const PREVIEW := 3       # Art + PREVIEW: Vorschau am Bauplatz
-const REPICK := 0.2      # s: so oft wird die Auswahl der Kreise erneuert; Mittelpunkte folgen jedes Bild
+const REPICK := 0.2      # s nach einer Wahl bis zur naechsten, nur bei neuem Spielbild; Mittelpunkte folgen jedes Bild
+const BUDGET := 800      # us: so lange arbeitet die Wahl je Bild (range_pick.gd), der Rest folgt in den naechsten
 # Ueber MAX Kreisen entfaellt, wer hoechstens diesen Anteil seines Radius ueber einen gewaehlten Kreis hinausragt.
 const SLACK := 0.05
 
 var world: Node3D        # world_view.gd
 var settings: RefCounted = null
 var rings := PackedVector4Array()  # zuletzt gezeigte Kreise: x, z, Radius, Art
-var picked := []         # [Einheit, Radius, Art] aus der Auswahl
-var age := INF           # Sekunden seit der letzten Wahl
-var previews := 0        # Zahl der Vorschaukreise bei der letzten Wahl
+var picked := []         # [Einheit, Radius, Art] aus der Auswahl, wichtigste zuerst
+var every := []          # alle Kreise der Auswahl, wenn es hoechstens MAX sind
+var job: RangePick = null  # laufende Wahl
+var budget := BUDGET
+var age := 0.0           # Sekunden seit der letzten fertigen Wahl
+var frame := -1          # Spielbild beim Beginn der letzten Wahl
+var stale := true        # Auswahl, Einstellungen oder Katalog sind neuer als die letzte Wahl
+var fresh := true        # die laufende Wahl gilt einer neuen Anfrage: Zwischenstaende zeigen
+var reselected := true
+var current := {}        # ausgewaehlte Einheiten als Menge
 var shown: Material = null
 
 func _init(view: Node3D) -> void:
 	world = view
-	view.state.selection_changed.connect(invalidate)
+	view.state.selection_changed.connect(_selection_changed)
 	view.state.catalog_changed.connect(invalidate)
 
 func bind(store: RefCounted) -> void:
@@ -40,33 +49,85 @@ func _setting_changed(id: String, _key: String) -> void:
 	if id == ID:
 		invalidate()
 
+func _selection_changed() -> void:
+	reselected = true  # ausgewertet hoechstens einmal je Bild
+
+# Einstellungen oder Katalog geaendert: neu waehlen, Abgeschaltetes sofort weg.
 func invalidate() -> void:
-	age = INF
+	job = null
+	stale = true
+	fresh = true
+	var on := func(entry): return _enabled(entry[2])
+	picked = picked.filter(on)
+	every = every.filter(on)
 
 func update(delta: float) -> void:
 	age += delta
-	var front := _preview()
-	if age >= REPICK or front.size() != previews:
-		age = 0.0
-		previews = front.size()
-		picked = _pick(MAX - front.size())
-	var next := front
-	for entry in picked:
-		var id: int = entry[0]
-		if not world.state.units.has(id):
-			age = INF
-			continue
-		var at: Vector3 = world.views[id].position if world.views.has(id) else world.state.units[id]["pos"]
-		next.append(Vector4(at.x, at.z, entry[1], entry[2]))
+	var next := _preview()
+	var room := MAX - next.size()
+	if room > 0:  # sonst fuellt die Vorschau alles: keine Wahl
+		_choose()
+		var entries := every if not every.is_empty() and every.size() <= room else picked.slice(0, room)
+		for entry in entries:
+			var id: int = entry[0]
+			if not world.state.units.has(id):
+				continue
+			var at: Vector3 = world.views[id].position if world.views.has(id) else world.state.units[id]["pos"]
+			next.append(Vector4(at.x, at.z, entry[1], entry[2]))
 	_show(next)
 
-# Reichweite eines Sensors: der Wert der Einheit, sonst der aus dem Katalog; 0: keiner.
-func reach(id: int, sensor: String) -> float:
-	var unit: Dictionary = world.state.units[id]
-	var own: Dictionary = unit.get("sensors", {})
-	if own.has(sensor):
-		return own[sensor]
-	return world.state.catalog.info(unit["defid"]).get("sensors", {}).get(sensor, 0.0)
+# Fuehrt die Wahl um hoechstens budget Mikrosekunden weiter und beginnt bei Bedarf eine neue.
+func _choose() -> void:
+	if reselected:
+		_reselect()
+	if job == null:
+		if not stale and (age < REPICK or world.state.frame == frame):
+			return
+		job = _new_pick(MAX)
+		current = job.member
+		frame = world.state.frame
+		stale = false
+	job.work(Time.get_ticks_usec() + budget)
+	if job.done:
+		picked = _selected(job.out)
+		every = _selected(job.all) if job.all.size() <= MAX else []
+		job = null
+		fresh = false
+		age = 0.0
+	elif fresh and not job.out.is_empty() and job.out.size() >= maxi(picked.size(), every.size()):
+		picked = _selected(job.out)  # wichtigste zuerst: Ringe erscheinen nach und nach
+		every = []
+
+# Neue Auswahl: Abgewaehltes sofort weg. Kamen Einheiten dazu oder fiel mehr als ein Zehntel weg, beginnt die Wahl
+# neu; sonst (Verluste im Gefecht) laeuft sie zu Ende, damit sie nicht staendig von vorn beginnt.
+func _reselect() -> void:
+	reselected = false
+	var now := {}
+	var added := false
+	for id in world.state.selected:
+		now[id] = true
+		added = added or not current.has(id)
+	if added or now.size() * 10 < (current.size() if job == null else job.ids.size()) * 9:
+		job = null
+		fresh = true
+	current = now
+	stale = true
+	picked = _selected(picked)
+	every = _selected(every)
+
+func _selected(entries: Array) -> Array:
+	return entries.filter(func(entry): return current.has(entry[0]))
+
+func _new_pick(limit: int) -> RangePick:
+	return RangePick.new(world.state, SENSORS, range(SENSORS.size()).filter(_enabled), limit, SLACK)
+
+# Hoechstens room Kreise der Auswahl in einem Zug (Tests und Messung; im Spiel verteilt _choose die Arbeit).
+func _pick(room: int) -> Array:
+	if room <= 0:
+		return []
+	var pick := _new_pick(room)
+	pick.work(9223372036854775807)
+	return pick.all if pick.all.size() <= room else pick.out
 
 func _enabled(sensor: int) -> bool:
 	return settings == null or settings.value(ID, SETTINGS[sensor]["schluessel"])
@@ -82,50 +143,6 @@ func _preview() -> PackedVector4Array:
 			var radius: float = type.get("sensors", {}).get(SENSORS[kind], 0.0)
 			if radius > 0.0 and out.size() < MAX:
 				out.append(Vector4(site[1].x, site[1].z, radius, kind + PREVIEW))
-	return out
-
-# Hoechstens room Kreise der Auswahl. Passen nicht alle, wird nacheinander der genommen, der am weitesten ueber die
-# schon gewaehlten seiner Art hinausragt (jede Art zuerst mit ihrem groessten Kreis).
-func _pick(room: int) -> Array:
-	var all := []
-	var centers := PackedVector2Array()
-	var wanted := range(SENSORS.size()).filter(_enabled)
-	for id in world.state.selected:
-		if not world.state.is_own(id):
-			continue
-		var pos: Vector3 = world.state.units[id]["pos"]
-		for kind in wanted:
-			var radius := reach(id, SENSORS[kind])
-			if radius > 0.0:
-				all.append([id, radius, kind])
-				centers.append(Vector2(pos.x, pos.z))
-	if all.size() <= room:
-		return all
-	var radii := PackedFloat32Array()
-	var kinds := PackedInt32Array()
-	var excess := PackedFloat32Array()  # Ueberstand ueber den naechsten gewaehlten Kreis
-	for entry in all:
-		radii.append(entry[1])
-		kinds.append(entry[2])
-		excess.append(INF)
-	var out := []
-	while out.size() < room:
-		var best := -1
-		var most := 0.0
-		for i in all.size():
-			var over := excess[i]
-			if over > SLACK * radii[i] and (best < 0 or over > most or (over == most and radii[i] > radii[best])):
-				best = i
-				most = over
-		if best < 0:
-			break
-		out.append(all[best])
-		var center := centers[best]
-		var radius := radii[best]
-		var kind := kinds[best]
-		for i in all.size():
-			if kinds[i] == kind:
-				excess[i] = minf(excess[i], center.distance_to(centers[i]) + radii[i] - radius)
 	return out
 
 func _show(next: PackedVector4Array) -> void:
