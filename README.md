@@ -4,6 +4,6 @@ Godot-Darstellung für Zero-K: Recoil simuliert, Godot zeigt nur an. Siehe docs/
 
 Ordner: `bridge/` (Recoil-Widget), `protocol/` (Vertrag), `client/` (Godot), `tests/`, `tools/zk_assets/` (Konverter Zero-K -> glTF/PNG/DDS), `assets-extern/` (fremde Assets für den privaten Prototyp, ADR 0004).
 
-## Funktionsliste
+## Function list
 
-Jedes Paket, das Funktionen oder Bedienung ändert, aktualisiert `docs/funktionen/funktionsliste.tsv` und lässt `python3 tests/test_funktionsliste.py` grün laufen (Details: [docs/funktionen](docs/funktionen/README.md)).
+Every package that changes functions or controls updates `docs/functions/function_list.tsv` and keeps `python3 tests/test_function_list.py` green (details: [docs/functions](docs/functions/README.md)).
