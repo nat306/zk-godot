@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Vertragstests v5: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
+"""Vertragstests v6: protocol/examples und die JSON-Beispiele in PROTOCOL.md gegen die Pflichtfelder,
 die Mock-Bridge gegen PROTOCOL.md (im Prozess und ueber TCP). Der Anzeigeclient wird hier nicht geprueft."""
 import copy, json, os, re, socket, subprocess, sys
 
@@ -25,6 +25,7 @@ REQUIRED = {  # aus PROTOCOL.md (zusaetzlich protocol_version und msg)
     "error": {"code": STR, "text": STR},
     "command": {"id": STR, "seq": NUM, "type": STR, "units": LIST},
     "select": {"units": LIST},
+    "group": {"units": LIST, "group": NUM, "add": BOOL},
     "command_descs": {"frame": NUM, "units": LIST, "commands": LIST},
     "commanders": {"open": BOOL, "options": LIST},
     "commander": {"commander": STR},
@@ -36,6 +37,7 @@ REQUIRED = {  # aus PROTOCOL.md (zusaetzlich protocol_version und msg)
 UNIT = {"id", "defid", "team", "pos", "dir", "visibility"}
 TYPE = {"human", "metal", "energy", "buildtime", "health", "footprint", "mobile", "builder", "factory",
         "extractor", "build_range", "build_options", "orders", "weapons"}
+TYPE_FLAGS = ("commander", "aircraft", "transport")
 COMMAND = {"move": {"target"}, "fight": {"target"}, "patrol": {"target"}, "attack": set(), "stop": set(),
            "repair": {"target_unit"}, "build": {"def", "target"}, "factory": {"def"}, "cmd": {"cmd"}}
 ORDERED = ["bad_json", "bad_version", "bad_message", "no_choice", "bad_commander", "bad_id", "duplicate_id", "bad_seq", "bad_type",
@@ -56,6 +58,12 @@ def check_unit(u, name):
         errs.append("%s: Radarkontakt verraet zu viel" % name)
     if u["visibility"] != "own" and {"queue", "producing"} & u.keys():
         errs.append("%s: fremde Warteschlange" % name)
+    if u["visibility"] != "own" and {"group", "idle"} & u.keys():
+        errs.append("%s: fremde Gruppe" % name)
+    if "group" in u and not (is_count(u["group"]) and u["group"] <= 9):
+        errs.append("%s: group" % name)
+    if u.get("idle", True) is not True:
+        errs.append("%s: idle" % name)
     if any(not 0 <= u[k] <= 1 for k in ("hp", "build") if k in u):
         errs.append("%s: Anteil ausserhalb 0..1" % name)
     if any(set(e) != {"def", "count"} or e["count"] < 1 for e in u.get("queue", [])):
@@ -108,7 +116,7 @@ def apply_sight(cells, sight, size):
 
 def check(msg, name):
     version = msg.get("protocol_version")
-    errs = [] if version == 5 and not isinstance(version, bool) else ["%s: protocol_version" % name]
+    errs = [] if version == 6 and not isinstance(version, bool) else ["%s: protocol_version" % name]
     kind = msg.get("msg")
     if kind not in REQUIRED: return errs + ["%s: unbekannte msg %r" % (name, kind)]
     for k, t in REQUIRED[kind].items():
@@ -125,6 +133,10 @@ def check(msg, name):
     elif kind == "catalog":
         if any(TYPE - t.keys() for t in msg["units"].values()): errs.append("%s: Einheitentyp" % name)
         for t in msg["units"].values():
+            if "rank" in t and not (is_count(t["rank"]) and t["rank"] <= 3):
+                errs.append("%s: rank" % name)
+            if any(not isinstance(t.get(k, False), bool) for k in TYPE_FLAGS):
+                errs.append("%s: Typschalter" % name)
             v = t.get("sensors")
             if "sensors" in t and not (isinstance(v, dict) and v and set(v) <= SENSORS and all(
                     isinstance(n, NUM) and not isinstance(n, bool) and n > 0 for n in v.values())):
@@ -258,7 +270,7 @@ def test_spec_codes_and_types():
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]
     radar = {"id": 1, "defid": "", "team": -1, "pos": [0, 0, 0], "dir": 0.0, "visibility": "radar"}
-    bad = [{"protocol_version": 5, "msg": "hello", "engine": "x"},
+    bad = [{"protocol_version": 6, "msg": "hello", "engine": "x"},
            {"msg": "status", "text": "a"},
            {"protocol_version": 1, "msg": "status", "text": "a"},
            {**snap, "units": [{"id": 1}]},
@@ -277,7 +289,17 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
             {**wahl, "options": []}, {**wahl, "options": [{**first, "def": ""}]},
             {**wahl, "options": [{k: v for k, v in first.items() if k != "name"}]},
             {**wahl, "options": wahl["options"][::-1]}, {**wahl, "chosen": "dyntrainer_knight"},
-            {**wahl, "default": 1}, {**examples()["commander"], "commander": 7}]
+            {**wahl, "default": 1}, {**examples()["commander"], "commander": 7},
+            {**examples()["group"], "add": 1}, {**examples()["group"], "group": "1"},
+            {k: v for k, v in examples()["group"].items() if k != "add"}]
+    bad += [{**catalog, "units": {"shieldraid": {**catalog["units"]["shieldraid"], key: value}}}
+            for key, value in (("rank", 4), ("rank", "1"), ("commander", 1), ("aircraft", "ja"))]
+    own_unit = {**{k: v for k, v in examples()["snapshot"]["units"][0].items() if k != "idle"}, "visibility": "own"}
+    assert not check({**examples()["snapshot"], "units": [{**own_unit, "group": 9, "idle": True}]}, "x")
+    bad += [{**snap, "units": [{**own_unit, key: value}]} for key, value in (("group", 10), ("group", -1),
+            ("idle", False))]
+    bad += [{**snap, "units": [{**own_unit, "visibility": "ally", **extra}]} for extra in (
+            {"group": 1}, {"idle": True})]
     bad += [{**hello, "sight_grid": g} for g in (
         {"cell": 64}, {"cell": 32, "size": [192, 128]}, {"cell": 96, "size": [64, 43]},
         {"cell": 64, "size": [96, 65]})]
@@ -289,13 +311,12 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
         {"rows": [[1, "AA"]], "full": True}, {"rows": [[0, "AA"], [1, "A"]], "full": False},
         {"rows": [[128, "AA"]], "full": False})]
     own = next(u for u in snap["units"] if u["visibility"] == "own")
-    enemy = {**own, "visibility": "enemy"}
-    enemy.pop("queue", None)
+    enemy = {**{k: v for k, v in own.items() if k not in ("queue", "group", "idle")}, "visibility": "enemy"}
     bad += [{**snap, "units": [u]} for u in (
         {**enemy, "sensors": {"radar": 1800}}, {**radar, "sensors": {"radar": 1800}},
         *({**own, "sensors": v} for v in ({}, {"sight": 1}, {"radar": -1}, {"radar": "1800"}, {"radar": True},
                                           [1800])))]
-    unit = {k: v for k, v in own.items() if k not in ("queue", "producing")}
+    unit = {k: v for k, v in own.items() if k not in ("queue", "producing", "group", "idle")}
     for good in ({"radar": 1800}, {"los": 0, "sonar": 12.5}):
         for vis in ("own", "ally"):
             assert not check({**snap, "units": [{**unit, "visibility": vis, "sensors": good}]}, "x"), (vis, good)
@@ -408,7 +429,7 @@ def test_mock_sight_grid_sizes():
 # ---- Befehle und Fehlercodes im Prozess
 
 def command(cid, seq, kind="move", units=(312,), /, **fields):
-    m = {"protocol_version": 5, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
+    m = {"protocol_version": 6, "msg": "command", "id": cid, "seq": seq, "type": kind, "units": list(units)}
     if kind in ("move", "fight", "patrol"): m["target"] = [1400.0, 50.0, 2900.0]
     m.update(fields)
     return json.dumps({k: v for k, v in m.items() if v is not None}).encode()
@@ -534,8 +555,8 @@ def test_error_codes():
         seen.add(code)
     good = command("x", 1000)
     envelope = [("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b'{"seq":NaN}'), ("bad_json", b"[" * 4000),
-                ("bad_version", good.replace(b'"protocol_version": 5', b'"protocol_version": 4')),
-                ("bad_version", good.replace(b'"protocol_version": 5', b'"protocol_version": true')),
+                ("bad_version", good.replace(b'"protocol_version": 6', b'"protocol_version": 5')),
+                ("bad_version", good.replace(b'"protocol_version": 6', b'"protocol_version": true')),
                 ("bad_message", good.replace(b'"msg": "command"', b'"msg": "status"')),
                 ("bad_id", command("a b", 1000)), ("bad_id", command("x" * 65, 1000)),
                 ("duplicate_id", command("c1", 1000)), ("bad_seq", command("y", 1)),
@@ -597,7 +618,7 @@ def test_error_order():
     assert code(**blocked, units=[101]) == "build_blocked"
 
 def choose(commander, **change):
-    m = {"protocol_version": 5, "msg": "commander", "commander": commander, **change}
+    m = {"protocol_version": 6, "msg": "commander", "commander": commander, **change}
     return mb.line({k: v for k, v in m.items() if v is not None})
 
 def test_commander_choice():
@@ -621,7 +642,7 @@ def test_commander_choice():
             assert s.of("commanders")[-1]["chosen"] == wanted and len(s.of("commanders")) == 2
         assert b.start()["phase"] == "running"
         s.tick(1)
-        assert s.of("commanders")[-1] == {"protocol_version": 5, "msg": "commanders", "open": False, "options": []}
+        assert s.of("commanders")[-1] == {"protocol_version": 6, "msg": "commanders", "open": False, "options": []}
         assert s.unit(101)["defid"] == base, s.unit(101)
         count = len(s.of("commanders"))
         assert b.handle(choose("dyntrainer_support"))["code"] == "no_choice"
@@ -631,11 +652,11 @@ def test_commander_choice():
         assert b.commanders_change() == []  # nie eine offene Wahl: keine Meldung
 
 def startpos(target, **change):
-    m = {"protocol_version": 5, "msg": "startpos", "target": target, **change}
+    m = {"protocol_version": 6, "msg": "startpos", "target": target, **change}
     return mb.line(m)
 
 def pause(paused, **change):
-    m = {"protocol_version": 5, "msg": "pause", "paused": paused, **change}
+    m = {"protocol_version": 6, "msg": "pause", "paused": paused, **change}
     return mb.line(m)
 
 def refused(b, raw, code):
@@ -671,7 +692,7 @@ def test_start_position():
     assert b.handle(choose("dyntrainer_recon")) is None  # beide Wahlen nebeneinander
     b.start()
     s.tick(2)
-    assert s.of("startbox")[-1] == {"protocol_version": 5, "msg": "startbox", "open": False, "boxes": [], "points": []}
+    assert s.of("startbox")[-1] == {"protocol_version": 6, "msg": "startbox", "open": False, "boxes": [], "points": []}
     assert len(s.of("startbox")) == 4 and s.unit(101)["pos"] == [800, 50.0, 2000], s.unit(101)
     refused(b, startpos([800, 0, 2000]), "no_choice")
     for other in (mb.create("skirmish"), mb.create("skirmish").pregame(),
@@ -712,7 +733,7 @@ def test_id_and_seq_consumed():
     assert s.b.handle(command("b", 5))["code"] == "bad_seq"
 
 def select(s, units, **change):
-    m = {"protocol_version": 5, "msg": "select", "units": units, **change}
+    m = {"protocol_version": 6, "msg": "select", "units": units, **change}
     r = s.b.handle(mb.line(m))
     assert not check(r, "mock"), (check(r, "mock"), r)
     return r
@@ -740,6 +761,50 @@ def test_select_and_catalog():
         assert r["code"] == "bad_units" and "command_id" not in r and s.b.selected == [101, 140], (units, r)
     assert select(s, [])["commands"] == [] and s.b.selected == []
     assert select(Session(spectator=True), [101])["code"] == "not_running"
+
+def group(s, units, number, add=False, **change):
+    m = {"protocol_version": 6, "msg": "group", "units": units, "group": number, "add": add, **change}
+    r = s.b.handle(mb.line(m))
+    assert r is None or not check(r, "mock"), (check(r, "mock"), r)
+    return r
+
+def members(s):
+    s.tick()
+    snap = s.of("snapshot")[-1]
+    assert not check(snap, "mock"), check(snap, "mock")
+    return {u["id"]: u["group"] for u in snap["units"] if "group" in u}
+
+def test_control_groups():
+    s = Session()
+    assert members(s) == {}
+    assert group(s, [101, 140, 205, 999], 1) is None  # Gegner und fehlende IDs werden uebergangen
+    assert members(s) == {101: 1, 140: 1}
+    assert group(s, [140], 2) is None and members(s) == {101: 1, 140: 2}  # eine Einheit, eine Gruppe
+    assert group(s, [140], 1, True) is None and members(s) == {101: 1, 140: 1}  # anhaengen
+    assert group(s, [140], 1) is None and members(s) == {140: 1}  # ersetzen: 101 verliert die Gruppe
+    for raw, code in ((dict(units=[], number=1, add=True), "bad_units"), (dict(units=[], number=-1), "bad_units"),
+                      (dict(units=[101, 101], number=1), "bad_units"), (dict(units="101", number=1), "bad_units"),
+                      (dict(units=list(range(257)), number=1), "bad_units"),
+                      (dict(units=[101], number=10), "bad_param"), (dict(units=[101], number=-2), "bad_param"),
+                      (dict(units=[101], number=1.5), "bad_param"), (dict(units=[101], number="1"), "bad_param"),
+                      (dict(units=[101], number=1, add=0), "bad_param")):
+        r = group(s, raw["units"], raw["number"], raw.get("add", False))
+        assert r and r["code"] == code and "command_id" not in r, (raw, r)
+        assert members(s) == {140: 1}, raw  # abgelehnt: nichts veraendert
+    assert group(s, [140], -1) is None and members(s) == {}  # aus der Gruppe nehmen
+    assert group(s, [101], 0) is None and members(s) == {101: 0}
+    assert group(s, [], 0) is None and members(s) == {}  # leer ersetzen: Gruppe loeschen
+    assert group(Session(spectator=True), [101], 1)["code"] == "not_running"
+
+def test_idle_field():
+    s = Session()
+    idle = lambda: {u["id"] for u in (s.tick(), s.of("snapshot")[-1])[1]["units"] if u.get("idle")}
+    free = {101, 110, 312, 313, 318}  # nicht: Fabrik 140 mit Bauschlange, Baustelle 151, Gegner
+    assert idle() == free, idle()
+    s.ok("move", [101], target=[900, 0, 900])
+    assert idle() == free - {101}
+    s.ok("stop", [101])
+    assert idle() == free
 
 def test_widget_takeover():
     s = Session()
@@ -865,7 +930,7 @@ def test_attack_destroys():
     s.ok("attack", [312, 313, 318], target_unit=205)
     s.tick(10)
     assert s.unit(205) is None
-    assert s.of("unit_removed") == [{"protocol_version": 5, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
+    assert s.of("unit_removed") == [{"protocol_version": 6, "msg": "unit_removed", "frame": s.of("unit_removed")[0]["frame"],
                                      "id": 205, "reason": "destroyed"}]
     shots = [e for m in s.of("events") for e in m["events"] if e.get("unit") == 312]
     assert {e["k"] for e in shots} == {"muzzle", "impact"}, shots
@@ -908,7 +973,7 @@ def test_afk():
         assert s.b.handle(beat) is None and s.b.handle(beat) is None
         assert json.dumps([s.b.units, s.b.orders, s.b.paused], sort_keys=True) == before
     assert mb.create("skirmish").pregame().handle(beat) is None
-    r = Session().b.handle(beat.replace(b'"protocol_version": 5', b'"protocol_version": 4'))
+    r = Session().b.handle(beat.replace(b'"protocol_version": 6', b'"protocol_version": 5'))
     assert r["code"] == "bad_version", r
     c = Client(30, 0.01)
     c.conn.sendall(beat + b"\n")

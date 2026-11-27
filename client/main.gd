@@ -1,7 +1,7 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/) und Eingabe (input/) und startet den
 # Widget-Host; Menues und Anzeigen baut nur er (widgets/<id>/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v5); -- --port=<Nummer> fuer Tests.
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v6); -- --port=<Nummer> fuer Tests.
 # Widgets und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
 # Commanderwahl: -- --commander-test (Mock-Szene skirmish mit --pregame; --ui-shots wie oben)

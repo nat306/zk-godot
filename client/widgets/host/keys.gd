@@ -137,9 +137,10 @@ func label(action: String) -> String:
 func current() -> String:
 	return context.call() if context.is_valid() else "global"
 
-# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Engerer Kontext gewinnt;
-# je Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen) und Meta
-# (vorn einreihen). Tasten eines offenen Menues loesen mit Meta keinen Befehl aus.
+# Aktion zu einem Tastendruck im laufenden (oder genannten) Kontext, leer ohne. Mit Ctrl geht eine Belegung
+# mit genau diesen Zusatztasten jeder "Any"-Belegung vor (Ctrl+X vor Any+X). Sonst gewinnt der engere Kontext; je
+# Kontext: genaue Zusatztasten, dann "Any", dann bei Befehlen dasselbe mit Shift (anhaengen) und Meta (vorn
+# einreihen). Tasten eines offenen Menues loesen mit Meta keinen Befehl aus.
 func resolve(event: InputEventKey, where := "") -> String:
 	var live := where == ""
 	if live:
@@ -151,6 +152,9 @@ func resolve(event: InputEventKey, where := "") -> String:
 		var place := event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
 		var menu := _find("menue", place, mods, false)
 		if menu == "":
+			var exact := _exact(where, event.keycode, mods)
+			if exact != "":
+				return exact
 			menu = _find("menue", place, mods, true)
 		if menu != "":
 			return menu
@@ -159,6 +163,10 @@ func resolve(event: InputEventKey, where := "") -> String:
 	var codes := [event.keycode]
 	if event.physical_keycode in BRACKETS.values():  # Klammern auch auf anderen Tastaturlayouts
 		codes.append(event.physical_keycode)
+	for code in codes:
+		var exact := _exact(where, code, mods)
+		if exact != "":
+			return exact
 	for code in codes:
 		for ctx in _chain(where):
 			var found := _find(ctx, code, mods, false)
@@ -239,6 +247,15 @@ static func _chain(where: String) -> Array:
 	if where == "fokus":
 		return ["fokus"]  # Texteingabe: sonst greift keine Taste
 	return ["global"] if where == "global" else [where, "global"]
+
+# Belegung mit genau diesen Zusatztasten samt Ctrl in einem laufenden Kontext, leer ohne Ctrl oder Treffer.
+func _exact(where: String, code: int, mods: int) -> String:
+	if mods & CTRL:
+		for ctx in _chain(where):
+			var found := _find(ctx, code, mods, false)
+			if found != "":
+				return found
+	return ""
 
 func _find(ctx: String, code: int, mods: int, any: bool, shift_only := false) -> String:
 	for action in actions:

@@ -197,8 +197,6 @@ func _on_input(event: InputEvent) -> void:
 
 func _press(event: InputEventMouseButton) -> void:
 	var button := event.button_index
-	if button == MOUSE_BUTTON_LEFT and event.ctrl_pressed and OS.get_name() == "macOS":
-		button = MOUSE_BUTTON_RIGHT
 	var at := to_world(event.position)
 	if button == MOUSE_BUTTON_RIGHT:
 		api.intents.map_command(at, unit_at(event.position), event.shift_pressed)
