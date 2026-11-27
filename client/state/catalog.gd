@@ -1,17 +1,18 @@
 extends RefCounted
-# Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v2) in festen Typen; ohne Szenenknoten.
+# Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v3) in festen Typen; ohne Szenenknoten.
 
 const TABS := ["economy", "defence", "special", "factory", "units_factory", "units_mobile"]
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
 const COLUMNS := 6
 
-var units := {}    # defid -> Typ
+var units := {}    # defid -> Typ (opt. "default_spacing")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
 var menu := {}     # defid -> {"tab", "factory", "row", "col"}
 var spots := []    # Vector4(x, Hoehe, z, Metall)
 # Befehlskatalog der Auswahl aus command_descs, in Reihenfolge der Engine: {"id", "name", "action",
 # "type", "tooltip", "hidden", "disabled", "source", "units", bei Zustaenden "states", "value", "mixed"}.
 var commands: Array = []
+var covered := {}  # Einheiten, fuer die command_descs gilt (gespiegelt: hoechstens 256) -> true
 
 func clear() -> void:
 	units.clear()
@@ -19,6 +20,7 @@ func clear() -> void:
 	menu.clear()
 	spots.clear()
 	commands.clear()
+	covered.clear()
 
 func load_catalog(msg: Dictionary) -> void:
 	units.clear()
@@ -39,6 +41,9 @@ func load_catalog(msg: Dictionary) -> void:
 				"mobile": t.get("mobile") == true, "builder": t.get("builder") == true,
 				"factory": t.get("factory") == true, "extractor": t.get("extractor") == true,
 				"build_options": _strings(t.get("build_options")), "orders": _strings(t.get("orders"))}
+			var spacing = t.get("default_spacing")
+			if _num(spacing) and spacing >= 0 and spacing == floorf(spacing):
+				units[defid]["default_spacing"] = int(spacing)
 	var w = msg.get("weapons")
 	if w is Dictionary:
 		for name in w:
@@ -67,6 +72,9 @@ func load_spots(msg: Dictionary) -> void:
 
 func load_command_descs(msg: Dictionary) -> void:
 	commands.clear()
+	covered.clear()
+	for id in _ids(msg.get("units")):
+		covered[id] = true
 	var list = msg.get("commands")
 	if not list is Array:
 		return

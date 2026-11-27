@@ -9,12 +9,14 @@ const STEP := 12.0
 const LIFT := 3.0
 const DOT := 10.0        # Aussenradius eines Zielrings
 const MIN_DOT := 0.35    # kleinster Massstab dichter Ringe
+const CIRCLE_STEPS := 64
 
 var world: Node3D = null  # world_view.gd
 var band := MeshInstance3D.new()
 var ribbon := ImmediateMesh.new()
 var dots := MultiMeshInstance3D.new()
 var points: Array = []    # angezeigte Zielpunkte (Protokollkoordinaten)
+var circle := {}          # angezeigter Flaechenbefehl: {"center", "radius"}, sonst leer
 
 func _init() -> void:
 	band.mesh = ribbon
@@ -33,6 +35,7 @@ func show_line(line: Array, targets: Array, type: String, mark_scale: float) -> 
 	band.material_override = Shapes.glow(color * 1.4, 0.75)
 	dots.material_override = Shapes.glow(color * 1.8)
 	points = targets
+	circle = {}
 	if dots.multimesh.instance_count != targets.size():
 		dots.multimesh.instance_count = targets.size()
 	# Bei dichten Zielen schrumpfen Ringe und Band, damit jeder Punkt einzeln bleibt.
@@ -45,11 +48,20 @@ func show_line(line: Array, targets: Array, type: String, mark_scale: float) -> 
 	_draw(line, WIDTH * dot)
 	visible = true
 
+# Kreis eines gezogenen Flaechenbefehls: Rand ueber dem Gelaende, Ring in der Mitte.
+func show_circle(center: Vector3, radius: float, type: String, mark_scale: float) -> void:
+	var rim := range(CIRCLE_STEPS + 1).map(func(i):
+		var angle: float = TAU * i / CIRCLE_STEPS
+		return center + Vector3(cos(angle), 0, sin(angle)) * radius)
+	show_line(rim, [center], type, mark_scale)
+	circle = {"center": center, "radius": radius}
+
 func clear() -> void:
 	if not visible:
 		return
 	visible = false
 	points = []
+	circle = {}
 	ribbon.clear_surfaces()
 
 func _draw(line: Array, width: float) -> void:

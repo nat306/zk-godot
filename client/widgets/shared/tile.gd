@@ -12,6 +12,7 @@ var short := ""      # Kuerzel ohne Bild
 var key := ""        # Tastenkuerzel
 var tint := Style.TEXT
 var active := false
+var disabled := false  # grau, ohne Hervorhebung
 var count := 0
 var cost := 0
 var progress := -1.0
@@ -38,14 +39,16 @@ func _gui_input(event: InputEvent) -> void:
 
 func _draw() -> void:
 	var all := Rect2(Vector2.ZERO, size)
-	var fill := Style.TILE_ACTIVE if active else (Style.TILE_HOVER if hover else Style.TILE)
-	var edge := Color(Style.ACCENT, 0.55) if hover else Color(Style.EDGE, Style.EDGE.a * 0.55)
+	var lit := hover and not disabled
+	var fill := Style.TILE_ACTIVE if active else (Style.TILE_HOVER if lit else Style.TILE)
+	var edge := Color(Style.ACCENT, 0.55) if lit else Color(Style.EDGE, Style.EDGE.a * 0.55)
 	Style.box(self, all, fill, Style.TILE_RADIUS, edge)
 	if icon != "":
 		var middle := size / 2.0 + (Vector2(2, 2) if key != "" else Vector2.ZERO)  # Platz fuer die Taste
-		Style.icon(self, icon, middle, minf(size.x, size.y) * 0.28, tint)
+		Style.icon(self, icon, middle, minf(size.x, size.y) * 0.28, Style.DIM if disabled else tint)
 	elif picture != null:
-		draw_texture_rect(picture, all.grow(-2.0), false, Color.WHITE if not hover else Color(1.18, 1.18, 1.18))
+		draw_texture_rect(picture, all.grow(-2.0), false,
+			Style.OFF if disabled else (Color(1.18, 1.18, 1.18) if lit else Color.WHITE))
 	elif short != "":
 		Style.text(self, Vector2(0, size.y * 0.58), short, int(size.y * 0.28), Style.DIM, HORIZONTAL_ALIGNMENT_CENTER,
 			size.x, true)

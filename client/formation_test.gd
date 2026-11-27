@@ -1,12 +1,16 @@
 extends "res://play_test.gd"
-# --formation-test: Befehlslinien und Bauzeile gegen die Mock-Szene army (tests/test_client.py): Rechnung
+# --formation-test: Befehlslinien, Bauzeile und Gesten (Kreis, Raenge, Rechteck, Bauabstand, vorn
+# einreihen, Grenze 256) gegen die Mock-Szene army (tests/test_client.py): Rechnung
 # (input/formation.gd), Sendetakt (state/commands.gd) und echte Mausereignisse. Exit 0 nur, wenn alles gilt.
 
 const Formation := preload("res://input/formation.gd")
 const Commands := preload("res://state/commands.gd")
-const ARMY := 300  # Einheiten 2000..2299: 220 Bandits, 80 Outlaws; dazu der Bauer CON
+const ARMY := 300  # Einheiten 2000..2299: 220 Bandits, 80 Outlaws; dazu der Bauer CON und die Fabrik PLANT
+const PLANT := 2300
 const RIGHT := MOUSE_BUTTON_RIGHT
 const LEFT := MOUSE_BUTTON_LEFT
+const SOLAR := "energysolar"  # 80 x 80: Schritt 80 + Abstand * 16
+const SPACING_FILE := "user://build_spacing_test.cfg"
 
 var times := []  # Sendezeitpunkt (ms) je Eintrag in sent
 
@@ -16,19 +20,39 @@ func _run() -> void:
 		if m["msg"] == "command":
 			times.append(Time.get_ticks_msec())
 		return inner.call(m)
-	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 1 \
+	await _until(func(): return state.phase == "running" and state.units.size() == ARMY + 2 \
 		and not state.catalog.units.is_empty(), "Szene army da", 90.0)
 	if failed:
 		return
 	await _frames(10)
+	DirAccess.remove_absolute(SPACING_FILE)
+	controls.placement.spacing_path = SPACING_FILE
+	var stored := ConfigFile.new()  # die Bauzeilen unten rechnen mit Abstand 4 (Katalog: Solar 0)
+	stored.set_value("spacing", SOLAR, 4)
+	stored.save(SPACING_FILE)
 	_math()
+	_default_spacing()
 	_pacing()
 	await _large_group()
 	await _orders()
 	await _clicks_and_cancel()
 	await _single()
 	await _build_row()
+	await _rectangle()
+	await _spacing()
+	await _area()
+	await _catalog_area()
+	await _ranks()
+	await _front()
+	await _over_limit()
+	await _beyond_limit()
+	await _front_self()
+	await _alt_line_groups()
+	await _click_mods()
+	await _minimap()
+	_line_cost()
 	await _loss()
+	DirAccess.remove_absolute(SPACING_FILE)
 	if not failed:
 		print("TEST OK: %d Pruefungen, %d Befehle" % [checks, sent.size()])
 		get_tree().quit(0)
@@ -84,6 +108,26 @@ func _one_each(pairs: Array, ids: Array, spots: Array) -> bool:
 	return pairs.size() == ids.size() and units.size() == ids.size() and used.size() == spots.size() \
 		and spots.size() == ids.size() and ids.all(func(id): return units.has(id)) \
 		and spots.all(func(s): return used.has(s))
+
+# Ohne gemerkten Wert gilt default_spacing des Gebaeudes (auch 0), sonst 4; Unbrauchbares zaehlt nicht.
+func _default_spacing() -> void:
+	var fresh: RefCounted = controls.placement.get_script().new(state)
+	fresh.spacing_path = SPACING_FILE + ".leer"
+	_check(fresh.spacing(SOLAR) == 0 and fresh.spacing("factoryshield") == 4 and fresh.spacing("unbekannt") == 4,
+		"Voreinstellung aus dem Katalog der Bridge: Solar 0, Fabrik ohne Wert 4")
+	var world := WorldState.new()
+	world.catalog.load_catalog({"units": {"a": {"default_spacing": 8.0}, "b": {"default_spacing": -1},
+		"c": {"default_spacing": "2"}, "d": {"default_spacing": 2.5}, "e": {}}})
+	var other: RefCounted = controls.placement.get_script().new(world)
+	other.spacing_path = fresh.spacing_path
+	var got := ["a", "b", "c", "d", "e"].map(func(d): return other.spacing(d))
+	_check(got == [8, 4, 4, 4, 4], "default_spacing je Typ: %s" % [got])
+	other.start("a")
+	var row: Array = other.line(Vector3(0, 0, 160), Vector3(400, 0, 160))
+	_check(row.size() > 1 and row[1]["position"].x - row[0]["position"].x == 32.0 + 8 * 16, "Schritt nach Vorgabe 8")
+	other.change_spacing(-1)
+	_check(other.spacing("a") == 7, "Z/X rechnen von der Vorgabe aus")
+	DirAccess.remove_absolute(fresh.spacing_path)
 
 # Sendetakt mit erfundener Uhr: je Fenster hoechstens 32 Zeilen und 8000 Byte, Reihenfolge bleibt.
 func _pacing() -> void:
@@ -142,12 +186,12 @@ func _pacing() -> void:
 func _pull(points: Array, index: int, mods := {}) -> Vector2:
 	var mask := 1 << (index - 1)
 	var at := _screen_of(points[0])
-	_motion(at)
+	_motion(at, 0, mods)
 	_button(at, index, true, mods)
 	for i in range(1, points.size()):
 		for k in range(1, 9):
 			at = _screen_of(points[i - 1].lerp(points[i], k / 8.0))
-			_motion(at, mask)
+			_motion(at, mask, mods)
 	await _frames()
 	return at
 
@@ -344,10 +388,10 @@ func _build_row() -> void:
 	var from := Vector3(2000, 0, 1600)
 	var to := Vector3(2750, 0, 1650)
 	var before := sent.size()
-	var at: Vector2 = await _pull([from, to], LEFT)
+	var at: Vector2 = await _pull([from, to], LEFT, {"shift": true})
 	_check(sent.size() == before and view.ghost.row.size() == 6, "Vorschau Bauzeile: %d Plaetze" % view.ghost.row.size())
 	await _shot("f4-bauzeile")
-	_button(at, LEFT, false)
+	_button(at, LEFT, false, {"shift": true})
 	await _frames()
 	await _answered_all(before)
 	var list := sent.slice(before)
@@ -356,26 +400,724 @@ func _build_row() -> void:
 	_check(list.size() == 6 and even and list.all(func(m): return m["type"] == "build" and m["units"] == [CON] \
 		and fmod(m["target"][0], 16.0) == 0.0 and fmod(m["target"][2], 16.0) == 0.0),
 		"Bauzeile: 6 Auftraege im Abstand 144, im Raster: %s" % [places])
-	_check(not list[0].has("queue") and list.slice(1).all(func(m): return m.get("queue") == true) \
-		and not controls.placement.active() and view.ghost.row.is_empty(), "erster ersetzt, Rest angehaengt, Modus beendet")
-	# Noch einmal dieselbe Reihe: alles belegt, nichts wird gesendet; weiter unten mit Shift.
-	state.select([CON])
-	controls.start_build("energysolar")
+	_check(list.all(func(m): return m.get("queue") == true) and controls.placement.active() \
+		and view.ghost.row.is_empty(), "Shift-Reihe: alle angehaengt, Bauauftrag bleibt")
+	# Noch einmal dieselbe Reihe: alles belegt, nichts wird gesendet; weiter unten neue Plaetze.
 	before = sent.size()
-	await _sweep([from, to], LEFT)
+	await _sweep([from, to], LEFT, {"shift": true})
 	_check(sent.size() == before and controls.placement.active(), "belegte Plaetze werden ausgelassen")
 	await _sweep([Vector3(2000, 0, 1900), Vector3(2300, 0, 1900)], LEFT, {"shift": true})
 	await _answered_all(before)
 	_check(sent.size() == before + 3 and sent.slice(before).all(func(m): return m.get("queue") == true) \
 		and controls.placement.active(), "Shift-Bauzeile haengt an und bleibt aktiv")
 	before = sent.size()
-	at = await _pull([Vector3(2000, 0, 2050), Vector3(2400, 0, 2050)], LEFT)
+	at = await _pull([Vector3(2000, 0, 2050), Vector3(2400, 0, 2050)], LEFT, {"shift": true})
 	await _other(at, RIGHT)
 	_button(at, LEFT, false)
 	await _frames()
 	_check(sent.size() == before and controls.placement.active() and view.ghost.row.is_empty(), "Rechtsklick bricht nur die Reihe ab")
 	await _click(at, RIGHT)
 	_check(not controls.placement.active() and sent.size() == before, "zweiter Rechtsklick beendet das Bauen")
+
+# ---- Gesten (Erwartungen: Engine GuiHandler.cpp und die ZK-Widgets cmd_customformations2.lua,
+# cmd_commandinsert.lua, gui_persistent_build_spacing.lua, zk_keys.lua)
+
+# Nachricht ohne die laufenden Felder.
+func _body(m: Dictionary) -> Dictionary:
+	var out := m.duplicate()
+	for key in ["protocol_version", "id", "seq"]:
+		out.erase(key)
+	return out
+
+func _since(from: int) -> Array:
+	return sent.slice(from).map(_body)
+
+func _hold(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	get_viewport().push_input(e, true)
+
+func _places(from: int) -> Array:
+	return sent.slice(from).map(func(m): return [m["target"][0], m["target"][2]])
+
+# Frischer Bauauftrag ohne vorgemerkte Plaetze.
+func _builder() -> void:
+	controls.cancel_mode()
+	state.select([CON])
+	await _frames()
+	await _key(KEY_S)
+	await _until(func(): return commands.outbox.is_empty(), "Warteschlange leer")
+	controls.start_build(SOLAR)
+
+func _build_drag(from: Vector3, to: Vector3, mods: Dictionary) -> int:
+	await _builder()
+	var before := sent.size()
+	await _sweep([from, to], LEFT, mods)
+	await _answered_all(before)
+	return before
+
+func _rectangle() -> void:
+	# Jeder Zug bekommt eigenen Baugrund: der Mock stellt bestellte Gebaeude sofort hin.
+	await _look(Vector3(2000, 0, 1150), 2200.0)
+	# Start 2000/1216, Ende 2304/1504 im Raster, Schritt 144: je Achse 3 Plaetze.
+	var before: int = await _build_drag(Vector3(2000, 0, 1210), Vector3(2300, 0, 1510), {"shift": true, "alt": true})
+	var full := [[2000.0, 1216.0], [2144.0, 1216.0], [2288.0, 1216.0], [2288.0, 1360.0], [2144.0, 1360.0],
+		[2000.0, 1360.0], [2000.0, 1504.0], [2144.0, 1504.0], [2288.0, 1504.0]]
+	_check(_places(before) == full, "Shift+Alt: Rechteck in Schlangenlinie %s" % [_places(before)])
+	_check(_since(before).all(func(m): return m["type"] == "build" and m["def"] == SOLAR and m["units"] == [CON] \
+		and m["facing"] == 0 and m["queue"] == true and m.size() == 7) and controls.placement.active(),
+		"Rechteck: Bauauftraege angehaengt, Modus bleibt")
+	before = await _build_drag(Vector3(2640, 0, 1210), Vector3(2940, 0, 1510),
+		{"shift": true, "alt": true, "ctrl": true})
+	var rim := [[2640.0, 1360.0], [2640.0, 1504.0], [2784.0, 1504.0], [2928.0, 1504.0], [2928.0, 1360.0],
+		[2928.0, 1216.0], [2784.0, 1216.0], [2640.0, 1216.0]]
+	_check(_places(before) == rim, "Shift+Alt+Ctrl: nur der Rand %s" % [_places(before)])
+	# Reihe: ohne Ctrl schraeg, mit Ctrl gerade auf der laengeren Achse.
+	before = await _build_drag(Vector3(1360, 0, 1210), Vector3(1810, 0, 1360), {"shift": true})
+	_check(_places(before) == [[1360.0, 1216.0], [1504.0, 1264.0], [1648.0, 1312.0], [1792.0, 1360.0]],
+		"Shift: schraege Reihe %s" % [_places(before)])
+	before = await _build_drag(Vector3(1360, 0, 1500), Vector3(1810, 0, 1650), {"shift": true, "ctrl": true})
+	_check(_places(before) == [[1360.0, 1504.0], [1504.0, 1504.0], [1648.0, 1504.0], [1792.0, 1504.0]],
+		"Shift+Ctrl: gerade Reihe %s" % [_places(before)])
+	# Ohne Shift keine Reihe: ein Gebaeude am Loslasspunkt, Bauauftrag beendet.
+	await _builder()
+	before = sent.size()
+	var at: Vector2 = await _pull([Vector3(1000, 0, 760), Vector3(1300, 0, 1060)], LEFT)
+	_check(view.ghost.row.is_empty(), "ohne Shift keine Reihen-Vorschau")
+	_button(at, LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _places(before) == [[1296.0, 1056.0]] and not _last().has("queue") \
+		and not controls.placement.active(), "ohne Shift ein Gebaeude am Loslasspunkt: %s" % [_places(before)])
+	# Zusatztasten zaehlen laufend: Shift und Alt erst waehrend des Zugs, die Vorschau folgt.
+	var from := Vector3(1360, 0, 760)
+	var to := Vector3(1660, 0, 1060)
+	await _builder()
+	before = sent.size()
+	at = await _pull([from, to], LEFT)
+	_hold(KEY_SHIFT, true)
+	await _frames()
+	var in_row: int = view.ghost.row.size()
+	_hold(KEY_ALT, true)
+	await _frames()
+	var in_box: int = view.ghost.row.size()
+	await _shot("f5-rechteck")
+	_hold(KEY_SHIFT, false)
+	await _frames()
+	_check(in_row == 3 and in_box == 9 and view.ghost.row.is_empty() and sent.size() == before,
+		"Vorschau folgt Shift und Alt: %d, %d" % [in_row, in_box])
+	_hold(KEY_ALT, false)
+	_button(at, LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1, "Shift vor dem Loslassen weg: ein Gebaeude")
+	await _builder()
+	before = sent.size()
+	at = await _pull([Vector3(2640, 0, 600), Vector3(2940, 0, 900)], LEFT, {"shift": true})
+	_button(at, LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and not _last().has("queue"), "Shift beim Loslassen weg: ein Gebaeude, ersetzt")
+
+func _spacing() -> void:
+	var placement: RefCounted = controls.placement
+	var keys: Object = main.host.keys
+	_check(keys.specs("buildspacing_inc") == ["Any+Z"] and keys.specs("buildspacing_dec") == ["Any+X"],
+		"Tasten Z und X wie ZK")
+	await _builder()
+	_check(placement.spacing() == 4, "gemerkter Wert gilt vor dem Katalog")
+	var before := sent.size()
+	await _key(KEY_Z)
+	_check(placement.spacing() == 5, "Z vergroessert")
+	var from := Vector3(2000, 0, 850)
+	var to := Vector3(2450, 0, 850)
+	await _sweep([from, to], LEFT, {"shift": true})
+	await _answered_all(before)
+	_check(_places(before) == [[2000.0, 848.0], [2160.0, 848.0], [2320.0, 848.0], [2480.0, 848.0]].slice(0,
+		sent.size() - before) and sent.size() - before == 4, "Reihe mit Abstand 5, Schritt 160: %s" % [_places(before)])
+	await _builder()
+	for i in 7:
+		await _key(KEY_X, {"shift": true})
+	_check(placement.spacing() == 0, "X verkleinert bis 0")
+	before = sent.size()
+	await _sweep([Vector3(2000, 0, 1040), Vector3(2250, 0, 1040)], LEFT, {"shift": true})
+	await _answered_all(before)
+	_check(_places(before) == [[2000.0, 1040.0], [2080.0, 1040.0], [2160.0, 1040.0], [2240.0, 1040.0]],
+		"Abstand 0: Gebaeude an Gebaeude %s" % [_places(before)])
+	var distance: float = view.camera.distance_goal
+	var at := _screen_of(from)
+	_motion(at)
+	for i in 3:
+		await _click(at, MOUSE_BUTTON_WHEEL_UP, {"shift": true})
+	await _click(at, MOUSE_BUTTON_WHEEL_DOWN, {"shift": true})
+	_check(placement.spacing() == 2 and view.camera.distance_goal == distance, "Shift+Rad: Abstand, kein Zoom")
+	await _click(at, MOUSE_BUTTON_WHEEL_UP)
+	_check(placement.spacing() == 2 and view.camera.distance_goal < distance, "Rad ohne Shift zoomt")
+	var again: RefCounted = placement.get_script().new(state)
+	again.spacing_path = SPACING_FILE
+	_check(again.spacing(SOLAR) == 2 and again.spacing("energywind") == 4, "je Typ gemerkt und gespeichert")
+	controls.cancel_mode()
+	await _key(KEY_Z)
+	_check(placement.spacing(SOLAR) == 2, "Z ohne Bauauftrag ohne Wirkung")
+	controls.start_build(SOLAR)
+	for i in 2:
+		await _key(KEY_Z)
+	controls.cancel_mode()
+
+# Ziehen zwischen zwei Kartenpunkten; liefert die Zahl der vorher gesendeten Befehle.
+func _drag_world(from: Vector3, to: Vector3, mods := {}) -> int:
+	var before := sent.size()
+	await _sweep([from, to], LEFT, mods)
+	return before
+
+func _circle_is(m: Dictionary, command: int, center: Vector3, radius: float) -> bool:
+	var p: Array = m.get("params", [])
+	return m.get("cmd") == command and p.size() == 4 and Vector2(p[0] - center.x, p[2] - center.z).length() < 3.0 \
+		and absf(p[3] - radius) < 4.0
+
+func _area() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 60)
+	state.select(group)
+	await _frames(10)
+	var center := Vector3(2000, 0, 2300)
+	var edge := Vector3(2300, 0, 2300)
+	await _key(KEY_F)
+	var before := sent.size()
+	var at: Vector2 = await _pull([center, edge], LEFT)
+	_check(sent.size() == before and view.formation.visible and view.formation.points.size() == 1 \
+		and absf(view.formation.circle.get("radius", 0.0) - 300.0) < 4.0, "Kreis-Vorschau: %s" % view.formation.circle)
+	await _shot("f6-kreis")
+	_button(at, LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	var m := _body(_last())
+	_check(sent.size() == before + 1 and _circle_is(m, 20, center, 300.0) and m.keys() == ["msg", "type", "units",
+		"cmd", "params"] and m["type"] == "cmd" and m["units"] == group, "Flaechenangriff: %s" % m)
+	_check(controls.order == "" and not view.formation.visible and state.selected == group, "Zielwahl beendet")
+	await _key(KEY_F)
+	before = await _drag_world(center, edge, {"shift": true, "ctrl": true})
+	await _answered_all(before)
+	m = _body(_last())
+	_check(sent.size() == before + 1 and _circle_is(m, 20, center, 300.0) and m["queue"] == true and m["ctrl"] == true \
+		and not m.has("alt") and controls.order == "attack", "Shift+Ctrl: angehaengt, Ctrl mitgesendet, Zielwahl bleibt")
+	# Weniger als 25 Pixel Mausweg: gewoehnlicher Angriff auf den Boden.
+	at = _screen_of(center)
+	before = sent.size()
+	_motion(at)
+	_button(at, LEFT, true)
+	_motion(at + Vector2(20, 0), MOUSE_BUTTON_MASK_LEFT)
+	await _frames()
+	_check(sent.size() == before and not view.formation.visible, "20 Pixel: noch kein Kreis")
+	_button(at + Vector2(20, 0), LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last()["type"] == "attack" and _last()["units"] == group \
+		and _flat(_last()["target"], center) < 3.0 and controls.order == "", "kurzer Zug: Angriff am Druckpunkt")
+	await _key(KEY_F)
+	before = sent.size()
+	_button(at, LEFT, true)
+	_motion(at + Vector2(30, 0), MOUSE_BUTTON_MASK_LEFT)
+	_button(at + Vector2(30, 0), LEFT, false)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 20, "30 Pixel: Kreis")
+	# Rechte Taste bricht ab.
+	await _key(KEY_F)
+	before = sent.size()
+	at = await _pull([center, edge], LEFT)
+	await _other(at, RIGHT)
+	_button(at, LEFT, false)
+	await _frames()
+	_check(sent.size() == before and controls.order == "attack" and not view.formation.visible, "Rechtsklick bricht den Kreis ab")
+	# Alt: Angriffslinie statt Kreis (ZK requiresAlt), links und rechts, ohne Raenge.
+	for button in [LEFT, RIGHT]:
+		if controls.order == "":
+			await _key(KEY_F)
+		before = sent.size()
+		await _sweep([Vector3(1400, 0, 2300), Vector3(2600, 0, 2300)], button, {"alt": true})
+		await _answered_all(before)
+		var list := sent.slice(before)
+		_check(list.size() == 60 and list.all(func(c): return c["type"] == "attack" and c["units"].size() == 1 \
+			and absf(c["target"][2] - 2300.0) < 3.0 and c.has("right") == (button == RIGHT)) \
+			and _spread_of(list) > 12.0 and controls.order == "", "Alt-Zug: 60 Angriffe auf der Linie")
+	await _key(KEY_F)
+	before = sent.size()
+	await _click(at, RIGHT)
+	_check(sent.size() == before and controls.order == "", "Rechtsklick ohne Alt beendet die Zielwahl")
+
+# Befehlskatalog der Auswahl, wie ihn die echte Bridge meldet (die Mock-Szene kennt nur attack und rawmove).
+func _descs(list: Array) -> void:
+	await _frames(20)  # erst die Antwort des Mocks auf die Auswahl
+	var commands_list := list.map(func(d):
+		var entry := {"id": d[0], "name": d[1], "action": d[1], "type": d[2], "units": d[3]}
+		if d.size() > 4:
+			entry.merge({"states": d[4], "value": 2})
+		return entry)
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "command_descs", "commands": commands_list})
+
+# Antworten abwarten; der Mock lehnt nachgereichte Befehle ab.
+func _drain(from: int) -> void:
+	await _until(func(): return commands.outbox.is_empty() and sent.slice(from).all(func(m):
+		return accepted.has(m["id"])) or rejected.size() >= sent.size() - from, "beantwortet")
+	await _frames(20)
+	rejected.clear()
+
+func _catalog_area() -> void:
+	state.select([CON])
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [40, "repair", "icon_unit_or_area", [CON]],
+		[30100, "areamex", "icon_area", [CON]]])
+	var center := Vector3(2000, 0, 2300)
+	var edge := Vector3(2000, 0, 2500)
+	var first := sent.size()
+	await _key(KEY_E)
+	_check(controls.order == "reclaim", "E: Zurueckgewinnen")
+	var before: int = await _drag_world(center, edge)
+	_check(sent.size() == before + 1 and _circle_is(_last(), 90, center, 200.0) and _last()["units"] == [CON] \
+		and controls.order == "", "Reclaim-Kreis: %s" % _body(_last()))
+	await _key(KEY_E)
+	before = sent.size()
+	await _click(_screen_of(center))
+	_check(sent.size() == before and controls.order == "reclaim", "Klick auf leeren Boden: nichts")
+	var target := _screen(2000)
+	await _click(target)
+	_check(sent.size() == before + 1 and _last()["cmd"] == 90 and _last()["params"] == [view.pick(target)] \
+		and view.pick(target) >= 0, "Klick auf Einheit: Ziel als Parameter")
+	await _key(KEY_R)
+	_check(controls.order == "repair", "R: Reparieren")
+	before = await _drag_world(center, edge, {"shift": true})
+	_check(sent.size() == before + 1 and _circle_is(_last(), 40, center, 200.0) and _last()["queue"] == true,
+		"Reparaturkreis angehaengt")
+	before = sent.size()
+	await _click(_screen_of(center))
+	_check(sent.size() == before, "Reparieren: Klick auf leeren Boden wie bisher ohne Befehl")
+	await _key(KEY_ESCAPE)
+	controls.start_order("areamex")
+	before = sent.size()
+	await _click(_screen_of(center))
+	_check(sent.size() == before + 1 and _circle_is(_last(), 30100, center, 0.0), "reiner Flaechenbefehl: Radius 0")
+	controls.start_order("unbekannt")
+	_check(controls.order == "", "unbekannter Befehl: keine Zielwahl")
+	await _drain(first)
+
+func _targets_of(list: Array, ids: Array) -> Array:
+	var out := list.filter(func(m): return m["units"][0] in ids).map(func(m): return m["target"])
+	out.sort_custom(func(a, b): return a[0] < b[0])
+	return out
+
+# Alle Ziele auf Hoehe z, in gleichem Abstand von x0 bis x1.
+func _evenly(list: Array, count: int, x0: float, x1: float, z: float) -> bool:
+	return list.size() == count and range(count).all(func(i):
+		return absf(list[i][0] - (x0 + (x1 - x0) * i / (count - 1))) < 4.0 and absf(list[i][2] - z) < 4.0)
+
+func _ranks() -> void:
+	var nodes := Formation.rank_nodes([Vector3(0, 0, 0), Vector3(100, 0, 0)], [3, 1, 3, 1])
+	_check(nodes == {3: [Vector3(0, 0, 0), Vector3(100, 0, 0)], 1: [Vector3(0, 0, 200), Vector3(100, 0, 200)]},
+		"Raenge: 100 Elmos je Rang unter dem hoechsten: %s" % [nodes])
+	var south := Formation.rank_nodes([Vector3(0, 0, 0), Vector3(0, 0, 100)], [2, 0])
+	_check(south == {2: [Vector3(0, 0, 50)], 0: [Vector3(-200, 0, 50)]}, "Linie nach Sueden rueckt nach Westen: %s" % [south])
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var high := _army().slice(0, 10)
+	var mid := _army().slice(10, 20)
+	var low := _army().slice(20, 30)
+	var group := high + mid + low
+	var first := sent.size()
+	for entry in [[high, 3], [low, 0]]:
+		state.select(entry[0])
+		await _descs([[13988, "formation_rank", "icon_mode", entry[0], ["Lowest", "Low", "Medium", "High"]]])
+		var before := sent.size()
+		commands.set_state("formation_rank", entry[1])
+		_check(_since(before) == [{"msg": "command", "type": "cmd", "units": entry[0], "cmd": 13988,
+			"params": [entry[1]]}], "Rang %d gesetzt: %s" % [entry[1], _since(before)])
+	await _drain(first)
+	_check(commands.rank(high[0]) == 3 and commands.rank(mid[0]) == 2 and commands.rank(low[9]) == 0, "Raenge gemerkt")
+	state.select(group)
+	await _frames()
+	for run in [[[1400.0, 2600.0], 100.0, ""], [[2600.0, 1400.0], -100.0, "fight"]]:
+		if run[2] == "fight":
+			await _key(KEY_A)
+		var before := sent.size()
+		var line := [Vector3(run[0][0], 0, 2450), Vector3(run[0][1], 0, 2450)]
+		var at: Vector2 = await _pull(line, RIGHT)
+		_check(view.formation.points.size() == 30 and view.formation.points.filter(func(p):
+			return absf(p.z - 2450.0 - run[1] * 3) < 4.0).size() == 10, "Vorschau mit Raengen")
+		await _shot("f7-raenge")
+		_button(at, RIGHT, false)
+		await _frames()
+		await _answered_all(before)
+		var list := sent.slice(before)
+		_check(list.size() == 30 and _evenly(_targets_of(list, high), 10, 1400, 2600, 2450.0) \
+			and _evenly(_targets_of(list, mid), 10, 1400, 2600, 2450.0 + run[1]) \
+			and _evenly(_targets_of(list, low), 10, 1400, 2600, 2450.0 + run[1] * 3),
+			"drei Raenge als drei Linien, Versatz %.0f je Rang" % run[1])
+	# Angriffslinie kennt keine Raenge.
+	await _key(KEY_F)
+	var before := sent.size()
+	await _sweep([Vector3(1400, 0, 2450), Vector3(2600, 0, 2450)], LEFT, {"alt": true})
+	await _answered_all(before)
+	_check(sent.slice(before).all(func(m): return absf(m["target"][2] - 2450.0) < 4.0), "Angriff ohne Raenge")
+	# Rechtsklick auf den Knopf schaltet wie das ZK-Widget rueckwaerts.
+	state.select(high)
+	await _descs([[13988, "formation_rank", "icon_mode", high, ["Lowest", "Low", "Medium", "High"]]])
+	first = sent.size()
+	commands.cmd(13988, [3], false, {"right": true})
+	_check(commands.rank(high[0]) == 1, "Rechtsklick: Rang (3 + 2) %% 4")
+	await _drain(first)
+	commands.ranks.clear()
+
+func _cmd_message(units: Array, command: int, point: Vector3, extra: Dictionary, m: Dictionary) -> bool:
+	var body := m.duplicate()
+	var p: Array = body.get("params", [])
+	body.erase("params")
+	var wanted := {"msg": "command", "type": "cmd", "units": units, "cmd": command, "meta": true}
+	wanted.merge(extra)
+	return body == wanted and p.size() == 3 and Vector2(p[0] - point.x, p[2] - point.z).length() < 3.0
+
+func _front() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 20)
+	state.select(group)
+	await _frames(20)
+	var spot := Vector3(2400, 0, 2300)
+	var at := _screen_of(spot)
+	main.set_process(false)  # ohne Snapshots: die Einheiten erreichen ihr Ziel nicht, bevor verglichen ist
+	var before := sent.size()
+	await _click(at, RIGHT)
+	var planned: String = _last()["id"]
+	var open := group.filter(func(id): return state.orders.has(id))
+	_hold(KEY_SPACE, true)
+	await _click(at, RIGHT)
+	var kept := open.filter(func(id): return state.orders.has(id))
+	_check(not kept.is_empty() and kept.all(func(id):
+		return state.orders[id].map(func(o): return o["command"]) == [planned]), "vorhandene Ziele bleiben")
+	main.set_process(true)
+	await _answered_all(before)
+	_check(sent.size() == before + 2 and _cmd_message(group, 31109, spot, {"right": true}, _since(before)[1]),
+		"Leertaste+Rechtsklick: rawmove mit meta %s" % [_since(before)])
+	before = sent.size()
+	await _click(at, RIGHT, {"shift": true})
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _cmd_message(group, 31109, spot, {"right": true, "queue": true},
+		_since(before)[0]), "mit Shift: queue und meta (ZK sucht den kleinsten Umweg)")
+	await _key(KEY_F)
+	before = sent.size()
+	await _click(at)
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _cmd_message(group, 20, spot, {}, _since(before)[0]) \
+		and controls.order == "", "Angriffsziel vorn")
+	await _key(KEY_F)
+	before = await _drag_world(spot, spot + Vector3(200, 0, 0))
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last()["meta"] == true and _circle_is(_last(), 20, spot, 200.0),
+		"Flaechenangriff vorn")
+	# fight bietet der Mock nicht an: nichts senden, nie ersatzweise ein ersetzender Befehl.
+	await _key(KEY_A)
+	before = sent.size()
+	await _click(at)
+	await _sweep([Vector3(1400, 0, 2300), Vector3(2600, 0, 2300)], RIGHT)
+	_check(sent.size() == before, "ohne Katalogeintrag nichts gesendet")
+	await _key(KEY_ESCAPE)
+	state.select(group)
+	await _frames()
+	before = sent.size()
+	await _sweep([Vector3(1400, 0, 2300), Vector3(2600, 0, 2300)], RIGHT, {"shift": true})
+	await _answered_all(before)
+	var list := _since(before)
+	var ids := {}
+	for m in list:
+		ids[m["units"][0]] = true
+	_check(list.size() == 20 and ids.size() == 20 and list.all(func(m): return _cmd_message(m["units"], 31109,
+		Vector3(m["params"][0], 0, 2300), {"right": true}, m) and m["units"].size() == 1),
+		"Linie vorn: je Einheit cmd mit meta, ohne queue")
+	# Eine Einheit: erster Wegpunkt vorn, die weiteren angehaengt.
+	state.select([CON])
+	await _frames(20)
+	before = sent.size()
+	await _sweep([Vector3(1300, 0, 2400), Vector3(1700, 0, 2400)], RIGHT)
+	await _answered_all(before)
+	list = _since(before)
+	_check(list.size() >= 8 and _cmd_message([CON], 31109, Vector3(1300, 0, 2400), {"right": true}, list[0]) \
+		and list.slice(1).all(func(m): return m["type"] == "move" and m["queue"] == true and not m.has("meta")),
+		"Wegpunkte: erster vorn, %d angehaengt" % (list.size() - 1))
+	controls.start_build(SOLAR)
+	before = sent.size()
+	await _click(_screen_of(Vector3(2800, 0, 1700)))
+	await _sweep([Vector3(2800, 0, 1700), Vector3(3100, 0, 1700)], LEFT, {"shift": true})
+	_check(sent.size() == before and controls.placement.active(), "Bauen vorn: Protokoll kann es nicht, nichts gesendet")
+	controls.cancel_mode()
+	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	state.select(group)
+	await _frames()
+	before = sent.size()
+	await _click(at, RIGHT)
+	_check(sent.size() == before + 1 and _last()["type"] == "move", "Fensterwechsel vergisst die Leertaste")
+	_hold(KEY_SPACE, true)
+	_hold(KEY_SPACE, false)
+	before = sent.size()
+	await _click(at, RIGHT)
+	_check(sent.size() == before + 1 and _last()["type"] == "move", "losgelassen: gewoehnlicher Befehl")
+	await _answered_all(before)
+
+func _over_limit() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var all := _army()
+	state.select(all)
+	await _frames(20)
+	var spot := Vector3(2400, 0, 2300)
+	var before := sent.size()
+	await _click(_screen_of(spot), RIGHT)
+	await _answered_all(before)
+	var list := _since(before)
+	_check(list.size() == 2 and list[0]["units"] == all.slice(0, 256) and list[1]["units"] == all.slice(256) \
+		and list[0]["target"] == list[1]["target"] and list.all(func(m): return m["type"] == "move" \
+		and m["right"] == true and not m.has("queue")), "300 Einheiten: zwei Befehle (256 und 44)")
+	# Wer schon am Ziel steht, hat kein offenes Ziel mehr; alle uebrigen tragen die id ihres Teilbefehls.
+	var wrong := range(all.size()).filter(func(i): return state.orders.get(all[i], []).any(func(o):
+		return o["command"] != sent[before + (0 if i < 256 else 1)]["id"]))
+	_check(wrong.is_empty() and state.orders.has(all[299]), "Ziele je Teilbefehl vorgemerkt")
+	before = sent.size()
+	await _key(KEY_S)
+	await _answered_all(before)
+	_check(_since(before) == [{"msg": "command", "type": "stop", "units": all.slice(0, 256)},
+		{"msg": "command", "type": "stop", "units": all.slice(256)}]
+		and not all.any(func(id): return state.orders.has(id)), "Stopp fuer alle 300")
+
+# Vorn eingereiht auf eine Einheit: Sie selbst bekommt den Befehl nicht.
+func _front_self() -> void:
+	var pair := [CON, 2000]
+	state.select(pair)
+	await _descs([[40, "repair", "icon_unit_or_area", pair]])
+	var before := sent.size()
+	commands.front("repair", CON)
+	var got := _since(before)
+	_check(got.size() == 1 and got[0]["units"] == [2000] and got[0]["params"] == [CON] and got[0]["meta"] == true,
+		"vorn auf eine eigene Einheit: nicht an sie selbst %s" % [got])
+	await _drain(before)
+
+# Die Angriffslinie verteilt alle Gewaehlten gemeinsam (ZK gruppiert nur Bewegungsbefehle nach Typ).
+func _alt_line_groups() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var group := _army().slice(0, 6) + _army().slice(220, 226)  # sechs Bandits, sechs Outlaws
+	state.select(group)
+	await _frames(20)
+	main.set_process(false)  # Standorte selbst setzen: die Typen stehen abwechselnd nebeneinander
+	for i in 6:
+		for k in 2:
+			var u: Dictionary = state.units[group[i + 6 * k]].duplicate()
+			u["pos"] = Vector3(1500 + 100 * i + 600 * k, u["pos"].y, 2450)  # Bandits links, Outlaws rechts
+			state.apply_unit(u)
+	await _key(KEY_F)
+	var before := sent.size()
+	await _sweep([Vector3(1500, 0, 2300), Vector3(2600, 0, 2300)], LEFT, {"alt": true})
+	main.set_process(true)
+	await _answered_all(before)
+	var list := sent.slice(before)
+	list.sort_custom(func(a, b): return a["target"][0] < b["target"][0])
+	var types := list.map(func(m): return state.units[m["units"][0]]["defid"])
+	_check(list.size() == 12 and types.slice(0, 6).all(func(t): return t == types[0]) and types[-1] != types[0] \
+		and types.slice(6).all(func(t): return t == types[-1]), "Angriffslinie ohne Typgruppen, kurze Wege: %s" % [types])
+
+# Katalogbefehl per Klick: Alt, Ctrl und die Leertaste gehen mit.
+func _click_mods() -> void:
+	state.select([CON])
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [30100, "areamex", "icon_area", [CON]]])
+	var first := sent.size()
+	await _key(KEY_E)
+	var before := sent.size()
+	await _click(_screen(2000), LEFT, {"alt": true, "ctrl": true})
+	_check(sent.size() == before + 1 and _last().get("cmd") == 90 and _last().get("alt") == true \
+		and _last().get("ctrl") == true, "Klick auf Einheit mit Alt und Ctrl: %s" % [_since(before)])
+	controls.start_order("reclaim")  # kurz gezogen (unter der Kreisschwelle): Klick auf die Einheit
+	before = sent.size()
+	var at := _screen(2000)
+	_motion(at, 0, {})
+	_button(at, LEFT, true, {"alt": true, "ctrl": true})
+	_motion(at + Vector2(8, 0), 1, {"alt": true, "ctrl": true})
+	_motion(at, 1, {"alt": true, "ctrl": true})
+	_button(at, LEFT, false, {"alt": true, "ctrl": true})
+	await _frames()
+	_check(sent.size() == before + 1 and _last().get("cmd") == 90 and _last().get("alt") == true \
+		and _last().get("ctrl") == true, "kurz gezogen mit Alt und Ctrl: %s" % [_since(before)])
+	controls.start_order("areamex")
+	before = sent.size()
+	await _click(_screen_of(Vector3(2000, 0, 2300)), LEFT, {"ctrl": true})
+	_check(sent.size() == before + 1 and _circle_is(_last(), 30100, Vector3(2000, 0, 2300), 0.0) \
+		and _last().get("ctrl") == true and not _last().has("alt"), "Klick ohne Kreis mit Ctrl: %s" % [_since(before)])
+	await _drain(first)
+
+# ---- Minimap (widgets/minimap ueber widgets/host/api_intents.gd)
+
+func _minimap_at(point: Vector3) -> Vector2:
+	var widget: Node = main.host.widget("minimap")
+	return widget.panel.get_global_rect().position + widget.map.position + widget.to_map(Vector2(point.x, point.z))
+
+func _minimap() -> void:
+	var group := _army().slice(0, 20)
+	state.select(group)
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var spot := Vector3(5000, 0, 1000)  # keine Einheit in der Naehe
+	var at := _minimap_at(spot)
+	var before := sent.size()
+	await _click(at, RIGHT)
+	_check(sent.size() == before + 1 and _last()["type"] == "move", "Minimap-Rechtsklick: Fahren")
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at, RIGHT)
+	await _click(at, RIGHT, {"shift": true})
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	var list := sent.slice(before)
+	_check(list.size() == 2 and list.all(func(m): return m["type"] == "cmd" and m["cmd"] == 31109 \
+		and m["meta"] == true and m["units"] == group) and not list[0].has("queue") and list[1].get("queue") == true,
+		"Minimap-Rechtsklick mit Leertaste: vorn einreihen %s" % [_since(before)])
+	before = sent.size()
+	var e := InputEventMouseButton.new()
+	e.position = at
+	e.global_position = at
+	e.button_index = RIGHT
+	e.meta_pressed = true
+	e.pressed = true
+	get_viewport().push_input(e, true)
+	e = e.duplicate()
+	e.pressed = false
+	get_viewport().push_input(e, true)
+	await _frames()
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last().get("meta") == true, "Meta-Taste an der Maus ebenso")
+	await _key(KEY_F)
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 20 and _last().get("meta") == true \
+		and controls.order == "", "Minimap: Angriffsziel vorn %s" % [_since(before)])
+	controls.start_build(SOLAR)
+	if not controls.placement.active():
+		state.select([CON])
+		await _frames(20)
+		controls.start_build(SOLAR)
+	_hold(KEY_SPACE, true)
+	before = sent.size()
+	await _click(at)
+	_hold(KEY_SPACE, false)
+	_check(sent.size() == before and controls.placement.active(), "Minimap: Bauen vorn sendet nichts, Auftrag bleibt")
+	controls.cancel_mode()
+	await _minimap_catalog(at, spot)
+
+# Zurueckgewinnen und Metallbereich auf der Minimap: Ziel senden oder den Klick sichtbar frei lassen.
+func _minimap_catalog(at: Vector2, spot: Vector3) -> void:
+	state.select([CON])
+	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [30100, "areamex", "icon_area", [CON]]])
+	var first := sent.size()
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	await _key(KEY_E)
+	var before := sent.size()
+	var goal: Vector3 = view.camera.focus_goal
+	await _click(at)
+	_check(sent.size() == before and controls.order == "reclaim" and _flat([goal.x, 0, goal.z], view.camera.focus_goal) > 500.0 \
+		and _flat([spot.x, 0, spot.z], view.camera.focus_goal) < 150.0,
+		"Minimap: Zurueckgewinnen ohne Ziel bewegt die Kamera, Zielwahl bleibt (%s)" % view.camera.focus_goal)
+	var unit := 2299
+	before = sent.size()
+	await _click(_minimap_at(state.units[unit]["pos"]), LEFT, {"ctrl": OS.get_name() != "macOS"})
+	var found: int = _last().get("params", [-1])[0]
+	_check(sent.size() == before + 1 and _last()["cmd"] == 90 and state.units.has(found) \
+		and _flat([state.units[found]["pos"].x, 0, state.units[found]["pos"].z], state.units[unit]["pos"]) < 150.0 \
+		and _last().get("ctrl", false) == (OS.get_name() != "macOS") and controls.order == "",
+		"Minimap: Klick auf Einheit gewinnt sie zurueck %s" % [_since(before)])
+	controls.start_order("areamex")
+	before = sent.size()
+	await _click(at)
+	_check(sent.size() == before + 1 and _last().get("cmd") == 30100 and _flat([_last()["params"][0], 0, _last()["params"][2]], spot) < 40.0 \
+		and _last()["params"][3] == 0.0 and controls.order == "", "Minimap: Metallbereich am Punkt %s" % [_since(before)])
+	await _drain(first)
+
+# Bauzeile mit 256 Plaetzen bei 5394 offenen Zielen: je Bild bezahlbar (ohne Raster ueber 1 s).
+func _line_cost() -> void:
+	var world: RefCounted = state.get_script().new()
+	world.map_size = Vector2(8192, 8192)
+	world.catalog.load_catalog({"units": {"solar": {"footprint": [80, 80]}, "big": {"footprint": [640, 640]}}})
+	for i in 5394:
+		world.orders[i] = [{"type": "build", "def": "solar", "facing": 0,
+			"target": Vector3(3000 + i % 64 * 80, 0, 160 + i / 64 * 80)}]
+	world.units[1] = {"defid": "big", "visibility": "own", "pos": Vector3(848, 0, 848)}  # 528..1168, ueber Zellgrenzen
+	var placement: RefCounted = controls.placement.get_script().new(world)
+	placement.spacing_path = SPACING_FILE + ".kosten"
+	placement.start("solar")
+	var times := []
+	var spots := []
+	for k in 3:
+		var from := Time.get_ticks_msec()
+		spots = placement.line(Vector3(160, 0, 160), Vector3(2320, 0, 2320), true)
+		times.append(Time.get_ticks_msec() - from)
+	_check(spots.size() == 256 and times.min() < 250, "Bauzeile: %d Plaetze in %s ms" % [spots.size(), times])
+	var wrong := spots.filter(func(s):
+		var d: Vector3 = (s["position"] - Vector3(848, 0, 848)).abs()
+		return s["valid"] == (d.x < 360 and d.z < 360))
+	_check(wrong.is_empty() and spots.any(func(s): return not s["valid"]),
+		"Bauzeile: grosses Gebaeude belegt genau seine Flaeche, Beruehren frei %s" % [wrong.slice(0, 3)])
+	placement.aim(Vector3(3000, 0, 160))
+	_check(not placement.valid, "Zeiger auf einem geplanten Platz: belegt")
+	placement.aim(Vector3(2900, 0, 160))  # naechster Rasterpunkt, frei neben 2960..3040
+	_check(placement.valid, "Zeiger daneben (Kante an Kante): frei")
+
+# Alle Wege ueber cmd erreichen auch die Einheiten hinter den 256 gespiegelten; die Fabrik steht zuletzt.
+func _beyond_limit() -> void:
+	await _look(Vector3(2200, 0, 2450), 2600.0)
+	var movers := [CON] + _army()
+	var all := movers + [PLANT]
+	state.select(all)
+	await _frames(30)
+	_check(state.selected == all and state.catalog.covered.size() == 256 and state.catalog.covered.has(PLANT) \
+		and state.catalog.command("autoassist").get("units") == [PLANT],
+		"command_descs: 256 gespiegelt, je Typ mindestens eine Einheit")
+	var spot := Vector3(2400, 0, 2300)
+	var before := sent.size()
+	_hold(KEY_SPACE, true)
+	await _click(_screen_of(spot), RIGHT)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(_reached(before, movers) and sent.slice(before).all(func(m): return m["cmd"] == 31109 and m["meta"]),
+		"Leertaste+Rechtsklick: rawmove mit meta fuer alle %d Beweglichen, nicht die Fabrik" % movers.size())
+	controls.start_order("attack")
+	before = await _drag_world(Vector3(2000, 0, 2300), Vector3(2300, 0, 2300))
+	await _answered_all(before)
+	_check(_reached(before, _army()) and sent.slice(before).all(func(m): return m["cmd"] == 20),
+		"Angriffskreis fuer alle %d mit Waffe" % ARMY)
+	before = sent.size()
+	commands.cmd(31109, [spot.x, spot.y, spot.z], true)
+	await _answered_all(before)
+	_check(_reached(before, movers), "cmd fuer alle Beweglichen")
+	before = sent.size()
+	commands.set_state("retreat", 1)
+	await _answered_all(before)
+	_check(_reached(before, movers), "set_state fuer alle Beweglichen")
+	before = sent.size()
+	commands.set_state("autoassist", 1)
+	await _answered_all(before)
+	_check(_reached(before, [PLANT]), "set_state nur fuer den Typ, der es anbietet: %s" % [_since(before)])
+	before = sent.size()
+	_hold(KEY_SPACE, true)
+	await _sweep([Vector3(1100, 0, 2150), Vector3(3300, 0, 2150)], RIGHT)
+	_hold(KEY_SPACE, false)
+	await _answered_all(before)
+	_check(_reached(before, movers) and sent.slice(before).all(func(m): return m["type"] == "cmd" and m["meta"]),
+		"Formationslinie mit Leertaste: jede der %d Einheiten vorn" % movers.size())
+
+# Die Befehle seit from nennen jede Einheit aus ids genau einmal und keine andere.
+func _reached(from: int, ids: Array) -> bool:
+	var got := []
+	for m in sent.slice(from):
+		got.append_array(m["units"])
+	got.sort()
+	var want := ids.duplicate()
+	want.sort()
+	return got == want
 
 # Faellt waehrend des Ziehens eine Einheit weg, bekommen die uebrigen ihre Ziele; neue Verbindung verwirft.
 func _loss() -> void:
@@ -386,7 +1128,7 @@ func _loss() -> void:
 	var before := sent.size()
 	var at: Vector2 = await _pull([Vector3(1400, 0, 2350), Vector3(2600, 0, 2350)], RIGHT)
 	main.set_process(false)
-	state.handle({"protocol_version": 2, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
+	state.handle({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": "unit_removed", "id": group[0], "reason": "destroyed"})
 	_button(at, RIGHT, false)
 	main.set_process(true)
 	await _frames()

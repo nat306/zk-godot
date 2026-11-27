@@ -62,7 +62,7 @@ Was der Block tut: Er kopiert das Paket in einen Ordner, der dir gehoert, nimmt 
 1. Zero-K beenden, falls es laeuft. Andere grosse Programme schliessen (der Mac hat nur 8 GB Speicher).
 2. Im Ordner `ZKG-Spiel` **doppelt auf `zkg-spiel.command` klicken**. Ein Terminalfenster zeigt, was passiert.
 3. Warten: Es prueft erst die Dateien, dann erscheint das 3D-Fenster, dann Zero-K. Das Laden kann einige Minuten dauern. Fragt macOS nach einer Erlaubnis, lies die Frage und sag dem Team, was gefragt wurde.
-4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los. **Gespielt wird im 3D-Fenster.** Zero-K laeuft daneben mit und rechnet das Spiel; nicht minimieren, falls das Spiel dann stockt.
+4. Steht im Terminal `Spiel und 3D-Fenster sind verbunden`, geht es los. **Gespielt wird im 3D-Fenster.** Zero-K laeuft daneben mit und rechnet das Spiel; nicht minimieren, falls das Spiel dann stockt. Vor Spielbeginn (15 Sekunden) waehlst du dort mit einem Klick deinen Commander; ohne Wahl bekommst du den Strike.
 5. Beenden: Zero-K beenden **oder** das 3D-Fenster schliessen **oder** im Terminal Control-C. Das jeweils andere wird mit beendet. Warte auf `Fertig`.
 
 Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beendet, was die Datei nicht selbst gestartet hat.
@@ -77,7 +77,7 @@ Laeuft Zero-K schon, bricht der Start mit einer Meldung ab. Es wird nichts beend
 | Befehle | Knoepfe unten links oder Tasten M (bewegen), F (Kampfbewegung), P (Patrouille), T (angreifen), R (reparieren), X (halt) |
 | Bauen | Bauer waehlen, Gebaeude im Menue anklicken, auf die Karte linksklicken; Umschalt = mehrere; `[` `]` oder R dreht; Rechtsklick oder Esc bricht ab |
 | Mehrere in einer Reihe bauen | im Baumodus mit gedrueckter linker Taste ziehen: gruene Plaetze werden gebaut, rote (belegt) ausgelassen; mit Umschalt beim Loslassen anhaengen und weiterbauen. Rechtsklick oder Esc verwirft die Reihe. Metallextraktoren nur einzeln |
-| Fabrik | Einheit im Menue anklicken: +1, mit Umschalt +5, mit Control oder Command +20, mit Alt nach vorn; Rechtsklick nimmt heraus |
+| Fabrik | Einheit im Menue anklicken: +1, mit Umschalt +5, mit Control oder Command +20, mit Alt direkt hinter den laufenden Bau; Rechtsklick nimmt heraus |
 | Kamera | mit mittlerer Maustaste ziehen, zwei Finger auf dem Trackpad, W A S D oder Pfeile; Q und E drehen; Rad oder Zwei-Finger-Zoom; Leertaste zeigt die Auswahl |
 | Bildrate anzeigen | Taste **B** (oben links; nochmal B blendet aus) |
 | Abbrechen | Esc |

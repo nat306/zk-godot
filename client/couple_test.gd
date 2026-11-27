@@ -167,14 +167,14 @@ func _move() -> void:
 	_verdict("halt", await _answered(_sent_since(before, "stop")), "Taste S")
 
 func _ground_attack() -> void:
-	if panel.order_tiles.is_empty():
+	if panel.tiles.is_empty():
 		state.select([com])
 		await _frames(5)
 	var point: Vector3 = state.position_of(com) + Vector3(130, 0, -60)
 	await _look(point, 800.0)
 	var muzzle: int = view.effects.spawned["muzzle"]
 	var impact: int = view.effects.spawned["impact"]
-	await _tile(panel.order_tiles, "attack")
+	await _tile(panel.tiles, "attack")
 	var before := sent.size()
 	await _click(_screen_of(point))
 	var ok := await _answered(_sent_since(before, "attack"))
@@ -202,21 +202,17 @@ func _build(def: String, tab: String, spots: Array) -> int:
 		return -1
 	state.select([com])
 	await _frames(5)
-	if not panel.tab_tiles.has(tab):
-		_point(name, "FAIL", "Reiter %s fehlt: %s" % [tab, panel.tab_tiles.keys()])
+	if not menu.tab_tiles.has(tab):
+		_point(name, "FAIL", "Reiter %s fehlt: %s" % [tab, menu.tab_tiles.keys()])
 		return -1
-	await _tile(panel.tab_tiles, tab)
-	await _frames(5)
 	var old := _of(["own"], def)
 	var command := {}
 	var tries := 0
 	for spot in spots:
 		if spot.x < 64 or spot.z < 64 or spot.x > state.map_size.x - 64 or spot.z > state.map_size.y - 64:
 			continue
-		if not controls.placement.active():
-			if not panel.build_tiles.has(def):
-				break
-			await _tile(panel.build_tiles, def)
+		if not controls.placement.active() and not await _pick(tab, def):
+			break
 		await _look(spot, 900.0)
 		_motion(_screen_of(spot))
 		await _frames()
@@ -229,6 +225,7 @@ func _build(def: String, tab: String, spots: Array) -> int:
 		if await _answered(command) or tries >= 8:
 			break
 	controls.cancel_mode()
+	tabs.show_tab("")  # sonst gehen die Rastertasten den Befehlstasten vor
 	if command.is_empty() or not accepted.has(command["id"]):
 		_point(name, "FAIL", "kein Bauauftrag angenommen (%d Versuche, %s)" % [tries, rejected])
 		return -1
@@ -240,21 +237,27 @@ func _build(def: String, tab: String, spots: Array) -> int:
 		state.orders.get(com, []).size()])
 	return fresh.call()[0] if done else -1
 
+# Reiter oeffnen (nach jeder Platzierung zeigt das Menue wieder die Befehle) und den Bauknopf klicken.
+func _pick(tab: String, def: String) -> bool:
+	if tabs.tab != tab and menu.tab_tiles.has(tab):
+		await _tile(menu.tab_tiles, tab)
+		await _frames(5)
+	if not menu.build_tiles.has(def):
+		return false
+	await _tile(menu.build_tiles, def)
+	return true
+
 # Abgebrochene Baustelle (Nutzertest 26.11.): Rechtsklick und Reparieren-Befehl muessen den Bau fortsetzen,
 # wo immer der Klick die Grundflaeche trifft, auch an der Kante zum Bauer.
 func _resume() -> void:
 	var away := Vector3(0, 0, -300 if start.z < 2048 else 300)
 	state.select([com])
 	await _frames(5)
-	await _tile(panel.tab_tiles, "economy")
-	await _frames(5)
 	var old := _of(["own"], SITE_DEF)
 	var fresh := func(): return _of(["own"], SITE_DEF).filter(func(id): return not id in old)
 	for spot in _ring(start + away):
-		if not controls.placement.active():
-			if not panel.build_tiles.has(SITE_DEF):
-				break
-			await _tile(panel.build_tiles, SITE_DEF)
+		if not controls.placement.active() and not await _pick("economy", SITE_DEF):
+			break
 		await _look(spot, 900.0)
 		_motion(_screen_of(spot))
 		await _frames()
@@ -265,6 +268,7 @@ func _resume() -> void:
 		if await _answered(_sent_since(before, "build")):
 			break
 	controls.cancel_mode()
+	tabs.show_tab("")
 	var growing := await _wait(func(): return not fresh.call().is_empty() \
 		and state.units[fresh.call()[0]].get("build", 0.0) >= 0.03, 90.0)
 	if not _verdict("baustelle_begonnen", growing, "%s %s" % [fresh.call(), rejected]):
@@ -290,7 +294,7 @@ func _resume() -> void:
 			await _frames(3)
 			await _look(center, 900.0)
 			if mode == "reparieren":
-				await _tile(panel.order_tiles, "repair")
+				await _tile(panel.tiles, "repair")
 			var before := sent.size()
 			var at := _screen_of(center + points[key])
 			await _click(at, MOUSE_BUTTON_RIGHT if mode == "rechtsklick" else MOUSE_BUTTON_LEFT)
@@ -330,18 +334,27 @@ func _production(factory: int) -> void:
 	if not _verdict("fabrik_auswahl", await _select_click(factory), str(state.selected)):
 		state.select([factory])
 	await _frames(5)
-	if not panel.build_tiles.has(RAIDER_DEF):
-		_point("fabrik", "FAIL", "Kachel fehlt: %s" % [panel.build_tiles.keys()])
+	if not menu.build_tiles.has(RAIDER_DEF):
+		_point("fabrik", "FAIL", "Kachel fehlt: %s" % [menu.build_tiles.keys()])
 		return
 	var before := sent.size()
-	await _tile(panel.build_tiles, RAIDER_DEF, MOUSE_BUTTON_LEFT, {"shift": true})
+	await _tile(menu.build_tiles, RAIDER_DEF, MOUSE_BUTTON_LEFT, {"shift": true})
 	var ok := await _answered(_sent_since(before, "factory"))
-	var shown := await _wait(func(): return panel.build_tiles.has(RAIDER_DEF) \
-		and panel.build_tiles[RAIDER_DEF].count >= 4, 10.0)
+	var shown := await _wait(func(): return menu.build_tiles.has(RAIDER_DEF) \
+		and menu.build_tiles[RAIDER_DEF].count >= 4, 10.0)
 	_verdict("fabrik_warteschlange", ok and shown, "angenommen=%s queue=%s" % [ok, state.units[factory].get("queue")])
 	before = sent.size()
-	await _tile(panel.build_tiles, RAIDER_DEF, MOUSE_BUTTON_RIGHT)
+	await _tile(menu.build_tiles, RAIDER_DEF, MOUSE_BUTTON_RIGHT)
 	_verdict("fabrik_entfernen", await _answered(_sent_since(before, "factory")), "Rechtsklick")
+	# Alt wie ZK: hinter den laufenden Bau, nicht davor und nicht ans Ende; die Engine meldet die Schlange.
+	var defs := func(): return state.units[factory].get("queue", []).map(func(e): return e["def"])
+	before = sent.size()
+	await _tile(menu.build_tiles, "shieldcon", MOUSE_BUTTON_LEFT, {"alt": true})
+	ok = await _answered(_sent_since(before, "factory"))
+	var behind := await _wait(func(): return defs.call() == [RAIDER_DEF, "shieldcon", RAIDER_DEF], 8.0)
+	_verdict("fabrik_alt_dahinter", ok and behind, "angenommen=%s queue=%s" % [ok, state.units[factory].get("queue")])
+	await _tile(menu.build_tiles, "shieldcon", MOUSE_BUTTON_RIGHT)
+	await _wait(func(): return defs.call() == [RAIDER_DEF], 8.0)
 	var rally: Vector3 = state.position_of(factory) + Vector3(0, 0, 260 if start.z < 2048 else -260)
 	await _look(state.position_of(factory), 900.0)
 	before = sent.size()
@@ -362,7 +375,7 @@ func _attack() -> void:
 	await _frames(5)
 	var enemy_start := Vector3(state.map_size.x - start.x, start.y, state.map_size.y - start.z)
 	await _look(enemy_start, 1200.0)
-	await _tile(panel.order_tiles, "fight")
+	await _tile(panel.tiles, "fight")
 	var before := sent.size()
 	await _click(_screen_of(enemy_start))
 	_verdict("kampfmarsch", await _answered(_sent_since(before, "fight")), "%d Einheiten" % army.size())
@@ -409,7 +422,7 @@ func _game_end() -> void:
 		return
 	await _frames(10)
 	var ending: Control = main.host.widget("game_end").panel
-	_verdict("spielende_anzeige", ending.visible and not panel.visible,
+	_verdict("spielende_anzeige", ending.visible and not panel.visible and not menu.visible,
 		"result=%s Titel=%s" % [state.result, ending.title])
 	var before := sent.size()
 	await _click(Vector2(700, 200), MOUSE_BUTTON_RIGHT)

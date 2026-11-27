@@ -6,6 +6,8 @@
   "default": true,
   "rechte": ["zustand", "absichten", "bilder"],
   "tasten": [],
-  "einstellungen": [],
+  "einstellungen": [
+    {"schluessel": "nebel", "typ": "bool", "standard": true, "pfad": "Grafik/Minimap", "quelle": "godot"}
+  ],
   "vorlage": {"dateien": ["LuaUI/Widgets/gui_chili_minimap.lua"], "version": "v1.14.10.3"}
 }

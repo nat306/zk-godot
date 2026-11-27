@@ -1,8 +1,9 @@
 extends Node3D
 # Verdrahtet Verbindung (net/), Zustandsmodell (state/), Darstellung (view/), Eingabe (input/) und Oberflaeche (ui/).
-# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v2); -- --port=<Nummer> fuer Tests.
+# Lauscht auf 127.0.0.1:47800 (protocol/PROTOCOL.md v3); -- --port=<Nummer> fuer Tests.
 # Widgets (widgets/<id>/) und Tastenbelegung verwaltet widgets/host/.
 # Testmodus: godot --headless --path client -- --play-test (Mock-Szene skirmish; --ui-shots=<Ordner> mit Grafik)
+# Commanderwahl: -- --commander-test (Mock-Szene skirmish mit --pregame; --ui-shots wie oben)
 # Kopplungstest mit echter Engine: -- --couple-test=<Flaggendatei> (tests/couple_run.py)
 # Linientest: -- --formation-test (Mock-Szene army; --ui-shots wie oben)
 # Bilder: godot --path client -- --shots=<Ordner> (Kamerafahrt, speichert PNGs und beendet)
@@ -15,9 +16,9 @@ const ExternalAssets := preload("res://view/external_assets.gd")
 const Controls := preload("res://input/controls.gd")
 const PlayTest := preload("res://play_test.gd")
 const FormationTest := preload("res://formation_test.gd")
+const CommanderTest := preload("res://commander_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
 const Commands := preload("res://state/commands.gd")
-const CommandPanel := preload("res://ui/command_panel.gd")
 const SelectionBox := preload("res://ui/selection_box.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
@@ -33,7 +34,6 @@ var view := WorldView.new()
 var commands := Commands.new(state)
 var controls := Controls.new()
 var portraits := Portraits.new()
-var command_panel := CommandPanel.new()
 var host := Host.new()
 var test: PlayTest = null
 
@@ -53,7 +53,7 @@ func _ready() -> void:
 	add_child(host)
 	host.setup({"state": state, "controls": controls, "commands": commands, "hud": hud, "view": view,
 		"pictures": portraits})
-	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets, Befehlsmenue.
+	# Zeichenreihenfolge: Chip, Hinweis, Auswahlrahmen, Widgets.
 	hud.move_child(host.layer, controls.box.get_index())
 	var fog := FogControl.new()
 	add_child(fog)
@@ -67,6 +67,10 @@ func _ready() -> void:
 	state.command_answered.connect(_on_command_answered)
 	if "--play-test" in args or "--formation-test" in args:
 		test = FormationTest.new() if "--formation-test" in args else PlayTest.new()
+		add_child(test)
+		test.setup(self, _arg(args, "--ui-shots=", ""))
+	if "--commander-test" in args:
+		test = CommanderTest.new()
 		add_child(test)
 		test.setup(self, _arg(args, "--ui-shots=", ""))
 	var couple := _arg(args, "--couple-test=", "")
@@ -95,9 +99,7 @@ func _add_ui() -> void:
 	add_child(portraits)
 	var box := SelectionBox.new()
 	controls.box = box
-	for part in [box, command_panel]:
-		hud.add_child(part)
-	command_panel.setup(state, controls, portraits)
+	hud.add_child(box)
 	state.catalog_changed.connect(portraits.clear)
 
 # Zwischenspeicher leeren, sonst meldet die Engine beim Beenden Reste.

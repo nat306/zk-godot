@@ -1,4 +1,4 @@
--- ZKG Bridge (Protokoll v2, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v3, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
 -- command_descs, status, error; nimmt command und select fuer eigene Einheiten an. Nur LuaUI,
 -- nichts Synchronisiertes.
@@ -19,7 +19,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 2
+local PROTOCOL_VERSION = 3
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -53,6 +53,7 @@ local SIGHT_MAX_CELLS = 128           -- bei dem keine Achse mehr Zellen hat
 local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
 local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
+local DEFAULT_COMMANDER = "dyntrainer_strike" -- DEFAULT_UNIT in LuaRules/Configs/start_setup.lua
 
 local client = nil
 local connecting = false
@@ -71,6 +72,7 @@ local seenIds, idRing, idPos = {}, {}, 0
 local catalogSent, mexSent = false, false
 local lastGame = nil                  -- zuletzt gemeldeter Spielzustand
 local winners = nil                   -- nur wenn GameOver in dieser Verbindung kam
+local lastCommanders = nil            -- zuletzt gemeldete Commanderwahl, nil: nie eine offene
 local mirrored = nil                  -- Auswahl des Clients (select), nil: noch keine
 local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local events, eventMuzzles, eventsDropped = {}, {}, 0
@@ -96,6 +98,7 @@ local sensing = newSensing()
 local catalogCache = nil
 local catalogSensors = {}             -- Typname -> sensors des Katalogs, Vergleichswerte der Laufzeitwerte
 local mexCache = nil
+local commanderCache = nil            -- waehlbare Commander, nach id sortiert
 local hiddenStorage = nil
 
 -- Verbindungszustand ins infolog, je Wechsel genau einmal: die Wiederholung alle 2 s bleibt still.
@@ -113,7 +116,7 @@ local function resetSession()
   lastSeq = 0
   seenIds, idRing, idPos = {}, {}, 0
   catalogSent, mexSent = false, false
-  lastGame, winners = nil, nil
+  lastGame, winners, lastCommanders = nil, nil, nil
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sight = newSight()
@@ -621,6 +624,9 @@ local function buildCatalog()
     local sensors, ranges = sensorsJson(ud)
     catalogSensors[ud.name] = ranges
     if sensors then entry[#entry + 1] = field("sensors", sensors) end
+    -- Voreingestellter Bauabstand (ZK "Persistent Build Spacing"); auch 0 zaehlt.
+    local spacing = tonumber(ud.customParams.default_spacing)
+    if spacing and spacing >= 0 then entry[#entry + 1] = field("default_spacing", jsonNum(math.floor(spacing))) end
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
@@ -760,10 +766,13 @@ local function updateGame()
   queueLine(message("game", fields))
 end
 
+local updateCommanders                -- Abschnitt "Commanderwahl"
+
 local function greet()
   sendHello()
   updateGame()
   sendCatalog()
+  updateCommanders()
   sendMexSpots()
 end
 
@@ -1340,7 +1349,7 @@ local function handleCommand(msg)
   if kind == "cmd" and not (isInteger(msg.cmd) and msg.cmd >= 0 and msg.cmd < 2 ^ 31) then
     return sendError("bad_cmd", "cmd: Befehls-ID als ganze Zahl ab 0", id)
   end
-  local flags = (kind == "factory" and { "queue", "remove", "front" })
+  local flags = (kind == "factory" and { "queue", "remove", "front", "behind" })
     or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right" })
     or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
   for _, name in ipairs(flags) do
@@ -1356,6 +1365,9 @@ local function handleCommand(msg)
   end
   if kind == "factory" and not (isInteger(count) and count >= 1 and count <= MAX_COUNT) then
     return sendError("bad_param", "count: 1 bis 100", id)
+  end
+  if kind == "factory" and msg.behind and (msg.remove or msg.front) then
+    return sendError("bad_param", "behind nicht mit remove oder front", id)
   end
 
   local cmdParams
@@ -1440,6 +1452,17 @@ local function handleCommand(msg)
     params = { x, Spring.GetGroundHeight(x, z), z }
   end
 
+  -- ZK "Alt Inserts Behind" (gui_chili_integral_menu.lua, ClickFunc): ohne Dauerauftrag der ersten
+  -- Fabrik hinter deren laufenden Bau (Position 1), nur in diese; mit Dauerauftrag Engine-Alt fuer alle.
+  local behind, repeating = false, false
+  if kind == "factory" and msg.behind then
+    repeating = select(4, Spring.GetUnitStates(able[1], false, true)) and true or false
+    behind = not repeating
+    if behind then
+      for i = #able, 2, -1 do skipped[#skipped + 1] = table.remove(able, i) end
+    end
+  end
+
   local engineID
   if kind == "cmd" then engineID = msg.cmd
   else engineID = buildDef and -buildDef.id or CMD[ENGINE_CMD[kind]] end
@@ -1450,8 +1473,13 @@ local function handleCommand(msg)
   if msg.right and RIGHT_TYPES[kind] then coded = coded + CMD.OPT_RIGHT end
   if msg.queue then coded = coded + CMD.OPT_SHIFT end
   local steps = { coded }
-  if kind == "factory" then
-    steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0) + (msg.front and CMD.OPT_ALT or 0))
+  if behind then
+    -- Wie ZK je Stueck ein Einfuegen; Ctrl am INSERT meint die Bauschlange (nicht den Sammelpunkt).
+    params, engineID, steps = { 1, engineID, 0 }, CMD.INSERT, {}
+    for i = 1, count do steps[i] = CMD.OPT_ALT + CMD.OPT_CTRL end
+  elseif kind == "factory" then
+    steps = factorySteps(count, (msg.remove and CMD.OPT_RIGHT or 0)
+      + ((msg.front or repeating) and CMD.OPT_ALT or 0))
   end
   -- Auswahl spiegeln (W12): waehrend des Befehls sind genau seine Einheiten gewaehlt, danach
   -- wieder die Auswahl des Clients.
@@ -1512,6 +1540,88 @@ local function handleSelect(msg)
   sendDescs(true)
 end
 
+---------------------------------------------------------------------------
+-- Commanderwahl vor Spielbeginn (wie LuaUI/Widgets/init_startup_info_selector.lua)
+---------------------------------------------------------------------------
+
+-- Angebot des eigenen Spielers: seine eigenen Commander und die Trainer, nach Profil-ID sortiert. Leer
+-- bei festem Commander des Teams (staticcomm) und in Missionen; solange die API fehlt, nicht gemerkt.
+local function commanderOptions(teamID)
+  if commanderCache then return commanderCache end
+  local api = WG and WG.ModularCommAPI
+  if not api then return {} end
+  local list = {}
+  local teamInfo = select(7, Spring.GetTeamInfo(teamID, true))
+  local mission = Spring.GetModOptions().singleplayercampaignbattleid
+    or Spring.GetGameRulesParam("is_mod_mission") == 1
+  if not (teamInfo and teamInfo.staticcomm) and not mission then
+    for id, profile in pairs(api.GetPlayerCommProfiles(Spring.GetMyPlayerID(), true) or {}) do
+      local ud = profile.baseUnitDefID and UnitDefs[profile.baseUnitDefID]
+      if ud then
+        list[#list + 1] = { id = tostring(id), name = cleanText(profile.name or id), def = ud.name,
+                            defID = ud.id, chassis = cleanText(profile.chassis or "") }
+      end
+    end
+    table.sort(list, function(a, b) return a.id < b.id end)
+  end
+  commanderCache = list
+  return list
+end
+
+-- Team und Angebot, solange gewaehlt werden kann: eigener Spieler (kein Zuschauer, keine
+-- Wiederholung) vor Spielbeginn, Commander noch nicht aufgestellt. Sonst nil.
+local function commanderWindow()
+  local teamID = ownTeam()
+  if not teamID or Spring.IsReplay() or phase() ~= "pregame"
+    or Spring.GetTeamRulesParam(teamID, "commSpawned") == 1 then return nil end
+  local options = commanderOptions(teamID)
+  if #options == 0 then return nil end
+  return teamID, options
+end
+
+-- commanders bei jeder Aenderung; chosen ist die von den Spielregeln bestaetigte Wahl.
+function updateCommanders()
+  local teamID, options = commanderWindow()
+  if not teamID then
+    if lastCommanders and lastCommanders ~= "closed" then
+      lastCommanders = "closed"
+      queueLine(message("commanders", { field("open", jsonBool(false)), field("options", "[]") }))
+    end
+    return
+  end
+  local picked = Spring.GetTeamRulesParam(teamID, "commChoice")
+  local items, chosen, default = {}, nil, nil
+  for _, o in ipairs(options) do
+    if o.defID == picked then chosen = o.id end
+    if o.id == DEFAULT_COMMANDER then default = o.id end
+    items[#items + 1] = jsonObj({ field("id", jsonStr(o.id)), field("name", jsonStr(o.name)),
+      field("def", jsonStr(o.def)), field("chassis", jsonStr(o.chassis)) })
+  end
+  local key = "open|" .. tostring(chosen)
+  if key == lastCommanders then return end
+  lastCommanders = key
+  local fields = { field("open", jsonBool(true)), field("options", jsonList(items)) }
+  if default then fields[#fields + 1] = field("default", jsonStr(default)) end
+  if chosen then fields[#fields + 1] = field("chosen", jsonStr(chosen)) end
+  queueLine(message("commanders", fields))
+end
+
+-- SendLuaRulesMsg wirkt immer fuer den eigenen Spieler; fuer andere kann niemand waehlen.
+local function handleCommander(msg)
+  local teamID, options = commanderWindow()
+  if not teamID then
+    return sendError("no_choice", "Commanderwahl nur als Spieler vor Spielbeginn")
+  end
+  for _, o in ipairs(options) do
+    if o.id == msg.commander then
+      Spring.SendLuaRulesMsg("customcomm:" .. o.id)
+      Spring.SendCommands("say a:I choose: " .. (o.name:gsub("%c", " ")) .. "!")
+      return
+    end
+  end
+  sendError("bad_commander", "commander: eine id aus commanders.options")
+end
+
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
   if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
@@ -1522,7 +1632,8 @@ local function handleLine(line)
   end
   if msg.msg == "command" then return handleCommand(msg) end
   if msg.msg == "select" then return handleSelect(msg) end
-  sendError("bad_message", "nur command und select sind erlaubt")
+  if msg.msg == "commander" then return handleCommander(msg) end
+  sendError("bad_message", "nur command, select und commander sind erlaubt")
 end
 
 local function receive()
@@ -1611,6 +1722,7 @@ function widget:Update(dt)
     receive()
     if not connected then return end
     updateGame()
+    updateCommanders()
     if not mexSent then
       sinceMex = sinceMex + dt
       if sinceMex >= MEX_INTERVAL then sinceMex = 0; sendMexSpots() end

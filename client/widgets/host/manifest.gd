@@ -17,6 +17,7 @@ const SLOTS := {
 	"minimap": Control.PRESET_TOP_LEFT,
 	"settings": Control.PRESET_CENTER,
 	"keys": Control.PRESET_CENTER,
+	"commander_select": Control.PRESET_CENTER,
 	"game_end": Control.PRESET_CENTER,
 	"debug_perf": Control.PRESET_TOP_RIGHT,
 }

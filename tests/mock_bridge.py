@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v2, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v3, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
-command und select.
+command und select, mit --pregame zuvor die Commanderwahl (commanders, commander).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 2
+VERSION = 3
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -24,7 +24,14 @@ CMD_FLAGS = ("queue", "alt", "ctrl", "meta", "right")
 RIGHT_TYPES = ("move", "fight", "patrol", "attack", "repair")
 UNIT_TARGET_TYPES = ("icon_unit", "icon_unit_or_map", "icon_unit_or_area", "icon_unit_feature_or_area",
                      "icon_unit_or_rectangle")
+CMD_REPEAT = 115       # Dauerauftrag; Wert in states, im Katalog des Mocks nicht gefuehrt
 MAX_UNIT_ID = 32000    # Parameter darunter bezeichnen in Einheitenbefehlen eine Einheit
+
+# Trainer der Commanderwahl (gamedata/modularcomms/dyncomms_predefined.lua), nach id sortiert.
+COMMANDERS = tuple({"id": "dyntrainer_" + c, "name": n, "def": "dyntrainer_%s_base" % c, "chassis": c}
+                   for c, n in (("assault", "Guardian"), ("recon", "Recon"), ("strike", "Strike"),
+                                ("support", "Engineer")))
+DEFAULT_COMMANDER = "dyntrainer_strike"
 
 def command_desc(cid, name, action, kind, fits, states=None, value=0, hidden=False, tooltip=""):
     return {"id": cid, "name": name, "action": action, "type": kind, "fits": fits, "states": states,
@@ -38,7 +45,7 @@ UNIT_COMMANDS = (
                  ["Retreat Off", "Retreat 30%", "Retreat 65%", "Retreat 99%"]),
     command_desc(34220, "Priority", "priority", "icon_mode", lambda t: t["builder"],
                  ["Low Priority", "Normal Priority", "High Priority"], 1),
-    command_desc(13921, "Auto Assist", "factoryGuard", "icon_mode", lambda t: t["factory"], ["Off", "On"]),
+    command_desc(13921, "Auto Assist", "autoassist", "icon_mode", lambda t: t["factory"], ["Off", "On"]),
 )
 # Widgeteigene Knoepfe: gelten fuer die ganze Auswahl, nur ein Widget fuehrt sie aus.
 WIDGET_COMMANDS = (command_desc(10001, "Retreat Zone", "sethaven", "icon_map", lambda t: True),)
@@ -87,6 +94,7 @@ UNIT_TYPES = {
     "staticmex": unit_type("Metal Extractor", 85, 600, (48, 48), "extractor", los=273),
     "energysolar": unit_type("Solar Collector", 70, 500, (80, 80), "building", los=273),
 }
+UNIT_TYPES["energysolar"]["default_spacing"] = 0  # wie in den Spieldaten; Typen ohne den Wert: Vorgabe 4
 WEAPONS = {
     "commweapon_beamlaser": {"type": "BeamLaser", "aoe": 12, "color": [0.2, 0.9, 1.0]},
     "shieldraid_laser": {"type": "LaserCannon", "aoe": 8, "color": [1.0, 0.8, 0.2]},
@@ -128,6 +136,7 @@ class Bridge:
         self.units = {u["id"]: u for u in self.scene()}
         self.next_id = 1000
         self.selected, self.states, self.last_descs = None, {}, None  # select; (unit, cmd) -> Wert
+        self.chosen, self.sent_commanders, self.later = None, None, None
 
     def scene(self):
         return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
@@ -135,6 +144,43 @@ class Bridge:
 
     def y(self, x, z):
         return None  # None: Hoehe der Einheit bleibt
+
+    # ---- Commanderwahl vor Spielbeginn
+
+    def pregame(self):
+        """Stand vor Spielbeginn: noch keine Einheiten, die Wahl ist offen."""
+        self.phase, self.frame = "pregame", 0
+        self.later, self.units = self.units, {}
+        for o in COMMANDERS:
+            self.types.setdefault(o["def"], unit_type(o["name"] + " Trainer", 1200, 4200, (48, 48), "builder",
+                                                      BUILDINGS, los=500))
+        return self
+
+    def start(self):
+        """Spielbeginn: der eigene Commander ist der gewaehlte, sonst die Vorgabe."""
+        self.phase, self.frame = "running", self.FRAME0
+        self.units = self.later
+        if OWN in self.units and self.units[OWN]["defid"] == "dyntrainer_strike_base":
+            self.units[OWN]["defid"] = (self.chosen or DEFAULT_COMMANDER) + "_base"
+        return self.game()
+
+    def window(self):
+        return self.later is not None and self.phase == "pregame" and not self.spectator
+
+    def commanders(self):
+        if not self.window():
+            return msg("commanders", open=False, options=[])
+        chosen = {"chosen": self.chosen} if self.chosen else {}
+        return msg("commanders", open=True, options=[dict(o) for o in COMMANDERS],
+                   default=DEFAULT_COMMANDER, **chosen)
+
+    def commanders_change(self):
+        """Wie die Bridge: bei Aenderung; geschlossen nur nach einer gemeldeten offenen Wahl."""
+        if not self.window() and self.sent_commanders is None: return []
+        now = self.commanders()
+        if now == self.sent_commanders: return []
+        self.sent_commanders = now
+        return [now]
 
     # ---- Nachrichten Bridge -> Client
 
@@ -184,8 +230,8 @@ class Bridge:
         return out
 
     def tick(self):
-        """Nachrichten eines Takts: unit_removed, unit_created, snapshot, events."""
-        out = []
+        """Nachrichten eines Takts: commanders, unit_removed, unit_created, snapshot, events."""
+        out = self.commanders_change()
         for uid in sorted(self.known - self.units.keys()):
             extra = {"reason": "destroyed"} if uid in self.destroyed else {}
             out.append(msg("unit_removed", frame=self.frame, id=uid, **extra))
@@ -253,7 +299,8 @@ class Bridge:
     # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile; Reihenfolge der Pruefungen wie in PROTOCOL.md."""
+        """Antwort auf eine Client-Zeile (None: angenommene Commanderwahl hat keine); Reihenfolge der
+        Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
         try:
@@ -269,6 +316,11 @@ class Bridge:
             descs = self.command_descs()
             self.last_descs = self.desc_key(descs)
             return descs
+        if m.get("msg") == "commander":
+            if not self.window(): return error("no_choice")
+            if m.get("commander") not in [o["id"] for o in COMMANDERS]: return error("bad_commander")
+            self.chosen = m["commander"]
+            return None
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
         if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,64}", cid): return error("bad_id")
@@ -303,12 +355,14 @@ class Bridge:
             return error("bad_def", cid)
         wanted = m.get("cmd")
         if kind == "cmd" and not (is_integer(wanted) and 0 <= wanted < 2 ** 31): return error("bad_cmd", cid)
-        flags = (("queue", "remove", "front") if kind == "factory" else CMD_FLAGS if kind == "cmd"
+        flags = (("queue", "remove", "front", "behind") if kind == "factory" else CMD_FLAGS if kind == "cmd"
                  else ("queue", "right") if kind in RIGHT_TYPES else ("queue",))
         if any(f in m and not isinstance(m[f], bool) for f in flags): return error("bad_param", cid)
         facing, count = m.get("facing", 0), m.get("count", 1)
         if kind == "build" and not (is_integer(facing) and 0 <= facing <= 3): return error("bad_param", cid)
         if kind == "factory" and not (is_integer(count) and 1 <= count <= 100): return error("bad_param", cid)
+        if kind == "factory" and m.get("behind") and (m.get("remove") or m.get("front")):
+            return error("bad_param", cid)
         params = m.get("params", [])
         if kind == "cmd" and not (isinstance(params, list) and len(params) <= MAX_PARAMS
                                   and all(map(is_number, params))):
@@ -325,6 +379,12 @@ class Bridge:
         else:
             able = [i for i in own if self.capable(self.units[i], kind, name)]
         if not able: return error("not_capable" if own else "not_own_unit", cid)
+        # ZK "Alt Inserts Behind": ohne Dauerauftrag nur die erste Fabrik, mit Dauerauftrag Alt (vorn) fuer alle.
+        if kind == "factory" and m.get("behind"):
+            if self.states.get((able[0], CMD_REPEAT)) == 1:
+                m = {**m, "behind": False, "front": True}
+            else:
+                able = able[:1]
         if desc and desc["states"]:
             if not (len(params) == 1 and is_integer(params[0]) and 0 <= params[0] < len(desc["states"])) \
                     or any(m.get(f) for f in ("alt", "ctrl", "meta", "right")):
@@ -386,7 +446,7 @@ class Bridge:
         if kind == "factory":
             for i in able:
                 self.factory(self.units[i], m["def"], int(m.get("count", 1)), m.get("remove", False),
-                             m.get("front", False))
+                             m.get("front", False), m.get("behind", False))
             return
         append = m.get("queue", False)
         if kind == "build":
@@ -402,7 +462,7 @@ class Bridge:
             if kind == "patrol": order["back"] = list(self.units[i]["pos"])
             self.orders.setdefault(i, []).append(order)
 
-    def factory(self, u, name, count, remove, front):
+    def factory(self, u, name, count, remove, front, behind=False):
         queue = u.setdefault("queue", [])
         first = queue[0]["def"] if queue else None
         if remove:  # von hinten, mit front von vorn
@@ -412,6 +472,10 @@ class Bridge:
                     n = min(count, queue[k]["count"])
                     queue[k]["count"] -= n
                     count -= n
+        elif behind and queue:  # hinter dem laufenden Stueck, auch mitten im ersten Block
+            head = queue[0]
+            queue[:1] = [{"def": head["def"], "count": 1}, {"def": name, "count": count},
+                         {"def": head["def"], "count": head["count"] - 1}]
         else:
             queue.insert(0 if front else len(queue), {"def": name, "count": count})
         merged = []
@@ -425,6 +489,7 @@ class Bridge:
     # ---- Simulation
 
     def step(self, dist):
+        if self.phase == "pregame": return
         self.ticks += 1
         self.frame += 30 // SNAPSHOT_HZ
         for res in self.economy.values():
@@ -605,11 +670,13 @@ class Showcase(Bridge):
         return round(a + (b - a) * tz, 2)
 
 class Army(Skirmish):
-    """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws und ein Bauer auf freiem Gelaende."""
+    """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws, ein Bauer und abseits eine Fabrik (hoechste
+    id, also hinter den ersten 256 einer Auswahl) auf freiem Gelaende."""
     def scene(self):
         units = [unit(2000 + i, "shieldraid" if i < 220 else "shieldriot", "own",
                       1500 + 36 * (i % 20), 2700 + 36 * (i // 20), 50.0) for i in range(300)]
-        return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0)]
+        return units + [unit(110, "shieldcon", "own", 1300, 2200, 50.0),
+                        unit(2300, "factoryshield", "own", 3900, 3600, 50.0)]
 
 def create(scene=None, assets=None, spectator=False):
     if scene == "showcase": return Showcase(assets, spectator)
@@ -681,14 +748,19 @@ def connect(port, wait):
             time.sleep(0.1)
 
 def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, end_after=None,
-        result="won", spectator=False):
-    """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt."""
+        result="won", spectator=False, pregame=None):
+    """frames Snapshots im Abstand interval; endet frueher, wenn der Client trennt. pregame: so viele
+    Snapshots vor Spielbeginn mit offener Commanderwahl."""
     bridge, buf = create(scene, assets, spectator), b""
+    if pregame is not None: bridge.pregame()
     with connect(port, wait) as s:
         try:
-            for m in (bridge.hello(), bridge.catalog(), bridge.mex_spots(), bridge.game()):
+            for m in (bridge.hello(), bridge.catalog(), *bridge.commanders_change(), bridge.mex_spots(),
+                      bridge.game()):
                 s.sendall(line(m))
             for f in range(frames):
+                if f == pregame:
+                    s.sendall(line(bridge.start()))
                 if f % SNAPSHOT_HZ == 0:
                     s.sendall(line(msg("status", text="frame %d" % bridge.frame, frame=bridge.frame)))
                 if f == frames // 2 and scene is None:  # Grundszene: Gegner geht aus der Sicht
@@ -705,7 +777,8 @@ def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, e
                     buf += chunk
                     while b"\n" in buf and buf.index(b"\n") <= MAX_LINE:
                         raw, buf = buf.split(b"\n", 1)
-                        s.sendall(line(bridge.handle(raw)))
+                        reply = bridge.handle(raw)
+                        if reply: s.sendall(line(reply))
                     if len(buf) > MAX_LINE:
                         s.sendall(line(msg("error", code="line_too_long", text="line_too_long")))
                         return
@@ -727,5 +800,7 @@ if __name__ == "__main__":
     ap.add_argument("--end-after", type=int, help="Spielende beim Snapshot mit diesem Index (ab 0)")
     ap.add_argument("--result", choices=["won", "lost", "draw"], default="won", help="Ausgang bei --end-after")
     ap.add_argument("--spectator", action="store_true", help="Zuschauer: keine Befehle, keine economy")
+    ap.add_argument("--pregame", type=int, help="so viele Snapshots vor Spielbeginn mit Commanderwahl")
     a = ap.parse_args()
-    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator)
+    run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator,
+        a.pregame)

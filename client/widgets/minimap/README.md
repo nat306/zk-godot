@@ -15,13 +15,15 @@ Uebersicht ueber die ganze Karte oben links im Stil «Glas»: sehen, wo etwas st
 - Rechtsklick (Mac auch Ctrl-Klick) mit Auswahl: Gegner oder Radarkontakt angreifen, beschaedigte eigene reparieren, sonst fahren; Shift haengt an. Laeuft eine Zielwahl oder Platzierung, bricht er sie ab.
 - Bei Zielwahl gilt der Linksklick dem Befehl (Boden oder Einheit), bei Platzierung setzt er das Gebaeude; Shift haelt den Modus.
 - Neu gezeichnet wird hoechstens zehnmal je Sekunde und nur nach Aenderungen, der Rahmen nur bei bewegter Kamera. Ab 2000 Einheiten wird der Abstand groesser (50 us je Einheit: 5000 alle 0,25 s, ab 20000 jede Sekunde); eine geaenderte Auswahl erscheint sofort.
+- Nebel, sobald die Bridge ein Sichtraster liefert (Entwurf Fog of War, ZKG-105): in Sicht unveraendert, erkundet ohne Sicht etwa 45 % dunkler und entsaettigt, unbekannt etwa 65 % dunkler und leicht blaugrau, Radar ohne Sicht blass gruen, eigener Stoersender blass rot; helle Linie an der Sichtgrenze, blaue an der Radargrenze. Verdunkelt wird nur die Karte, Einheiten, Radarkontakte und Kamerarahmen liegen darueber. Ohne Raster (alte Bridge, noch kein volles Raster, getrennt) bleibt die Karte unveraendert.
+- Knopf mit Auge rechts neben der Minimap, nur mit Raster: Nebel der Minimap aus und an. Gespeichert als Einstellung `minimap.nebel`, ab Werk an. Ist der Nebel global aus (`zkg_sight_on`), zeigt auch die Minimap keinen.
 - Rechte `zustand`, `absichten`, `bilder` (Kartenbild aus dem lokalen Spiel).
 
 ## Abweichungen
 
 - Oben links wie im bestaetigten HUD-Entwurf; Zero-K legt die Minimap in der Voreinstellung unten rechts ab. Lage und Groesse sind noch nicht einstellbar.
-- Keine Knopfleiste (Ansichten Nebel, Hoehe, Begehbarkeit, Wirtschaft; Rueckzugsorte, Faehre, Marken, letzte Meldung): die Funktionen dahinter fehlen noch.
-- Noch kein Nebel des Krieges und keine Radar- oder Sichtkreise (die Bridge liefert die Daten noch nicht, ZKG-92).
+- Statt einer Knopfleiste nur der Nebelknopf: Ansichten (Hoehe, Begehbarkeit, Wirtschaft), Rueckzugsorte, Faehre, Marken und letzte Meldung fehlen, weil die Funktionen dahinter noch fehlen.
+- Sicht und Radar kommen aus dem Raster der Engine (Zellen von mindestens 64 Elmos), keine Reichweitenkreise; der neue Stand springt, ohne Ueberblendung.
 - Keine Befehlslinien durch Ziehen auf der Minimap (in Zero-K nur mit `MiniMapFullProxy`), keine Wegpunkte, Pings oder Zeichnungen.
 - Punkte statt Einheitensymbolen; Metallpunkte nur, soweit sie im Kartenbild gemalt sind.
 - Bei Platzierung zeigt die Welt die Vorschau nicht am Punkt der Minimap, und der Klick setzt immer ein einzelnes Gebaeude.

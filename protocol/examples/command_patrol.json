@@ -1,1 +1,1 @@
-{"protocol_version":2,"msg":"command","id":"g1764180000-3","seq":3,"type":"patrol","units":[318],"target":[1300.0,50.0,2900.0]}
+{"protocol_version":3,"msg":"command","id":"g1764180000-3","seq":3,"type":"patrol","units":[318],"target":[1300.0,50.0,2900.0]}

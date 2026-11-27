@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v2.
+"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v3.
 Spielt den Client auf 127.0.0.1:47800: jede Nachricht wird gegen den Vertrag und die Sichtregeln
 geprueft; dazu Negativfaelle, jeder Befehlstyp, Befehlskatalog und Zustandsbefehle, Bauen (Fabrik, Solar,
 Mex), abgebrochene Baustelle fortsetzen, Produktion, Angriff, Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
@@ -147,7 +147,7 @@ class Bridge:
     def line(self, kind, units, **fields):
         self.seq += 1
         Bridge.next_id += 1
-        m = {"protocol_version": 2, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
+        m = {"protocol_version": 3, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
              "type": kind, "units": units}
         m.update(fields)
         return json.dumps({k: v for k, v in m.items() if v is not DROP}).encode()
@@ -157,7 +157,7 @@ class Bridge:
 
     def select(self, units, **change):
         """select senden; Antwort ist command_descs fuer genau diese Einheiten oder error."""
-        m = {"protocol_version": 2, "msg": "select", "units": units}
+        m = {"protocol_version": 3, "msg": "select", "units": units}
         m.update(change)
         self.conn.sendall(json.dumps(m).encode() + b"\n")
         r = self.until(lambda m: m["msg"] == "error" and "command_id" not in m
@@ -195,11 +195,13 @@ def negatives(b, com, enemy_start):
     cases = [
         ("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b"null"), ("bad_json", b"[" * 100),
         ("bad_version", b.line("move", [com], target=far, protocol_version=1)),
+        # Nach Spielbeginn gibt es keine Commanderwahl mehr.
+        ("no_choice", b'{"protocol_version":3,"msg":"commander","commander":"dyntrainer_recon"}'),
         ("bad_message", b.line("move", [com], target=far, msg="status")),
         ("bad_id", b.line("move", [com], target=far, id="a b")),
         ("bad_id", b.line("move", [com], target=far, id="x" * 65)),
         ("bad_seq", b.line("stop", [com], seq=0)),
-        ("bad_seq", b'{"protocol_version":2,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
+        ("bad_seq", b'{"protocol_version":3,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
         ("bad_type", b.line("selfd", [com])),
         ("bad_units", b.line("stop", [])), ("bad_units", b.line("stop", [com, com])),
         ("bad_units", b.line("stop", [-1])), ("bad_units", b.line("stop", list(range(257)))),
@@ -222,6 +224,9 @@ def negatives(b, com, enemy_start):
         ("bad_param", b.line("factory", [com], count=0, **{"def": "shieldraid"})),
         ("bad_param", b.line("factory", [com], count=101, **{"def": "shieldraid"})),
         ("bad_param", b.line("factory", [com], remove=None, **{"def": "shieldraid"})),
+        ("bad_param", b.line("factory", [com], behind=1, **{"def": "shieldraid"})),
+        ("bad_param", b.line("factory", [com], behind=True, front=True, **{"def": "shieldraid"})),
+        ("bad_param", b.line("factory", [com], behind=True, remove=True, **{"def": "shieldraid"})),
         ("not_own_unit", b.line("stop", [unknown])),
         ("not_own_unit", b.line("move", [unknown], target=far)),
         ("not_capable", b.line("factory", [com], **{"def": "shieldraid"})),
@@ -307,6 +312,20 @@ def factory_tests(b, com, fac, options):
     expect_queue(b, "factory 27 wirkt", fac, [(raider, 5), (other, 27)])
     accepted("factory remove 27", b.command("factory", [fac], count=27, remove=True, **{"def": other}), 1)
     expect_queue(b, "factory remove 27 wirkt", fac, [(raider, 5)])
+    # behind (Alt wie ZK): hinter den laufenden Bau, weder davor noch ans Ende; der Fortschritt bleibt.
+    progress = lambda: b.units.get(fac, {}).get("producing", {}).get("build", 0)
+    b.wait(lambda: 0.05 < progress() < 0.5, 30)
+    start = progress()
+    r = b.command("factory", [fac], count=7, behind=True, **{"def": other})
+    accepted("factory behind 7", r, 1)
+    verdict("factory behind geht an die Engine", r.get("via") == "engine", json.dumps(r))
+    expect_queue(b, "factory behind wirkt hinter dem laufenden Bau", fac, [(raider, 1), (other, 7), (raider, 4)])
+    b.sleep(1)
+    verdict("factory behind: laufender Bau behaelt Fortschritt",
+            b.units[fac].get("producing", {}).get("def") == raider and 0.05 < start < progress(),
+            "build %s -> %s" % (start, b.units[fac].get("producing")))
+    accepted("factory behind Rueckbau", b.command("factory", [fac], count=7, remove=True, **{"def": other}), 1)
+    expect_queue(b, "factory behind Rueckbau wirkt", fac, [(raider, 5)])
     accepted("factory front", b.command("factory", [fac], front=True, **{"def": con}), 1)
     ok = b.wait(lambda: queue_of(b, fac)[:1] == [(con, 1)], 8)
     verdict("factory front wirkt", ok, "queue=%s" % queue_of(b, fac))
@@ -318,6 +337,57 @@ def factory_tests(b, com, fac, options):
     return raider
 
 FIRE_STATE, REPEAT, RETREAT, PRIORITY, REPAIR, RETREAT_ZONE = 45, 115, 34223, 34220, 40, 10001
+
+def factory_behind(b, com, fac, options, factory_type):
+    """behind mit leerer Schlange, mit Dauerauftrag (Engine-Alt, vorn) und mit zwei Fabriken (nur die erste)."""
+    con, raider = options[0], "shieldraid" if "shieldraid" in options else options[1]
+    other = "shieldriot" if "shieldriot" in options else options[2]
+    def clear(f):
+        for name in (con, raider, other):
+            b.command("factory", [f], count=100, remove=True, **{"def": name})
+        expect_queue(b, "behind: Schlange %d leer" % f, f, [])
+    def put(f, name, count=1):
+        b.command("factory", [f], count=count, **{"def": name})
+        expect_queue(b, "behind: Ausgang %d %s" % (f, name), f, [(name, count)])
+    def repeat(f, value):
+        accepted("behind: Dauerauftrag %d an %d" % (value, f), b.command("cmd", [f], cmd=REPEAT, params=[value]), 1)
+        b.sleep(1)
+    clear(fac)
+    accepted("behind bei leerer Schlange", b.command("factory", [fac], behind=True, **{"def": raider}), 1)
+    expect_queue(b, "behind bei leerer Schlange reiht ein", fac, [(raider, 1)])
+    ok = b.wait(lambda: b.units[fac].get("producing", {}).get("def") == raider, 10)
+    verdict("behind bei leerer Schlange baut", ok, str(b.units[fac].get("producing")))
+    clear(fac)
+    put(fac, raider, 3)
+    repeat(fac, 1)
+    r = b.command("factory", [fac], behind=True, **{"def": con})
+    accepted("behind mit Dauerauftrag", r, 1)
+    expect_queue(b, "behind mit Dauerauftrag reiht vorn ein (Engine-Alt)", fac, [(con, 1), (raider, 3)])
+    repeat(fac, 0)
+    clear(fac)
+    here = b.units[com]["pos"]
+    second = build(b, "build zweite Fabrik", com, factory_type, ring(here, (150, 230, 320, 420)))
+    if not second:
+        return
+    put(fac, raider, 3)
+    put(second, raider, 3)
+    r = b.command("factory", [second, fac], behind=True, **{"def": other})
+    accepted("behind zwei Fabriken: nur die erste", r, 1)
+    verdict("behind zwei Fabriken: zweite uebersprungen", r.get("skipped") == [fac], json.dumps(r))
+    expect_queue(b, "behind: erste Fabrik bekommt den Auftrag", second, [(raider, 1), (other, 1), (raider, 2)])
+    expect_queue(b, "behind: andere Fabrik unveraendert", fac, [(raider, 3)])
+    repeat(second, 1)
+    r = b.command("factory", [fac, second], behind=True, **{"def": con})
+    accepted("behind: Dauerauftrag nur an der zweiten zaehlt nicht", r, 1)
+    expect_queue(b, "behind: erste ohne Dauerauftrag bekommt ihn allein", fac, [(raider, 1), (con, 1), (raider, 2)])
+    r = b.command("factory", [second, fac], behind=True, **{"def": con})
+    accepted("behind: erste mit Dauerauftrag, alle Fabriken", r, 2)
+    ok = b.wait(lambda: all(queue_of(b, f)[:1] == [(con, 1)] for f in (fac, second)), 8)
+    verdict("behind: Dauerauftrag der ersten: beide vorn", ok,
+            "%s / %s" % (queue_of(b, second), queue_of(b, fac)))
+    repeat(second, 0)
+    clear(second)
+    clear(fac)
 
 def catalog_tests(b, com):
     """Befehlskatalog der Auswahl und Zustandsbefehle; Rueckgelesen wird ueber command_descs aus der Engine."""
@@ -683,7 +753,7 @@ def stalled_select(b, units, seconds=60):
     before = b.frame
     b.conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     time.sleep(seconds)
-    b.conn.sendall(json.dumps({"protocol_version": 2, "msg": "select", "units": units}).encode() + b"\n")
+    b.conn.sendall(json.dumps({"protocol_version": 3, "msg": "select", "units": units}).encode() + b"\n")
     frames = [before]
     def reply(m):
         if m["msg"] == "snapshot":
@@ -769,7 +839,7 @@ def run(args, srv):
     b = Bridge(srv)
     first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
     print("hello:", json.dumps(b.hello))
-    verdict("hello", b.hello["protocol_version"] == 2 and not b.hello["spectator"], "")
+    verdict("hello", b.hello["protocol_version"] == 3 and not b.hello["spectator"], "")
     types = b.catalog["units"]
     com_types = [n for n in types if n.startswith("dyn")]
     print("catalog: %d Bytes, %d Typen (%d dyn*), %d Waffen, %d Menueplaetze" % (
@@ -832,6 +902,8 @@ def run(args, srv):
     ground_attack(b, com)
     resume(b, com)  # zuletzt: eine liegende Baustelle wuerde einen Bauer auf Patrouille festhalten
     repair(b, com, fac)
+    if fac:  # nach den Gefechtsproben: baut eine zweite Fabrik und versetzt den Commander
+        factory_behind(b, com, fac, types[args.factory]["build_options"], args.factory)
     army = [u["id"] for u in b.of("own", raider, True)] if raider else []
     enemies(b, army, enemy_start, args.enemy_wait)
     print("Sicht am Ende:", dict(collections.Counter(u["visibility"] for u in b.units.values())),

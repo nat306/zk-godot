@@ -1,27 +1,31 @@
-Godot-Client (Projekt 4.7.2) für Vertrag v2: stellt den Zustand dar und sendet Befehle.
+Godot-Client (Projekt 4.7.2) für Vertrag v3: stellt den Zustand dar und sendet Befehle.
 
 ## Bedienung
 
 | Eingabe | Wirkung |
 | --- | --- |
+| Commanderwahl vor Spielbeginn | Klick auf eine Kachel wählt, das Kreuz schließt ohne Wahl (Vorgabe Strike), die Kachel am rechten Rand öffnet wieder ([README](widgets/commander_select/README.md)) |
 | Linksklick, Shift-Klick | eigene Einheit wählen, ergänzen oder entfernen |
 | Rahmen ziehen (Shift: ergänzen) | mehrere wählen; bewegliche haben Vorrang vor Gebäuden |
 | Doppelklick | alle eigenen Einheiten desselben Typs im Bild |
 | Rechtsklick (Mac auch Ctrl-Klick) | Gegner/Radar: Angriff; beschädigte oder unfertige eigene mit Bauer: Reparieren; sonst Fahren. Shift hängt an |
-| Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Rechts ziehen (mit Zielwahl M, A, P auch links; Mac auch Ctrl-Ziehen) | Befehlslinie wie Zero-K „Custom Formations“: je Einheit ein eigener Punkt in gleichem Abstand, Typen gleichmäßig verteilt, kurze Wege; Vorschau beim Ziehen, Shift beim Loslassen hängt an. Einheiten mit anderem Formationsrang (Zustandsknopf, 0 bis 3) stehen je Rang auf einer eigenen Linie, 100 Elmos je Stufe unter dem höchsten Rang versetzt (nicht bei Angriff). Eine Einheit allein fährt die Linie als Wegpunkte (ab 50 Elmos Abstand) ab. Unter 20 Elmos zählt als Klick; andere Taste oder Esc verwirft |
+| Befehlsmenü: Reiter X C V B N, Rastertasten QWERTY / ASDFGH / ZXCVBN, Zustände K H O Ctrl+R Ctrl+Q | Siehe [build_menu](widgets/build_menu/README.md) und [orders](widgets/orders/README.md) |
 | Befehlsknöpfe oder M A P F R S | Bewegen, Kampfmarsch, Patrouille, Angriff, Reparieren, Halt; Zielbefehle warten auf einen Linksklick, Shift hängt an |
-| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` oder Einfg dreht in die eine, `]` oder Entf in die andere Richtung (R ist wie in Zero-K Reparieren), Rechtsklick/Esc bricht ab. Ziehen setzt eine Reihe (Abstand 64 Elmos, belegte Plätze ausgelassen; Shift beim Loslassen hängt an). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
-| Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt vorn einreihen, Rechtsklick entfernt |
+| Flächenbefehle: Zielwahl (F, R, E = Zurückgewinnen), links ziehen | Kreis um den Druckpunkt ab 25 Pixeln Mausweg (breite Bilder: 50); Shift hängt an und behält die Zielwahl, Alt/Ctrl/Meta werden mitgesendet. Angriff mit Alt gezogen ist eine Angriffslinie |
+| Leertaste (oder Meta) beim Befehl | vorn einreihen wie Zero-K „CommandInsert“ (`cmd` mit `meta`; mit Shift an der Stelle mit dem kleinsten Umweg). Gilt auch für Klicks auf der Minimap. Bauen vorn kennt das Protokoll nicht: nichts wird gesendet |
+| Baumenü | Gebäude wählen, Linksklick setzt (Shift: mehrere), `[` oder Einfg dreht in die eine, `]` oder Entf in die andere Richtung (R ist wie in Zero-K Reparieren), Rechtsklick/Esc bricht ab. Shift-Ziehen setzt eine Reihe (mit Ctrl gerade, mit Alt gefülltes Rechteck, mit Alt+Ctrl nur dessen Rand; höchstens 256 Plätze, belegte ausgelassen); ohne Shift beim Loslassen entsteht ein Gebäude am Loslasspunkt. Z/X oder Shift+Mausrad ändern den Bauabstand (je Stufe 16 Elmos; Vorgabe je Gebäude aus dem Katalog `default_spacing`, ohne ihn 4; geänderte Werte je Typ in `user://build_spacing.cfg`). Extraktoren rasten auf Metallpunkte ein und werden einzeln gesetzt |
+| Fabrik | Klick +1, Shift +5, Ctrl/Cmd +20 (mit Shift +100), Alt direkt hinter den laufenden Bau (wie Zero-K, nur in die erste gewählte Fabrik; hat sie Dauerauftrag, vorn in alle), Rechtsklick entfernt (Alt zählt dann nicht); Rastertasten wie Klick (+1, Shift +5, Alt dahinter) |
 | Auswahlleiste | Klick: nur dieser Typ; Shift-Klick: Typ abwählen |
-| Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl ([README](widgets/minimap/README.md)) |
+| Minimap oben links | Links oder mittlere Taste, auch gezogen: Kamera dorthin; Rechtsklick befiehlt wie in der Welt; bei Zielwahl oder Platzierung gilt der Linksklick dem Befehl; hat der Befehl dort kein Ziel (z. B. Zurückgewinnen ohne Einheit), bewegt er die Kamera und die Zielwahl bleibt ([README](widgets/minimap/README.md)) |
 | Kamera | Pfeiltasten oder Zeiger an den Fensterrand (4 Punkte), mittlere Taste ziehen, Trackpad zwei Finger; Mausrad, Pinch oder Bild auf/ab zoomen; Alt+Links/Rechts drehen; Ctrl+Tab zeigt die ganze Karte. Kein WASD |
-| Esc | Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
+| Esc | Im offenen Baureiter (außer dem der Fabrik) zurück zu den Befehlen, dabei Befehlslinie, Zielwahl oder Platzierung verwerfen; sonst Linie, Zielwahl oder Platzierung abbrechen, sonst Auswahl aufheben |
 | Ctrl+L | Nebel ein/aus (wie `togglelos` in Zero-K); beim Start an |
-| B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
+| Ctrl+Shift+B | Anzeige der Bildrate ein/aus (FPS und längstes Bild der letzten Sekunde) |
 
 Tasten wie in Zero-K (`LuaUI/Configs/zk_keys.lua`), zentral in `widgets/host/keys.gd`; die Befehlsknöpfe zeigen die geltende Belegung. Änderungen stehen in `user://keys.cfg`, je Aktion eine Zeile, zum Beispiel `fight=["T"]` unter `[tasten]` (leere Liste: ohne Taste); ein Menü dafür gibt es noch nicht. Abweichungen von Zero-K: Drehen liegt auf Alt+Links/Rechts, «Auswahl anfahren» (`camera_selection`) ist unbelegt, Kontrollgruppen und die Fabriktasten mit Alt gleichen Zero-K noch nicht.
 
-Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Raster 6 x 3 nach `catalog.menu`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
+Oberfläche im Stil «Glas» (Farben und Formen in `widgets/shared/`, ohne Weichzeichner): Spielzeit oben rechts, Metall und Energie oben Mitte, Befehls- und Baumenü unten links (Reiter, Raster 6 x 3 nach `catalog.menu`, Zustände aus `command_descs`, Vorbild Chili-Menü), Auswahl daneben, Lebens- und Baubalken über den Einheiten, Radarkontakte als Raute, Mündungs- und Einschlageffekte aus `events`, Ergebnisbild bei Spielende. Kachelbilder rendert der Client aus den Modellen (headless: Kürzel).
 
 Mit `../assets-extern/` (oder `--assets=<Ordner>`, `ZKG_ASSETS`) zeigt er die Karte als Höhenfeld mit Originaltextur und eigenen Details, Verdeckung aus den Höhen, Licht und Himmel nach der SMD, einem kantigen Felsrand statt Kartenkante, Geröll und Brocken im All (`view/decor.gd`, eigene Formen) und konvertierte Modelle (alle Shieldbots, Commander aller Chassis, Gebäude, Cloakbots) mit Teamfarbe, PBR, Normalkarte des Originals, Schatten, Gangbild und drehenden Teilen (Windrad, Radar). Ohne den Ordner oder mit `--no-assets` gelten die eigenen Platzhalter (flacher Boden, Läufer, Gebäude). Einheiten stehen auf der Geländehöhe des Clients; `pos.y` aus dem Vertrag wird für die Anzeige nicht genutzt.
 
@@ -49,15 +53,15 @@ Renderer: Forward+ (Vulkan/Metal), Rückfall auf OpenGL 3 (`rendering_device/fal
 | `input/` | Maus, Trackpad, Tastatur (`controls.gd`), Platzierung und Bauzeile (`placement.gd`), Rechnung der Befehlslinien (`formation.gd`) | `state/`, `view/` (Kamera, Auswahl am Bildschirm) |
 | `ui/` | Menüs und Anzeigen, im Code aufgebaut und gezeichnet | `state/`, `input/controls.gd`, `widgets/shared/` |
 | `widgets/host/` | Widget-Host, Schnittstelle `api`, Einstellungsspeicher und Tastenbelegung (ADR 0011), siehe [README](widgets/host/README.md); kennt kein Widget beim Namen | `state/` (Signale und Lesezugriffe), `input/controls.gd` und `state/commands.gd` (Absichten) |
-| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
-| `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
+| `widgets/<id>/` | Je ein Widget mit Manifest und README: `minimap` (Karte oben links), `economy` (Ressourcenleiste), `game_end` (Ergebnisbild), `debug_perf` (Bildrate oben rechts, Log-Zeile `perf:`), `selection` (Auswahlfenster), `commander_select` (Commanderwahl vor Spielbeginn), `orders` (Befehle und Zustände), `build_menu` (Reiter, Bauraster, Bauschlange) | nur eigener Ordner, `widgets/shared/`, `api` des Hosts |
+| `widgets/shared/` | Gemeinsames Theme (ADR 0011), Stil A «Glas»: `theme.gd` Farben und Formmaße, `style.gd` Flächen, Balken, Text, Tooltips und gezeichnete Symbole, `tile.gd` Kachel, `card.gd` Menüfläche, `portraits.gd` Einheitenbilder, `health.gd` Balkenfarbe; kennt keine Widgets | `view/unit_catalog.gd`, `view/unit_model.gd` (Einheitenbilder) |
 
-Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`.
+Signale des Zustands: `map_changed`, `frame_changed`, `catalog_changed`, `spots_changed`, `game_changed`, `economy_changed`, `unit_added`, `unit_changed`, `unit_removed`, `unit_destroyed`, `events_received`, `selection_changed`, `orders_changed`, `command_answered`, `commanders_changed`.
 
 ## Tests und Bilder
 
-- `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs.
+- `GODOT=<Pfad> python3 -B tests/test_client.py`: `play_test.gd` (`godot --headless --path client -- --play-test`) spielt über Maus- und Tastaturereignisse gegen `mock_bridge.py --scene skirmish`. `--ui-shots=<Ordner>` speichert dabei mit Grafik Bilder der Menüs. `commander_test.gd` (`--commander-test`) prüft ebenso die Commanderwahl gegen `mock_bridge.py --scene skirmish --pregame 240`.
 - Derselbe Aufruf prüft mit `host_test/run.gd` ohne Bridge Widget-Host, Einstellungsspeicher und Tastenbelegung (Prüfwidgets in `host_test/`).
-- Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und Bauzeile.
+- Derselbe Aufruf prüft mit `formation_test.gd` (`--formation-test`, `mock_bridge.py --scene army`, 300 Einheiten) Befehlslinien, Sendetakt und die Gesten (Bauzeile, Rechteck, Bauabstand, Flächenbefehle, Formationsränge, vorn einreihen, Teilung ab 256 Einheiten, Befehle von der Minimap, Rechenzeit der Bauzeile).
 - Je Sekunde schreibt der Client eine Zeile `perf: fps=… worst_ms=… units=… snapshot_age_ms=…` (längstes Bild, Alter des letzten Snapshots, -1 ohne). Orte und Drehungen laufen über den gemessenen Snapshot-Abstand weich (10 wie 5 Hz).
 - `shots.gd` speichert eine feste Kamerafahrt als PNG (1920 x 1080) mit Kameraangaben (`godot --path client -- --shots=<Ordner>`, Szene: `tests/mock_bridge.py --scene showcase --assets assets-extern`), dazu je Modellart eine Nahaufnahme `n-<defid>`; `ZKG_SHOTS_ONLY=<name>,…` beschränkt auf einzelne Ansichten.
