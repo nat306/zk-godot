@@ -4,6 +4,7 @@ extends SceneTree
 # --render (mit Grafik): rendert Gelaende und flachen Boden senkrecht von oben und prueft Bildpunkte.
 
 const RangeRings := preload("res://view/range_rings.gd")
+const WorldState := preload("res://state/world_state.gd")
 const MAP := Vector2(1280, 512)
 const IMAGE := Vector2i(640, 256)  # 2 Elmos je Bildpunkt
 const SIGHT := 0
@@ -18,7 +19,7 @@ var viewport: SubViewport
 
 # Nur fuer --render: was range_rings.gd beim Zeigen von der Darstellung braucht.
 class Stub extends Node3D:
-	var state := preload("res://state/world_state.gd").new()
+	var state := WorldState.new()
 	var terrain := {"surface": null}
 
 func _init() -> void:
@@ -45,7 +46,7 @@ func _frames(n := 2) -> void:
 # ---- Modell und Wahl der Kreise im echten Client
 
 func _send(kind: String, fields: Dictionary) -> void:
-	var msg := fields.merged({"protocol_version": 4, "msg": kind})
+	var msg := fields.merged({"protocol_version": WorldState.PROTOCOL_VERSION, "msg": kind})
 	main.state.handle(JSON.parse_string(JSON.stringify(msg)))
 
 func _type(sensors, mobile := true, builds := []) -> Dictionary:

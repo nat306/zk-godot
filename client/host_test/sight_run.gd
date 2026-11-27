@@ -52,7 +52,7 @@ func _run() -> void:
 # ---- Nachrichten wie von der Leitung (JSON: Zahlen sind float)
 
 func _send(state: WorldState, kind: String, fields: Dictionary) -> void:
-	var msg := fields.merged({"protocol_version": 4, "msg": kind})
+	var msg := fields.merged({"protocol_version": 5, "msg": kind})
 	state.handle(JSON.parse_string(JSON.stringify(msg)))
 
 func _hello(over := {}) -> Dictionary:

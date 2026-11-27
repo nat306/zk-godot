@@ -1,4 +1,4 @@
-# Recoil-Bridge (Protokoll v4)
+# Recoil-Bridge (Protokoll v5)
 
 `zkg_bridge.lua` ist ein LuaUI-Widget von Zero-K. Es verbindet sich mit dem Godot-Client auf
 `127.0.0.1:47800`, liefert den Zustand und nimmt Befehle fuer eigene Einheiten an. Vertrag:
@@ -48,8 +48,14 @@ Weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
   `via: engine` heisst: Die Engine hat ihn angenommen; `via: widget`: ein Widget hat ihn
   uebernommen, wie viele Einheiten ihn bekamen, ist unbekannt. Spielregeln (Zero-K-Gadgets) koennen
   ihn danach still verwerfen; ob er wirkt, zeigen die folgenden Snapshots und `command_descs`.
+  Grenze: Ein Widget kann uebernehmen, ohne etwas zu geben (`cmd_mex_placement.lua` ohne bebaubaren
+  Platz); das sieht die Bridge nicht, die Zero-K-Oberflaeche verhaelt sich gleich. Fabriken fuehren kein
+  `repair`: `cmd_guard_remove.lua` naehme den Befehl an, ohne ihnen etwas zu geben.
 - Scheitert `CommandNotify`, antwortet die Bridge `widget_error` und gibt ab da nichts mehr selbst aus;
   bei `factory` koennen fruehere Schritte (20er, 5er, einzelne) schon ausgegeben sein.
+- Lebenszeichen: `afk` wird als `AFK<Spielsekunde>` an die Spielregeln gesendet (wie
+  `api_lag_monitor.lua`), je Spielsekunde hoechstens einmal. Der Client sendet es nur bei Eingaben;
+  ohne Client oder Eingabe stuft `game_lagmonitor.lua` den Spieler nach 38 s als abwesend ein.
 - `select` setzt die Engine-Auswahl wie die des Clients; `command_descs` nennt dazu Befehle und
   Zustaende, auch widgeteigene (`source: widget`).
 - `build`: Die Engine rastet die Position ein, `status.pos` ist massgeblich. Ein `staticmex` neben

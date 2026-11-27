@@ -16,7 +16,7 @@ WAIT_UNCHOSEN = 45   # s ohne Wahl: laenger als GameStartDelay=15, die Partie mu
 NEAR = 150           # Elmos zwischen gewaehlter Stelle und aufgestelltem Commander
 
 def send(b, kind, **fields):
-    b.conn.sendall(json.dumps({"protocol_version": 4, "msg": kind, **fields}).encode() + b"\n")
+    b.conn.sendall(json.dumps({"protocol_version": 5, "msg": kind, **fields}).encode() + b"\n")
 
 def error(b, kind, code, **fields):
     send(b, kind, **fields)
@@ -149,7 +149,7 @@ def run(port, mode):
         print("Spielbeginn %.1f s nach der letzten Wahl" % (time.monotonic() - chosen_at), flush=True)
     b.sleep(8)
     if mode == "startpos":
-        closed = {"protocol_version": 4, "msg": "startbox", "open": False, "boxes": [], "points": []}
+        closed = {"protocol_version": 5, "msg": "startbox", "open": False, "boxes": [], "points": []}
         verdict("Wahl geschlossen", boxes[-1] == closed and sum(not m["open"] for m in boxes) == 1,
                 json.dumps(boxes[-1])[:200])
         com = commander(b)

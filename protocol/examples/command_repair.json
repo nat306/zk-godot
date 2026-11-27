@@ -1,1 +1,1 @@
-{"protocol_version":4,"msg":"command","id":"g1764180000-7","seq":7,"type":"repair","units":[110],"target_unit":151}
+{"protocol_version":5,"msg":"command","id":"g1764180000-7","seq":7,"type":"repair","units":[110],"target_unit":151}

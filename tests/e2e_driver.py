@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v4.
+"""End-to-End gegen die echte Bridge (laufendes Match gegen eine Gegner-KI), Protokoll v5.
 Spielt den Client auf 127.0.0.1:47800: jede Nachricht wird gegen den Vertrag und die Sichtregeln
 geprueft; dazu Negativfaelle, jeder Befehlstyp, Befehlskatalog und Zustandsbefehle, Bauen (Fabrik, Solar,
 Mex), abgebrochene Baustelle fortsetzen, Produktion, Angriff, Spielende und Reconnect. Zeilen PASS, FAIL und UNGEPRUEFT; Exit 0 nur ohne FAIL.
@@ -147,7 +147,7 @@ class Bridge:
     def line(self, kind, units, **fields):
         self.seq += 1
         Bridge.next_id += 1
-        m = {"protocol_version": 4, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
+        m = {"protocol_version": 5, "msg": "command", "id": "e2e-%d" % Bridge.next_id, "seq": self.seq,
              "type": kind, "units": units}
         m.update(fields)
         return json.dumps({k: v for k, v in m.items() if v is not DROP}).encode()
@@ -157,7 +157,7 @@ class Bridge:
 
     def select(self, units, **change):
         """select senden; Antwort ist command_descs fuer genau diese Einheiten oder error."""
-        m = {"protocol_version": 4, "msg": "select", "units": units}
+        m = {"protocol_version": 5, "msg": "select", "units": units}
         m.update(change)
         self.conn.sendall(json.dumps(m).encode() + b"\n")
         r = self.until(lambda m: m["msg"] == "error" and "command_id" not in m
@@ -196,12 +196,12 @@ def negatives(b, com, enemy_start):
         ("bad_json", b"{kaputt"), ("bad_json", b"[1]"), ("bad_json", b"null"), ("bad_json", b"[" * 100),
         ("bad_version", b.line("move", [com], target=far, protocol_version=1)),
         # Nach Spielbeginn gibt es keine Commanderwahl mehr.
-        ("no_choice", b'{"protocol_version":4,"msg":"commander","commander":"dyntrainer_recon"}'),
+        ("no_choice", b'{"protocol_version":5,"msg":"commander","commander":"dyntrainer_recon"}'),
         ("bad_message", b.line("move", [com], target=far, msg="status")),
         ("bad_id", b.line("move", [com], target=far, id="a b")),
         ("bad_id", b.line("move", [com], target=far, id="x" * 65)),
         ("bad_seq", b.line("stop", [com], seq=0)),
-        ("bad_seq", b'{"protocol_version":4,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
+        ("bad_seq", b'{"protocol_version":5,"msg":"command","id":"neg-inf","seq":1e999,"type":"stop"}'),
         ("bad_type", b.line("selfd", [com])),
         ("bad_units", b.line("stop", [])), ("bad_units", b.line("stop", [com, com])),
         ("bad_units", b.line("stop", [-1])), ("bad_units", b.line("stop", list(range(257)))),
@@ -746,6 +746,26 @@ def factory_error(b, log):
     accepted("Teilausgabe: Aufraeumen angenommen", b.command("factory", [factory], count=20, remove=True,
                                                              **{"def": "shieldraid"}), 1)
 
+def factory_repair(b, com):
+    """ZKG-78 B2: cmd_guard_remove uebernimmt repair auf Einheiten aus Fabriken und gibt Fabriken nichts; die
+    Bridge darf eine Fabrik deshalb nicht als erreicht zaehlen."""
+    factory = b.of("own", "factoryshield", True)[0]["id"]
+    verdict("B2 Katalog: Fabrik ohne repair, Commander mit", "repair" not in b.catalog["units"]["factoryshield"]["orders"]
+            and "repair" in b.catalog["units"][b.units[com]["defid"]]["orders"],
+            str(b.catalog["units"]["factoryshield"]["orders"]))
+    old = {u["id"] for u in b.of("own", "shieldraid")}
+    b.command("factory", [factory], **{"def": "shieldraid"})
+    new = lambda: [u["id"] for u in b.of("own", "shieldraid", True) if u["id"] not in old]
+    if not verdict("B2 Ausgang: Einheit aus der Fabrik", b.wait(new, 90), str(new())):
+        return
+    target = new()[0]
+    r = b.command("repair", [factory], target_unit=target)
+    verdict("B2 repair nur an die Fabrik: not_capable", r.get("code") == "not_capable", json.dumps(r))
+    r = b.command("repair", [factory, com], target_unit=target)
+    verdict("B2 gemischt: Fabrik uebergangen, ein Bauer angeboten", r.get("text") == "accepted"
+            and r.get("skipped") == [factory] and r.get("units", r.get("offered")) == 1, json.dumps(r))
+    b.command("stop", [com])
+
 def stalled_select(b, units, seconds=60):
     """Voller Sendepuffer: der Client liest nicht; ein unveraendertes select bekommt trotzdem seine Antwort."""
     b.select(units)
@@ -753,7 +773,7 @@ def stalled_select(b, units, seconds=60):
     before = b.frame
     b.conn.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
     time.sleep(seconds)
-    b.conn.sendall(json.dumps({"protocol_version": 4, "msg": "select", "units": units}).encode() + b"\n")
+    b.conn.sendall(json.dumps({"protocol_version": 5, "msg": "select", "units": units}).encode() + b"\n")
     frames = [before]
     def reply(m):
         if m["msg"] == "snapshot":
@@ -820,6 +840,7 @@ def widgets(args, srv):
     factory_error(b, args.widgets)
     stalled_select(b, sorted(army[:3]))
     paused_command(b, args.widgets, com)
+    factory_repair(b, com)  # zuletzt: wartet auf die Fabrik, solange kann die Armee fuer stalled_select fallen
     b.sleep(1)
     state = probe(args.widgets)
     print("headless: Zaehler im Test-Widget:", json.dumps(state["count"]))
@@ -839,7 +860,7 @@ def run(args, srv):
     b = Bridge(srv)
     first_messages(b, "Anfang: hello zuerst, catalog vor snapshot")
     print("hello:", json.dumps(b.hello))
-    verdict("hello", b.hello["protocol_version"] == 4 and not b.hello["spectator"], "")
+    verdict("hello", b.hello["protocol_version"] == 5 and not b.hello["spectator"], "")
     types = b.catalog["units"]
     com_types = [n for n in types if n.startswith("dyn")]
     print("catalog: %d Bytes, %d Typen (%d dyn*), %d Waffen, %d Menueplaetze" % (
