@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
-  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets --engine <Ordner mit spring-headless> --data <Datenordner mit
+  python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|avoid --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
@@ -14,6 +14,9 @@ jump: Godot client headless with client/jump_couple_test.gd, units from zkg_beha
 against NullAI.
 targets: Godot client headless with client/targets_couple_test.gd against NullAI, scene targets of the same probe:
 group jump with a refused target, load and unload, manual fire from ground and air, reclaim and resurrect areas, mex.
+avoid: tests/avoid_check.py against NullAI (the "Avoid anti air" button and what the aircraft do with it), same
+probe with its own scene; --expect none|original for the counter runs with another bridge.
+--local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
@@ -52,7 +55,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
                                     "startpos", "pause", "afk",
-                                    "behaviour", "jump", "targets"))
+                                    "behaviour", "jump", "targets", "avoid"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -64,10 +67,12 @@ def main():
     p.add_argument("--port", type=int, default=47800)
     p.add_argument("--no-commands", action="store_true", help="behaviour only: negative control")
     p.add_argument("--scene", choices=("basic", "orders"), default="basic", help="behaviour only")
+    p.add_argument("--expect", choices=("feature", "none", "original"), default="feature", help="avoid only")
+    p.add_argument("--local-widget", action="append", default=[], help="further LuaUI widget file to load")
     a = p.parse_args()
     if a.mode in ("jump", "targets"):
         a.scene = "orders" if a.mode == "jump" else "targets"
-    if a.mode in ("behaviour", "jump", "targets"):
+    if a.mode in ("behaviour", "jump", "targets", "avoid"):
         a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -93,12 +98,14 @@ def main():
         shutil.copy(os.path.join(ROOT, "tests", "zkg_sichtprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode == "afk":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_afkprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
-    if a.mode in ("behaviour", "jump", "targets"):
+    if a.mode in ("behaviour", "jump", "targets", "avoid"):
         shutil.copy(os.path.join(ROOT, "tests", "zkg_behaviourprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
         sys.dont_write_bytecode = True
-        from behaviour_check import scene_lua
+        import avoid_check, behaviour_check
         with open(os.path.join(w, "zkg_scene.lua"), "w") as f:
-            f.write(scene_lua(a.scene))
+            f.write(avoid_check.scene_lua() if a.mode == "avoid" else behaviour_check.scene_lua(a.scene))
+    for widget in a.local_widget:
+        shutil.copy(widget, os.path.join(w, "LuaUI", "Widgets"))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
@@ -131,6 +138,9 @@ def main():
     elif a.mode == "afk":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "afk_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode == "avoid":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "avoid_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt"), "--expect", a.expect]
     elif a.mode == "behaviour":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "behaviour_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt"), "--scene", a.scene]

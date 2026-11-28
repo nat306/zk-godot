@@ -265,7 +265,15 @@ Required: `frame`, `units` (mirrored own units), `commands`. Per command:
 | `disabled` | no unit has it active |
 | `source` | `unit` (on the units) or `widget` (widget-own, applies to the whole selection) |
 | `units` | units that offer the command |
-| `states`, `value`, `mixed` | state commands only: texts per state, value of the first unit (0-based), `mixed` for deviating values |
+| `states`, `value`, `mixed` | state commands only: texts per state, value of the first unit (0-based), `mixed` for deviating values. A widget-own state button has `mixed` only if its widget reports it (`mixed` in its command description) |
+
+### Avoid anti air (the bridge's own button)
+
+The bridge adds one state button of its own, as a widget-own command: id `39815`, action `avoidantiair`, name `Avoid anti air`, states `Off`, `On`. It appears while the selection contains an own aircraft (`canFly`, drones excluded); `value` is the setting of one of these aircraft, `mixed` says that they differ. A `cmd` with `params [0]` or `[1]` sets it for every selected own aircraft, ground units are untouched. Default: on for the Owl (`planescout`), off for every other aircraft. The setting lasts for the game as long as the unit stays in the own team; it is lost when the bridge is reloaded.
+
+While it is on, the bridge steers the aircraft around known enemy anti-air (weapon range plus 250 elmos, plus half the speed for flying anti-air): every 9 frames, if the current leg enters such a ring, it inserts one internal move to an intermediate point in front of the unit's queue (`CMD.INSERT`) and removes it again when the direct way is clear or the button is switched off. The player's commands stay in the queue. Anti-air counts once seen in line of sight; mobile anti-air is followed on radar and forgotten when contact is lost, structures are remembered until their place is seen without them. A unit ordered into such a ring (move target or attack target inside it) does not fly in while the button is on. These orders are the only ones the bridge issues without a command of the client; they do not pass `widgetHandler:CommandNotify`.
+
+The behaviour comes from the player's LuaUI widget "Owl Anti-Air Avoidance" (`unit_owl_air_defence.lua`, author "Local widget", no licence statement). If that widget is loaded in the same game, the bridge removes it for this session, because it would steer Owls a second time and ignore the button.
 
 At most 128 commands per message. Texts come from the game; the client treats them as data.
 

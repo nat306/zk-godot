@@ -37,7 +37,7 @@ const GROUPS := [
 # Zustand (Aktionsname) -> gezeichnetes Symbol; unbekannte bekommen "state".
 const STATE_ICONS := {"wantcloak": "cloak", "retreat": "retreat", "priority": "priority", "miscpriority": "priority",
 	"autoassist": "assist", "repeat": "repeat", "movestate": "movestate", "firestate": "firestate",
-	"wantonoff": "onoff", "onoff": "onoff", "idlemode": "idle"}
+	"wantonoff": "onoff", "onoff": "onoff", "idlemode": "idle", "avoidantiair": "avoid_aa"}
 const KEYED_STATES := ["wantcloak", "movestate", "repeat", "priority", "wantonoff"]  # wie widget.json
 
 # [Platzgruppe, Rang] eines Befehls; unbekannte ans Ende.
