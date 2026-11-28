@@ -792,6 +792,29 @@ class Showcase(Bridge):
         a = hs[i] + (hs[i + 1] - hs[i]) * tx; b = hs[i + w] + (hs[i + w + 1] - hs[i + w]) * tx
         return round(a + (b - a) * tz, 2)
 
+class Battle(Showcase):
+    """Showcase as a still battle for pictures: nobody walks, an enemy line stands north-east of the own squad
+    and two nanoframes are under construction at the base. The shots themselves are staged by the client."""
+
+    def __init__(self, assets=None, spectator=False):
+        super().__init__(assets, spectator)
+        self.patrol = {}
+        for i, (x, z) in {130: (1180, 3180), 131: (1240, 3240), 192: (1100, 3040)}.items():
+            self.units[i]["pos"] = [float(x), self.y(x, z), float(z)]
+            self.units[i]["dir"] = 2.4
+        for i, defid, x, z in ((140, "shieldraid", 1270, 2930), (141, "shieldraid", 1340, 2990),
+                               (142, "shieldraid", 1200, 2870), (143, "shieldriot", 1400, 2900),
+                               (144, "cloakassault", 1330, 2820), (145, "cloakraid", 1440, 3050),
+                               (146, "cloakraid", 1230, 2780), (147, "shieldassault", 1480, 2940),
+                               (148, "shieldskirm", 1420, 2780)):
+            self.units[i] = unit(i, defid, "enemy", x, z, self.y(x, z), -0.8, 2)
+        for i, defid, x, z, build in ((200, "energysolar", 960, 3640, 0.55), (201, "shieldfelon", 1290, 3510, 0.7)):
+            self.units[i] = unit(i, defid, "own", x, z, self.y(x, z), 2.4, 0, build=build)
+        for i, x, z, d in ((165, 880, 3600, 1.9), (202, 960, 3560, 0.0), (203, 1370, 3470, -0.9)):
+            self.units[i] = unit(i, "shieldcon", "own", x, z, self.y(x, z), d, 0)
+        self.types.update({d: self.types.get(d) or unit_type(d, 100, 1000, (32, 32), "mobile")
+                           for d in {u["defid"] for u in self.units.values()}})
+
 class Army(Skirmish):
     """Grosse Gruppe fuer den Linientest: 220 Bandits, 80 Outlaws, ein Bauer und abseits eine Fabrik (hoechste
     id, also hinter den ersten 256 einer Auswahl) auf freiem Gelaende. Bandits and Outlaws also offer
@@ -895,6 +918,7 @@ class Targets(Skirmish):
 def create(scene=None, assets=None, spectator=False):
     if scene == "targets": return Targets(spectator)
     if scene == "showcase": return Showcase(assets, spectator)
+    if scene == "battle": return Battle(assets, spectator)
     if scene == "army": return Army(spectator)
     if scene == "sight": return Sight(spectator)
     return Skirmish(spectator) if scene == "skirmish" else Bridge(spectator)
@@ -1018,10 +1042,10 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase", "skirmish", "army", "sight", "targets"],
-                    help="Bildszene, Gefecht, grosse Gruppe, Gefecht mit Sichtraster bzw. mit Zielbefehlen "
-                         "auf Red Comet statt der Grundszene")
-    ap.add_argument("--assets", help="assets-extern fuer Gelaendehoehen der Szene showcase")
+    ap.add_argument("--scene", choices=["showcase", "battle", "skirmish", "army", "sight", "targets"],
+                    help="picture scene, staged battle, skirmish, large group, skirmish with sight grid or with "
+                         "targeted commands on Red Comet instead of the basic scene")
+    ap.add_argument("--assets", help="assets-extern for terrain heights of the scenes showcase and battle")
     ap.add_argument("--speed", type=float, default=20.0, help="Elmos je Snapshot")
     ap.add_argument("--wait", type=float, default=0.0, help="Sekunden auf den lauschenden Client warten")
     ap.add_argument("--end-after", type=int, help="Spielende beim Snapshot mit diesem Index (ab 0)")
