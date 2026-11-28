@@ -29,21 +29,29 @@ What happens when an enemy approaches:
 
 - Only while the constructor itself is threatened, the widget puts a move order (the evasion) in front of the
   queue. Afterwards the queue carries on by itself.
-- If the target of the next order is still threatened when an evasion ends, and there is a safe order, the
-  threatened order is moved to the end of the queue and the safe one comes first. The same happens when the
-  constructor is threatened again after three evasions during the same order. Orders in front of the safe one move
-  to the end with it.
-- A safe order is a later order with a position outside every threat, with no wait order of any kind before it. Only
-  the target is checked, not the way there.
+- If the target of the next order is still threatened when an evasion ends, and there is a safe order, the safe one
+  is brought in front of it: the widget first inserts a copy of the safe order before the threatened one and, once
+  the copy is in the queue, removes the original. The same happens when the constructor is threatened again after
+  three evasions during the same order. The other orders keep their places.
+- A safe order is a later order with a position outside every threat, before the first wait order of any kind and
+  before the first order which never ends (Guard, Area Guard, Orbit, Patrol, attack on the ground, area attack).
+  Nothing is ever moved behind such an order, and such an order is never postponed itself. Only the target is
+  checked, not the way there.
 - One order is postponed at most twice. When it cannot be postponed (any more) after three evasions, it is carried
   out without further evasion, and a short message says so. Postponing is announced by a message, too.
 - These counts start again after 60 seconds without a threat, after a manual order and after a click on the button.
+- Each constructor makes at most three evasion moves within 60 seconds, counting every new escape spot, also when an
+  enemy follows it. When a fourth one would be needed, it keeps working without evading for at least 30 seconds
+  (until the first of the three is 60 seconds old), and a short message says so. A click on the button clears this
+  limit; a manual order does not.
 - A constructor with an empty queue steps away and stays at the safe place.
-- An evasion move which takes longer than 600 frames (20 seconds at normal speed) is taken back, so the queue is
-  not held up by a way which cannot be finished.
+- An evasion which takes longer than 600 frames (20 seconds at normal speed), including new escape spots, is taken
+  back, so the queue is not held up by a way which cannot be finished.
 - A manual order wins: the constructor does not evade for a few seconds afterwards. Every further manual order
-  extends this pause. Orders queued with Shift are appended and do not interrupt a running evasion; a Wait order
-  does.
+  extends this pause, and an evasion which ends during the pause does not reorder the queue. Orders queued with
+  Shift are appended and do not interrupt a running evasion; a Wait order does.
+- A Stop or a new order which is still on its way when the widget reorders the queue is not undone: the copy is
+  addressed to the command it should precede, and the game drops it when that command is gone.
 - A Wait order of your own stays in the queue. The constructor still evades.
 - Internal wait orders left behind by the previous version of this widget (marked with parameter 39871) are removed.
 - Stunned, transported and morphing constructors are not ordered around. Your manual order makes the widget take
@@ -72,7 +80,13 @@ Settings menu, `Unit Behaviour / Constructor Rescue`:
 
 ## Limits
 
-- Under a lasting threat with no safe order, the constructor ends up working under fire.
+- Under a lasting threat with no safe order, the constructor ends up working under fire. The same holds during the
+  rest after three evasions within a minute.
+- While an order is brought forward it is in the queue twice for a short moment. If the constructor finishes the
+  copy before the widget has removed the original, or the widget is switched off or the constructor morphs exactly
+  then, the original stays and is carried out a second time.
+- Behind a Guard, Patrol or another order which never ends, nothing is reordered: a threatened order in front of it
+  can only be carried out after the evasions.
 - A normal Wait order which is already in a queue (for example one pressed while a constructor was stuck) is kept.
   Press Wait once to remove it.
 - It reacts to what you can see. Enemies that are cloaked, out of sight and off radar, long range fire from
@@ -97,18 +111,26 @@ Settings menu, `Unit Behaviour / Constructor Rescue`:
 
 ## Test status
 
-Tested on one local host with the Recoil engine, the `zk:stable` game and the map Red Comet, against a passive
-opponent, with the probes in [`tests/`](tests/README.md):
+Real engine, headless unless noted, cloaked constructor (Conjurer), single local player with cheats. See
+`tests/README.md` for how to run the probes.
 
-| Probe | Previous version | This version |
-| --- | --- | --- |
-| `probe_scenes.lua` (headless engine, 43 checks) | 18 fail | all pass |
-| `probe_gui.lua` (graphical engine on a virtual display, 9 checks) | 1 fails | all pass |
+| Run | Checks | Failed |
+| --- | ---: | ---: |
+| Scenes for orders which never end, postponing, patrol points, delayed orders, pause, wait and manual orders, chase | 60 | 0 |
+| The same scenes with the previous version of the widget | 60 | 22 |
+| Earlier behaviour scenes (evasion, goal, postponing, leftover waits, manual orders, button) | 49 | 0 |
+| Button in the real command panel (graphical engine, Xvfb) | 9 | 0 |
+| Negative control: orders which never end are not respected (3 scenes) | 15 | 3 |
+| Negative control: no limit of evasion moves (chase) | 4 | 3 |
+| Negative control: the copy is not addressed to a command tag (delayed orders) | 4 | 2 |
+| Negative control: reordering during the manual pause (pause) | 2 | 1 |
 
-Not tested: a real match, a multiplayer game or network delay, an evasion path which is really blocked until the
-600 frame limit. The game's double wait order (used to restart a unit) is only simulated by the probe. The scenes
-use the Conjurer; the button was also looked at for a second constructor type and a commander. Stun, transport,
-morphing, retreat, the end of the game and load were not exercised by these probes.
+Not covered by any probe:
 
-The older runner `tests/rescue_run.py` with `tests/zkg_rescueprobe.lua` in the repository root was written for the
-previous version, which used wait orders. It has not been adapted or run for this version.
+- Stunned, transported and morphing constructors, the retreat order of Zero-K, the end of a game and the load with
+  many constructors. An earlier runner in the repository root exercised some of these against a previous design; it
+  was removed together with that design.
+- A real match and multiplayer. A delayed order is only simulated: the probe sends the order of the player just
+  before the first reordering order of the widget.
+- The case in which a postponing is blocked while an order is already twice in the queue.
+- Other constructor types, including commanders and flying constructors in the behaviour scenes.

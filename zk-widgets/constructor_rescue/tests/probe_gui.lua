@@ -91,6 +91,11 @@ end
 local function run()
 	wait(30)
 	for _, c in ipairs({ "cheat 1", "godmode 3", "globallos" }) do Spring.SendCommands(c) end
+	-- Cheating arrives through the network, which takes longer on a slow display.
+	for _ = 1, 600 do
+		if Spring.IsCheatingEnabled() then break end
+		coroutine.yield()
+	end
 	wait(10)
 	local rescue = false
 	for _, w in ipairs(widgetHandler.widgets) do

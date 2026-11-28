@@ -44,7 +44,11 @@ local CLEANUP_FRAMES  = 45   -- Time to catch own orders which were still in fli
 local SCAN_DEPTH      = 8    -- Queue entries searched for own commands.
 local QUEUE_DEPTH     = 64   -- Queue entries searched for a safe order and for old wait orders.
 local MAX_EVADES      = 3    -- Evasions during the same order before it is postponed or carried out anyway.
-local MAX_DEFER       = 2    -- Times one order is moved to the end of the queue.
+local MAX_DEFER       = 2    -- Times one order is postponed.
+local MAX_PER_WINDOW  = 3    -- Evasion moves of one constructor within WINDOW_FRAMES, whatever their reason.
+local WINDOW_FRAMES   = 1800
+local REST_FRAMES     = 900  -- Shortest time without evasion once that limit has been hit.
+local SWAP_FRAMES     = 900  -- Time the copy of an order brought forward may take to show up.
 local FORGET_FRAMES   = 1800 -- Quiet time after which these counts start again.
 local MAX_SPEED_PAD   = 300  -- Upper limit of the speed dependent reserve.
 local MAX_RANGE       = 1500 -- Longer weapon ranges are treated as this.
@@ -71,12 +75,19 @@ local queueCommands = {
 	[13922] = true, [13923] = true, [30101] = true, [31200] = true, [31202] = true, [31203] = true,
 	[31204] = true, [33410] = true, [33411] = true, [35000] = true, [35170] = true, [35171] = true,
 	[39734] = true, [39736] = true, [39737] = true, [39738] = true, [39739] = true, [39740] = true,
-	[39801] = true,
+	[39801] = true, [13924] = true,
 }
 
 local waitCommands = {
 	[CMD.WAIT] = true, [CMD.TIMEWAIT] = true, [CMD.GATHERWAIT] = true,
 	[CMD.SQUADWAIT] = true, [CMD.DEATHWAIT] = true,
+}
+
+-- Commands which are never finished (an attack on the ground neither, see NeverEnds). No order is ever moved
+-- behind one of them. 13922, 13923 and 13924 are the area guard and orbit commands of Zero-K.
+local endlessCommands = {
+	[CMD.GUARD] = true, [CMD.PATROL] = true, [CMD.AREA_ATTACK] = true,
+	[13922] = true, [13923] = true, [13924] = true,
 }
 
 -- Commands with a position: {x, y, z, ...} on the map or {unit or feature, ...}.
@@ -149,6 +160,8 @@ local overrides = {}  -- unitID -> true/false set with the button
 local states = {}     -- unitID -> evasion state
 local pausedUntil = {} -- unitID -> frame
 local history = {}     -- unitID -> order key -> {evades, defers, committed, last}
+local budgets = {}     -- unitID -> {frames of the latest evasion moves, restUntil}
+local swaps = {}       -- unitID -> order which is being brought forward
 local heldUntil = {}   -- unitID -> frame until which a reordered queue is left alone
 local sweptAt = {}     -- unitID -> frame of the last removal of old wait orders
 local radarTracks = {} -- enemy unitID -> {x, z, frame, moving, seen}
@@ -674,45 +687,95 @@ local function Entry(unitID, order, frame)
 	return h
 end
 
--- Moves the threatened order and those before the next safe one to the end of the queue. Nothing is dropped.
--- False if there is no safe order to bring forward, if a wait order is in the way or after MAX_DEFER times.
+local function NeverEnds(order)
+	return endlessCommands[order.id] or (order.id == CMD.ATTACK and #order.params >= 3)
+end
+
+-- True if the queue entry is a command with the same ID and parameters (map positions: x and z).
+local function SameCommand(c, swap)
+	local a, b = c.params, swap.params
+	if c.id ~= swap.id or #a ~= #b then
+		return false
+	end
+	for i = 1, #b do
+		if not (i == 2 and #b >= 3) and math.abs(a[i] - b[i]) >= 16 then
+			return false
+		end
+	end
+	return true
+end
+
+-- Second step of postponing: the original of the order brought forward is removed, but only once its copy is in
+-- the queue. If the player has replaced the queue in the meantime, the copy was never inserted and nothing is done.
+local function UpdateSwap(unitID, frame)
+	local swap = swaps[unitID]
+	local queue = sp.GetUnitCommands(unitID, QUEUE_DEPTH + 8) or {}
+	local copy, original, anchor = false, false, false
+	for i = 1, #queue do
+		local c = queue[i]
+		if c.tag == swap.original then
+			original = true
+		elseif c.tag == swap.anchor then
+			anchor = true
+		elseif not original and not swap.known[c.tag] and SameCommand(c, swap) then
+			copy = true
+		end
+	end
+	if copy and original then
+		RemoveTags(unitID, swap.stale)
+		RemoveTags(unitID, swap.tags)
+		swaps[unitID] = nil
+		Say(unitID, "postponed a threatened order and continues with a safe one.")
+	elseif not original or not anchor or frame > swap.untilFrame then
+		swaps[unitID] = nil
+	end
+end
+
+-- Brings the next safe order in front of the threatened one. Only orders in front of the first wait order and of
+-- the first order which never ends qualify, so nothing ends up behind one of those. First step: a copy of the safe
+-- order is inserted before the threatened one, addressed by its command tag. The game drops that insertion if the
+-- command is gone, so an order of the player which is still on its way (Stop, a new order) is never undone.
+-- False if there is no such order and after MAX_DEFER times.
 local function Postpone(unitID, orders, h, frame)
+	if swaps[unitID] then
+		return true -- The previous one is still on its way.
+	end
 	if h.defers >= MAX_DEFER then
 		return false
 	end
 	local safe
 	for i = 1, #orders do
 		local order = orders[i]
-		if waitCommands[order.id] then
+		if waitCommands[order.id] or NeverEnds(order) then
 			break
 		end
-		local x = OrderTarget(order)
-		if i > 1 and x and not TargetThreatened(unitID, order) then
-			safe = i
+		if i > 1 and OrderTarget(order) and not TargetThreatened(unitID, order) then
+			safe = order
 			break
 		end
 	end
 	if not safe then
 		return false
 	end
-	local tags = {}
-	for i = 1, safe - 1 do
-		for j = 1, #orders[i].tags do
-			tags[#tags + 1] = orders[i].tags[j]
-		end
+	local known = {}
+	local queue = sp.GetUnitCommands(unitID, QUEUE_DEPTH + 8) or {}
+	for i = 1, #queue do
+		known[queue[i].tag] = true
 	end
-	RemoveTags(unitID, tags)
-	for i = 1, safe - 1 do
-		local order = orders[i]
-		local params = {-1, order.id, order.opts} -- Position -1: the end of the queue.
-		for j = 1, #order.params do
-			params[#params + 1] = order.params[j]
-		end
-		sp.GiveOrderToUnit(unitID, CMD.INSERT, params, CMD.OPT_ALT)
+	local anchor = orders[1].tags[1] -- The copy goes before the helper commands of the threatened order.
+	local stale = {} -- Those helpers; the game gives new ones when the order is carried out later.
+	for i = 1, #orders[1].tags - 1 do
+		stale[i] = orders[1].tags[i]
 	end
+	local params = {anchor, safe.id, safe.opts}
+	for j = 1, #safe.params do
+		params[#params + 1] = safe.params[j]
+	end
+	sp.GiveOrderToUnit(unitID, CMD.INSERT, params, 0) -- Without ALT the first parameter is a command tag.
+	swaps[unitID] = {id = safe.id, params = safe.params, tags = safe.tags, original = safe.tags[#safe.tags],
+		stale = stale, anchor = anchor, known = known, untilFrame = frame + SWAP_FRAMES}
 	h.defers, h.evades = h.defers + 1, 0
 	heldUntil[unitID] = frame + ORDER_GAP
-	Say(unitID, "postponed a threatened order and continues with a safe one.")
 	return true
 end
 
@@ -744,14 +807,49 @@ local function Override(unitID, frame)
 	Pause(unitID, frame)
 end
 
+local function Resting(unitID, frame)
+	local b = budgets[unitID]
+	return b and frame < b.restUntil
+end
+
+-- Counts one evasion move. At most MAX_PER_WINDOW are allowed within WINDOW_FRAMES, whatever the order or the
+-- escape spot. The one which would exceed this starts a rest, during which the constructor just works.
+local function TakeEvasion(unitID, frame)
+	local b = budgets[unitID]
+	if not b then
+		b = {restUntil = 0}
+		budgets[unitID] = b
+	end
+	if frame < b.restUntil then
+		return false
+	end
+	while b[1] and frame - b[1] >= WINDOW_FRAMES do
+		table.remove(b, 1)
+	end
+	if #b >= MAX_PER_WINDOW then
+		b.restUntil = math.max(frame + REST_FRAMES, b[1] + WINDOW_FRAMES)
+		Say(unitID, "has evaded " .. MAX_PER_WINDOW .. " times within a minute and keeps working for a while.")
+		return false
+	end
+	b[#b + 1] = frame
+	return true
+end
+
 local function StartEvasion(unitID, frame)
 	local tx, ty, tz = FindDestination(unitID)
-	if not tx then
+	if not tx or not TakeEvasion(unitID, frame) then
 		return false
 	end
 	InsertMove(unitID, tx, ty, tz)
-	states[unitID] = {phase = "evading", targets = {{tx, tz}}, orderFrame = frame, confirmed = false}
+	states[unitID] = {phase = "evading", targets = {{tx, tz}}, startFrame = frame, orderFrame = frame,
+		confirmed = false}
 	return true
+end
+
+-- Ends a running evasion, the queue carries on.
+local function EndEvasion(unitID, s, found, frame)
+	RemoveOwn(unitID, found)
+	states[unitID] = {phase = "cleanup", targets = s.targets, untilFrame = frame + UPDATE_FRAMES}
 end
 
 -- The constructor is out of reach (or has arrived): let the queue carry on, with a safe order if possible.
@@ -761,13 +859,14 @@ local function FinishEvasion(unitID, s, found, frame)
 	if first and TargetThreatened(unitID, first) then
 		local h = Entry(unitID, first, frame)
 		h.last = frame
-		if not h.committed and not Postpone(unitID, orders, h, frame) and found.movePos then
-			-- Nothing safer to do: finish the way out first. A new threat counts as the next evasion.
+		-- The queue is not reordered during the pause after a manual order.
+		local paused = frame < (pausedUntil[unitID] or 0)
+		if not h.committed and (paused or not Postpone(unitID, orders, h, frame)) and found.movePos then
+			-- Nothing else to do: finish the way out first. A new threat counts as the next evasion.
 			return
 		end
 	end
-	RemoveOwn(unitID, found)
-	states[unitID] = {phase = "cleanup", targets = s.targets, untilFrame = frame + UPDATE_FRAMES}
+	EndEvasion(unitID, s, found, frame)
 end
 
 local function UpdateEvading(unitID, s, frame)
@@ -796,10 +895,10 @@ local function UpdateEvading(unitID, s, frame)
 		return
 	end
 
-	if frame - s.orderFrame > MOVE_TIMEOUT then
-		-- The way out cannot be finished: never keep the queue waiting for it.
-		RemoveOwn(unitID, found)
-		states[unitID] = {phase = "cleanup", targets = s.targets, untilFrame = frame + UPDATE_FRAMES}
+	if frame - s.startFrame > MOVE_TIMEOUT then
+		-- The way out cannot be finished (a new escape spot does not restart this time): never keep the queue
+		-- waiting for it.
+		EndEvasion(unitID, s, found, frame)
 		return
 	end
 
@@ -820,6 +919,10 @@ local function UpdateEvading(unitID, s, frame)
 		end
 		local tx, ty, tz = FindDestination(unitID)
 		if tx and (not found.movePos or math.abs(tx - target[1]) > 64 or math.abs(tz - target[2]) > 64) then
+			if not TakeEvasion(unitID, frame) then
+				EndEvasion(unitID, s, found, frame)
+				return
+			end
 			InsertMove(unitID, tx, ty, tz)
 			RemoveOwn(unitID, found)
 			s.targets = {target, {tx, tz}}
@@ -837,7 +940,8 @@ local function UpdateEvading(unitID, s, frame)
 end
 
 local function UpdateWorking(unitID, frame)
-	if frame < (pausedUntil[unitID] or 0) or frame < (heldUntil[unitID] or 0) or not CanBeOrdered(unitID) then
+	if frame < (pausedUntil[unitID] or 0) or frame < (heldUntil[unitID] or 0) or Resting(unitID, frame)
+		or not CanBeOrdered(unitID) then
 		return
 	end
 	local x, _, z = sp.GetUnitPosition(unitID)
@@ -878,10 +982,17 @@ end
 
 local function UpdateUnit(unitID, frame)
 	RemoveOldWaits(unitID, frame)
+	if swaps[unitID] then
+		if Blocked(unitID) then
+			swaps[unitID].untilFrame = frame + SWAP_FRAMES
+		else
+			UpdateSwap(unitID, frame)
+		end
+	end
 	local s = states[unitID]
 	if s and Blocked(unitID) then
 		-- Nothing is ordered now; the time limits start again afterwards.
-		s.orderFrame = frame
+		s.startFrame, s.orderFrame = frame, frame
 		if sp.GetUnitTransporter(unitID) then
 			widget:UnitLoaded(unitID)
 		end
@@ -925,6 +1036,8 @@ local function Forget(unitID)
 	states[unitID] = nil
 	pausedUntil[unitID] = nil
 	history[unitID] = nil
+	budgets[unitID] = nil
+	swaps[unitID] = nil
 	heldUntil[unitID] = nil
 	sweptAt[unitID] = nil
 	checkedAt[unitID] = nil
@@ -946,6 +1059,7 @@ end
 local function Reset()
 	builders, commanders, overrides, states, pausedUntil, radarTracks = {}, {}, {}, {}, {}, {}
 	history, heldUntil, sweptAt, checkedAt = {}, {}, {}, {}
+	budgets, swaps = {}, {}
 	roster, rosterPos, cursor, enemyCount = {}, {}, 0, 0
 	myTeamID = sp.GetMyTeamID()
 	active = MayAct()
@@ -967,6 +1081,10 @@ local function CancelAll()
 	local frame = sp.GetGameFrame()
 	for unitID in pairs(states) do
 		Cancel(unitID, frame, true)
+	end
+	-- Do not leave an order in the queue twice.
+	for unitID in pairs(swaps) do
+		UpdateSwap(unitID, frame)
 	end
 end
 
@@ -1066,10 +1184,11 @@ local function Inherit(oldID, newID)
 	overrides[newID] = overrides[oldID]
 	pausedUntil[newID] = pausedUntil[oldID]
 	history[newID] = history[oldID]
+	budgets[newID] = budgets[oldID]
 	local s = states[oldID]
 	if s then
 		-- The command tags are new, so the orders have to show up again.
-		s.confirmed, s.orderFrame = false, frame
+		s.confirmed, s.startFrame, s.orderFrame = false, frame, frame
 		if s.phase == "cleanup" then
 			s.inFlight, s.untilFrame = true, frame + CLEANUP_FRAMES
 		end
@@ -1186,6 +1305,7 @@ function widget:CommandNotify(cmdID, cmdParams, cmdOptions)
 				overrides[unitID] = not allOn
 				pausedUntil[unitID] = nil
 				history[unitID] = nil
+				budgets[unitID] = nil
 				if allOn then
 					Cancel(unitID, frame)
 				end
