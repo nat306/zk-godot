@@ -148,6 +148,7 @@ func _build(m: Dictionary) -> bool:
 		material.shader = preload("res://view/terrain_pbr.gdshader")
 		var light: Dictionary = m.get("light") if m.get("light") is Dictionary else {}
 		var towards := _sun_dir(light)
+		layers = layers.duplicate()  # the cached dictionary stays as loaded
 		layers["sun_flat"] = Vector2(towards.x, towards.z).normalized()
 	for key in layers:
 		material.set_shader_parameter(key, layers[key])

@@ -6,7 +6,7 @@ const Shapes := preload("res://view/shapes.gd")
 const GroundDetail := preload("res://view/ground_detail.gd")
 const Nanoframe := preload("res://view/nanoframe.gd")
 const TEAM_SHADER := preload("res://view/team_unit.gdshader")
-const LAYERS := 1 | 2  # Ebene 2: eigenes Fuehrungslicht nur fuer Einheiten (world_view.gd)
+const LAYERS := 2  # units only on layer 2: own key light (world_view.gd), no scorch decals (effects.gd)
 const SIZE := 48.0  # Masse des eigenen Laeufers aus Primitiven (vor Skalierung)
 
 static var meshes := {}     # Teamfarbe -> {"body": Mesh, "leg": Mesh}
