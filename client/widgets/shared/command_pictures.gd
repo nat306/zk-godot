@@ -4,7 +4,9 @@
 # Mapping: Zero-K v1.14.10.3 LuaUI/Configs/integral_menu_config.lua (commandDisplayConfig), action names from
 # LuaRules/Gadgets (cmdDesc "action", lower case); "techup" from Configs/ModCommands/tech_up.lua.
 
-const PICTURES := {"rawmove": "bold/move", "move": "bold/move", "fight": "bold/fight", "patrol": "bold/patrol",
+const PICTURES := {
+	"setferry": "bold/ferry", "setfirezone": "bold/capture", "cancelfirezone": "bold/stop",
+	"rawmove": "bold/move", "move": "bold/move", "fight": "bold/fight", "patrol": "bold/patrol",
 	"attack": "bold/attack", "stop": "bold/cancel", "repair": "bold/repair", "reclaim": "bold/reclaim",
 	"resurrect": "bold/resurrect", "guard": "bold/guard", "areaguard": "bold/guard", "wait": "bold/wait",
 	"manualfire": "bold/dgun", "airmanualfire": "bold/dgun", "areaattack": "bold/areaattack", "areamex": "bold/mex",

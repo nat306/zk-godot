@@ -150,6 +150,14 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 
 `havens` (optional): the retreat zones, `{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}`. `radius` in elmos (Zero-K `retreatZoneRadius`), `pos` is `[x, z]` on the map, at most 64 zones: those of the own alliance, for a spectator those of all teams, as Zero-K keeps them in team rules params (`LuaRules/Gadgets/cmd_retreat.lua`, Zero-K v1.14.10.3). Missing: no zone. The bridge sends `game` again whenever the zones change. A zone is placed, and removed by placing inside it, with the widget command `sethaven` (ID 10001) of `command_descs` through `cmd`.
 
+`ferry` (optional): the state of the Zero-K widget "Ferry Points" (`LuaUI/Widgets/cmd_ferry_points.lua`). `routes` (at most 32) lists finished routes with `path` (`[x, z]` places: start, waypoints, end) and the number of assigned `transports`; `pending` is the route being placed (`path` without end); `moving` the point being moved with `links` (its up to two neighbours) and `start` (it is the start). Empty parts are missing. A route is placed with the widget command `setferry` (ID 11000) through `cmd` with `params` `[x, y, z]`; `"params":[]` with `"right":true` discards the route being placed (the right press of the Zero-K widget).
+
+`firezones` (optional): the state of "Newton Firezone" (`cmd_newton_firezone.lua`). `zones` (at most 32) with `rect` `[x1, z1, x2, z2]`, `color` (`[r, g, b]`, 0 to 1) and `newtons` (unit IDs, at most 64); `landings` (at most 32) are the predicted landing places `[x, z]` of thrown units. Commands: `setfirezone` (ID 10283) with `params` `[x1, y1, z1, x2, y2, z2]`, `cancelfirezone` (ID 10284) without. Both fields are read from the widgets in the engine, for the player of the bridge only; the bridge sends `game` again whenever they change.
+
+```json
+{"protocol_version":6,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"ferry":{"routes":[{"path":[[1000,1200],[1800,1300]],"transports":1}],"pending":{"path":[[2000,2000]]}},"firezones":{"zones":[{"rect":[3000,3000,3400,3200],"color":[1,0,0],"newtons":[412]}],"landings":[[3100,3100]]}}
+```
+
 Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
 
 ```json

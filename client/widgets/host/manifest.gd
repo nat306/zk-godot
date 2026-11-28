@@ -27,6 +27,8 @@ const SLOTS := {
 	"camera": Control.PRESET_TOP_RIGHT,
 	"retreat": Control.PRESET_TOP_RIGHT,
 	"behaviour": Control.PRESET_TOP_RIGHT,
+	"ferry": Control.PRESET_TOP_RIGHT,
+	"firezone": Control.PRESET_TOP_RIGHT,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

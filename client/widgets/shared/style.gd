@@ -177,6 +177,14 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 			line.call([-0.95, 0.0, -0.5, -0.45, 0.0, -0.58, 0.5, -0.45, 0.95, 0.0, 0.5, 0.45, 0.0, 0.58, -0.5, 0.45, -0.95, 0.0])
 			canvas.draw_circle(at, r * 0.22, color)
 			line.call([-0.7, 0.8, 0.7, -0.8])
+		"ferry":  # two places and the way between them
+			canvas.draw_arc(p.call(-0.55, 0.45), r * 0.3, 0.0, TAU, 16, color, w, true)
+			canvas.draw_arc(p.call(0.55, -0.45), r * 0.3, 0.0, TAU, 16, color, w, true)
+			line.call([-0.3, 0.2, 0.3, -0.2])
+		"firezone":  # area with a target cross
+			line.call([-0.8, -0.8, 0.8, -0.8, 0.8, 0.8, -0.8, 0.8, -0.8, -0.8])
+			line.call([-0.35, 0.0, 0.35, 0.0])
+			line.call([0.0, -0.35, 0.0, 0.35])
 		"retreat":  # Pfeil zurueck
 			line.call([0.7, 0.75, 0.7, -0.3, -0.35, -0.3])
 			poly.call([-0.9, -0.3, -0.25, -0.8, -0.25, 0.2])

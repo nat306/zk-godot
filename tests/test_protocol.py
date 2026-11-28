@@ -121,6 +121,34 @@ def check_havens(v):
             and all(isinstance(z, dict) and set(z) == {"team", "pos"} and number(z["team"]) and isinstance(z["pos"], list)
                     and len(z["pos"]) == 2 and all(map(number, z["pos"])) for z in v["zones"]))
 
+def check_places(v, least, most):
+    return (isinstance(v, list) and least <= len(v) <= most and all(isinstance(p, list) and len(p) == 2
+            and all(isinstance(n, NUM) and not isinstance(n, bool) for n in p) for p in v))
+
+def check_ferry(v):
+    if not isinstance(v, dict) or not v or set(v) - {"routes", "pending", "moving"}:
+        return False
+    routes = v.get("routes")
+    if "routes" in v and not (isinstance(routes, list) and 0 < len(routes) <= 32 and all(
+            set(r) == {"path", "transports"} and check_places(r["path"], 1, 66) and is_count(r["transports"])
+            for r in routes)):
+        return False
+    if "pending" in v and not (set(v["pending"]) == {"path"} and check_places(v["pending"]["path"], 1, 66)):
+        return False
+    return "moving" not in v or (set(v["moving"]) == {"links", "start"} and check_places(v["moving"]["links"], 0, 2)
+                                 and isinstance(v["moving"]["start"], bool))
+
+def check_firezones(v):
+    if not isinstance(v, dict) or not v or set(v) - {"zones", "landings"}:
+        return False
+    zones = v.get("zones")
+    if "zones" in v and not (isinstance(zones, list) and 0 < len(zones) <= 32 and all(
+            set(z) == {"rect", "color", "newtons"} and len(z["rect"]) == 4 and len(z["color"]) == 3
+            and all(0 <= c <= 1 for c in z["color"]) and len(z["newtons"]) <= 64 and all(map(is_count, z["newtons"]))
+            for z in zones)):
+        return False
+    return "landings" not in v or check_places(v["landings"], 1, 32)
+
 def check_start(msg):
     """game.start: only before the match; countdown exactly with its stage; waiting never empty."""
     v = msg["start"]
@@ -173,6 +201,8 @@ def check(msg, name):
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
         if "start" in msg and not check_start(msg): errs.append("%s: start" % name)
         if "havens" in msg and not check_havens(msg["havens"]): errs.append("%s: havens" % name)
+        if "ferry" in msg and not check_ferry(msg["ferry"]): errs.append("%s: ferry" % name)
+        if "firezones" in msg and not check_firezones(msg["firezones"]): errs.append("%s: firezones" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)

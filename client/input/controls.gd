@@ -40,7 +40,12 @@ const ALT_LINES := ["attack", "manualfire", "airmanualfire", "unloadunits", "set
 const MOVEMENT := ["move", "fight", "patrol", "unloadunits", "jump", "placebeacon"]
 # Map target commands of the catalog the client can aim (besides area commands).
 const TARGET_ORDERS := ["jump", "placebeacon", "manualfire", "airmanualfire", "settarget", "settargetcircle",
-	"sethaven"]  # retreat zone (ZK widget command of gui_havens.lua, widgets/retreat)
+	"sethaven",  # retreat zone (ZK widget command of gui_havens.lua, widgets/retreat)
+	"setferry", "setfirezone"]  # ZK cmd_ferry_points.lua, cmd_newton_firezone.lua (widgets/ferry, widgets/firezone)
+# Target commands dragged as a rectangle: params x1, y1, z1, x2, y2, z2 (the ZK widget reads nothing else).
+const RECT_ORDERS := ["setfirezone"]
+# Commands whose ZK widget discards a half-made entry on a right press: cancelling sends it with "right".
+const DISCARD_ORDERS := ["setferry"]
 # Keys shared by several commands (zk_keys.lua): the first one the selection offers starts.
 const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "placebeacon"],  # D
 	"settargetcircle": ["settargetcircle", "resurrect"]}  # T
@@ -224,6 +229,14 @@ func start_order(type: String) -> void:
 	shift_kept = false
 	mode_changed.emit()
 
+# Cancelled by the player (right button, cancel key).
+func _abort_mode() -> void:
+	if order in DISCARD_ORDERS:
+		var entry := _target_entry(order)
+		if not entry.is_empty():
+			commands.cmd(entry["id"], [], false, {"right": true})
+	cancel_mode()
+
 func start_build(def: String) -> void:
 	if not state.can_command() or commands.builders(def, false).is_empty():
 		return
@@ -316,7 +329,7 @@ func _key(action: String, event: InputEventKey) -> void:
 			if not drag.is_empty():
 				cancel_drag()
 			elif order != "" or placement.active():
-				cancel_mode()
+				_abort_mode()
 			else:
 				state.select([])
 		"buildfacing_inc":
@@ -368,6 +381,10 @@ func _left(event: InputEventMouseButton) -> void:
 			_place(event.position, event.shift_pressed, _meta(event))
 	elif _line_order(event.alt_pressed) and _ground(event.position) != null:
 		_start_drag(event, order, false)
+	elif order in RECT_ORDERS:
+		if _ground(event.position) != null:
+			_start_drag(event, "rect", false)
+			drag["order"] = order
 	elif order != "" and not _area_entry(order).is_empty() and _ground(event.position) != null:
 		_start_drag(event, "area", false)
 		drag["order"] = order
@@ -540,7 +557,7 @@ func _right(event: InputEventMouseButton) -> void:
 		if order != "" and option("right_line") and _line_order(true) and _ground(at) != null:
 			_start_drag(event, order, true)
 		else:
-			cancel_mode()
+			_abort_mode()
 		return
 	if state.selected.is_empty():
 		return
@@ -706,7 +723,7 @@ func _finish_drag(at: Vector2, end, picked: int, shift: bool) -> void:
 	var meta: bool = done["meta"]
 	var ctrl: bool = done["ctrl"]
 	var long: bool = done["dragged"] and Formation.length(done["line"]) >= Formation.MIN_LENGTH
-	var is_line: bool = not done["type"] in ["build", "area"]
+	var is_line: bool = not done["type"] in ["build", "area", "rect"]
 	if is_line and (long or not done["sent"].is_empty()):
 		view.formation.release()
 	cancel_drag()
@@ -718,6 +735,15 @@ func _finish_drag(at: Vector2, end, picked: int, shift: bool) -> void:
 			_place_row(row, meta)
 		else:
 			_place(at if done["dragged"] and not shift else done["at"], shift, meta)
+	elif done["type"] == "rect":
+		var corners := _corners(done)
+		var entry := _target_entry(done["order"])
+		if corners.size() == 2 and not entry.is_empty() and commands.cmd(entry["id"],
+				[corners[0].x, corners[0].y, corners[0].z, corners[1].x, corners[1].y, corners[1].z], shift,
+				{"alt": done["alt"], "ctrl": done["ctrl"], "meta": meta}) != "":
+			follow_start = false
+			if not shift:
+				cancel_mode()
 	elif done["type"] == "area":
 		if circle.is_empty():
 			_target(done["at"], shift, meta, done)
@@ -796,6 +822,12 @@ func _circle() -> Dictionary:
 	var center: Vector3 = drag["point"]
 	return {"center": center, "radius": Vector2(end.x - center.x, end.z - center.z).length()}
 
+# Both ground corners of a dragged rectangle, empty without a drag.
+func _corners(gesture: Dictionary) -> Array:
+	if not gesture["dragged"] or gesture["point"] == null or gesture["line"].is_empty():
+		return []
+	return [gesture["point"], gesture["line"][-1]]
+
 # Alle Plaetze anhaengen (die Reihe gibt es nur mit Shift), der Bauauftrag bleibt gewaehlt.
 func _place_row(row: Array, meta: bool) -> void:
 	if meta:
@@ -812,6 +844,13 @@ func _show_line() -> void:
 	var circle := _circle()
 	if not circle.is_empty():
 		view.formation.show_circle(circle["center"], circle["radius"], drag["order"], view.mark_scale())
+		return
+	if not drag.is_empty() and drag["type"] == "rect":
+		var corners := _corners(drag)
+		if corners.is_empty():
+			view.formation.clear()
+		else:
+			view.formation.show_rect(corners[0], corners[1], "attack", view.mark_scale())
 		return
 	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] or drag["line"].size() < 2:
 		view.formation.clear()
@@ -857,7 +896,7 @@ func _show_jump() -> void:
 
 # Line of the running gesture for the minimap: {"line", "targets", "type"}, empty without one.
 func dragged_line() -> Dictionary:
-	if drag.is_empty() or drag["type"] in ["build", "area"] or not drag["dragged"] or not view.formation.visible:
+	if drag.is_empty() or drag["type"] in ["build", "area", "rect"] or not drag["dragged"] or not view.formation.visible:
 		return {}
 	return {"line": drag["line"], "targets": view.formation.points, "type": drag["type"]}
 

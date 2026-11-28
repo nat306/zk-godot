@@ -10,6 +10,7 @@ const STEP := 12.0
 const LIFT := 3.0
 const DOT := 10.0        # Aussenradius eines Zielrings
 const MIN_DOT := 0.35    # kleinster Massstab dichter Ringe
+const RECT_STEPS := 16
 const CIRCLE_STEPS := 64
 const FADE_RATE := 2.0   # alpha per second after release
 const ALPHA := 0.75
@@ -59,6 +60,16 @@ func show_line(line: Array, targets: Array, type: String, mark_scale: float, sty
 	else:
 		ribbon.clear_surfaces()
 	visible = true
+
+# Outline of a dragged rectangle command over the terrain.
+func show_rect(from: Vector3, to: Vector3, type: String, mark_scale: float) -> void:
+	var corners := [from, Vector3(to.x, from.y, from.z), to, Vector3(from.x, to.y, to.z), from]
+	var rim := []
+	for i in 4:
+		for step in RECT_STEPS:
+			rim.append(corners[i].lerp(corners[i + 1], float(step) / RECT_STEPS))
+	rim.append(from)
+	show_line(rim, [], type, mark_scale)
 
 # Kreis eines gezogenen Flaechenbefehls: Rand ueber dem Gelaende, Ring in der Mitte.
 func show_circle(center: Vector3, radius: float, type: String, mark_scale: float) -> void:
