@@ -5,7 +5,10 @@ extends RefCounted
 
 const MAX_MANIFEST := 1024 * 1024
 const MAX_HEIGHTS_SIDE := 4097
-const MAX_DDS := 96 * 1024 * 1024  # the colour texture of a 20x20 map has about 70 MB
+# Colour texture, both as in tools/zk_assets/maps.py: 16384 pixels per side (a 32x32 map) is the largest texture of
+# the target GPUs and of a square Godot image; MAX_DDS is that DXT1 texture with all mip levels.
+const MAX_DDS_SIDE := 16384
+const MAX_DDS := 178957112
 const MAX_GLTF := 4 * 1024 * 1024
 const MAX_ICON := 512 * 1024  # same limit as tools/zk_assets/icons.py
 const MAX_ICON_SIDE := 512
@@ -94,7 +97,7 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 	var image: Image = null
 	if path.get_extension().to_lower() == "dds":
 		var bytes := _read_bytes(path, MAX_DDS)
-		if bytes.size() > 128:
+		if bytes.size() > 128 and _dds_fits(bytes):
 			image = Image.new()
 			if image.load_dds_from_buffer(bytes) != OK:
 				image = null
@@ -108,6 +111,14 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 	var tex := ImageTexture.create_from_image(image)
 	textures[path] = tex
 	return tex
+
+# Height and width in the DDS header: checked before decoding, which allocates what the header claims.
+static func _dds_fits(bytes: PackedByteArray) -> bool:
+	for at in [12, 16]:
+		var side := bytes.decode_u32(at)
+		if side < 1 or side > MAX_DDS_SIDE:
+			return false
+	return true
 
 # Build picture (group "builds", name = defid) or command icon ("commands", path without suffix); else null.
 func icon(group: String, name: String) -> Texture2D:

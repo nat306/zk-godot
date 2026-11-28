@@ -22,10 +22,13 @@ TOOL = "tools/zk_assets/maps.py"
 VERSION = 2          # raise when the output of a map changes: earlier results are then converted again
 DRAW_RADIUS = 40.0   # elmos, radius of a metal spot painted by the client
 RESERVE_GB = 10.0
-MAP_ESTIMATE = 200 * 1024 * 1024  # more than the assets of the largest map
+MAP_ESTIMATE = 256 * 1024 * 1024  # more than the assets of the largest map (32x32: about 210 MiB)
 MAX_MANIFEST = 1024 * 1024  # as in client/view/external_assets.gd
 MAX_ENTRY = 64 * 1024       # manifest bytes of one map (the largest real one needs about 10 KB)
-MAX_DDS = 96 * 1024 * 1024  # colour texture; as in client/view/external_assets.gd
+# Colour texture, both as in client/view/external_assets.gd: 16384 pixels per side (a 32x32 map) is the largest
+# texture of the target GPUs and of a square Godot image; MAX_DDS is that DXT1 texture with all mip levels.
+MAX_TEXTURE_SIDE = 16384
+MAX_DDS = 178957112
 MAX_HEIGHT = 1e5            # elmos above or below zero
 MAP_SECONDS = 900
 MAX_MEMORY = 4 * 1024 ** 3
@@ -140,7 +143,8 @@ def convert_map(arc, name, key, site_author, record, game):
     smf_name = mapdata.smf_path(arc, found["smf"])
     data = arc.read(smf_name, 256 * 1024 * 1024)
     m = smf.parse_smf(data)
-    if dds_size(m["mapx"] * 8, m["mapy"] * 8) > MAX_DDS:  # known before the costly part
+    width, height = m["mapx"] * 8, m["mapy"] * 8  # pixels of the colour texture
+    if max(width, height) > MAX_TEXTURE_SIDE or dds_size(width, height) > MAX_DDS:  # known before the costly part
         raise ValueError("map of %dx%d squares is too large for the client" % (m["mapx"], m["mapy"]))
     # Heights in the settings override those of the SMF header.
     for field, k in (("min", "min"), ("max", "max")):
