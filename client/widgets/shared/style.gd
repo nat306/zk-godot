@@ -204,6 +204,10 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 			line.call([-0.8, 0.75, 0.8, 0.75])
 			line.call([0.0, -0.85, 0.0, 0.2])
 			poly.call([-0.45, -0.05, 0.45, -0.05, 0.0, 0.5])
+		"avoid_aa":  # flight path around a gun
+			canvas.draw_circle(p.call(0.0, 0.5), r * 0.3, color)
+			canvas.draw_arc(p.call(0.0, 0.5), r * 0.82, PI, TAU - 0.15, 24, color, w, true)
+			poly.call([0.84, 0.92, 0.46, 0.28, 1.12, 0.22])
 		"state":
 			canvas.draw_arc(at, r * 0.66, 0.0, TAU, 28, color, w, true)
 			canvas.draw_circle(at, r * 0.26, color)

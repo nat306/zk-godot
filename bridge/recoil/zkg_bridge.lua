@@ -1122,6 +1122,389 @@ local function restoreSelection()
   if mirrored then applySelection(ownUnits(mirrored)) end
 end
 
+----------------------------------------------------------------------------
+-- Avoid anti air (ZKG-121)
+----------------------------------------------------------------------------
+-- Unit behaviour with its own state button on every own aircraft: while it is on, the unit is steered around
+-- known enemy anti-air by a move order of its own in front of its queue; the player's orders stay. Adapted from
+-- the player's LuaUI widget "Owl Anti-Air Avoidance" (unit_owl_air_defence.lua, author "Local widget", no licence
+-- statement), which did this for the Owl only. Default on for the Owl, off for every other aircraft.
+-- Everything lives in the one table Avoid (the main chunk is close to Lua's limit of 200 locals).
+-- Only Avoid.insertMove and Avoid.removeMove give orders. They are automatic orders of this behaviour, not
+-- commands of the client, so they do not go through CommandNotify; tests/test_widget_rules.py (W12) pins what they
+-- give and who calls them.
+local Avoid = {
+  ID = 39815, -- command ID of the state button, unused by the game
+  ACTION = "avoidantiair",
+  ORIGINAL = "Owl Anti-Air Avoidance", -- the player's widget this replaces
+  DEFAULT_ON = { planescout = true },
+  EDGE = 32, BUFFER = 250, LOOK_AHEAD = 650, UPDATE_FRAMES = 9,
+  ARRIVAL_FRAMES = 90, -- how long our move may take to show up in the queue (network games)
+  DETOUR_LENGTHS = { 360, 660, 960 },
+  choice = {}, -- unitID -> true or false once the player used the button
+  ranges = {}, -- unitDefID -> anti-air ring
+  threats = {}, -- unitID -> known enemy anti-air
+  detours = {}, -- unitID -> our move order
+  failed = {}, -- call-in name -> error already reported
+}
+
+-- Commands whose single parameter is a unit (reclaim and resurrect: or a feature) instead of a position.
+Avoid.TARGET_COMMANDS = {}
+for _, name in ipairs({ "ATTACK", "GUARD", "REPAIR", "RECLAIM", "RESURRECT", "CAPTURE", "LOAD_UNITS",
+  "MANUALFIRE" }) do
+  if CMD[name] then Avoid.TARGET_COMMANDS[CMD[name]] = true end
+end
+Avoid.TARGET_COMMANDS[33410] = true -- Zero-K REARM: the air pad
+-- Area commands restricted to one unit type send { target, x, y, z, radius }.
+Avoid.AREA_ON_TARGET = {}
+for _, name in ipairs({ "ATTACK", "REPAIR", "RECLAIM", "RESURRECT", "CAPTURE", "LOAD_UNITS" }) do
+  if CMD[name] then Avoid.AREA_ON_TARGET[CMD[name]] = true end
+end
+
+-- Aircraft the player controls. Drones are steered by their carrier.
+function Avoid.isAircraft(unitDefID)
+  local ud = unitDefID and UnitDefs[unitDefID]
+  return ud ~= nil and ud.canFly and not (ud.customParams and ud.customParams.is_drone) and true or false
+end
+
+function Avoid.enabled(unitID, unitDefID)
+  local choice = Avoid.choice[unitID]
+  if choice ~= nil then return choice end
+  return Avoid.DEFAULT_ON[UnitDefs[unitDefID].name] or false
+end
+
+function Avoid.init()
+  for id, unit in pairs(UnitDefs) do
+    local range = 0
+    for _, weapon in ipairs(unit.weapons or {}) do
+      local def, targets = WeaponDefs[weapon.weaponDef], weapon.onlyTargets
+      if def and targets and (targets.fixedwing or targets.vtol)
+          and (not def.canAttackGround or not (targets.land or targets.surface or targets.turret)) then
+        range = math.max(range, def.range or 0)
+      end
+    end
+    if range > 0 then
+      local padding = Avoid.BUFFER + ((unit.canFly and unit.speed / 2) or 0)
+      local radius = range + padding
+      Avoid.ranges[id] = { radius = radius, radiusSq = radius * radius, static = unit.isImmobile }
+    end
+  end
+end
+
+-- The command queue exposes only the current destination, not the flight arc.
+-- Allow for turning, then limit look-ahead to the part needing a decision now.
+function Avoid.pathClear(x, z, tx, tz)
+  local dx, dz = tx - x, tz - z
+  local lengthSq = dx * dx + dz * dz
+  for _, threat in pairs(Avoid.threats) do
+    local ox, oz = x - threat.x, z - threat.z
+    local along = ox * dx + oz * dz
+    local startSq = ox * ox + oz * oz
+    if startSq < threat.radiusSq then
+      -- If AA appeared around us, an outward leg may start inside the ring.
+      if along < 0 or lengthSq < 1 then return false end
+    elseif lengthSq > 0 then
+      local t = math.max(0, math.min(1, -along / lengthSq))
+      local cx, cz = ox + dx * t, oz + dz * t
+      if cx * cx + cz * cz < threat.radiusSq then return false end
+    end
+  end
+  return true
+end
+
+function Avoid.findDetour(x, z, tx, tz, vx, vz)
+  local angle = math.atan2(tz - z, tx - x)
+  local speed = math.sqrt(vx * vx + vz * vz)
+  local bestX, bestZ, best
+  for _, distance in ipairs(Avoid.DETOUR_LENGTHS) do
+    for step = 0, 23 do
+      local heading = angle + step * math.pi / 12
+      local dx, dz = math.cos(heading), math.sin(heading)
+      local nx = math.floor(x + dx * distance + 0.5)
+      local nz = math.floor(z + dz * distance + 0.5)
+      if nx >= Avoid.EDGE and nx <= Game.mapSizeX - Avoid.EDGE and nz >= Avoid.EDGE
+          and nz <= Game.mapSizeZ - Avoid.EDGE and Avoid.pathClear(x, z, nx, nz) then
+        local gx, gz = tx - nx, tz - nz
+        local turn = speed > 0 and (1 - (dx * vx + dz * vz) / speed) or 0
+        local cost = distance + math.sqrt(gx * gx + gz * gz) + 160 * turn
+        for _, threat in pairs(Avoid.threats) do
+          local ox, oz = x - threat.x, z - threat.z
+          if ox * ox + oz * oz < threat.radiusSq then
+            local ex, ez = nx - threat.x, nz - threat.z
+            cost = cost + 3 * math.max(0, threat.radius - math.sqrt(ex * ex + ez * ez))
+          end
+        end
+        if not best or cost < best then
+          bestX, bestZ, best = nx, nz, cost
+        end
+      end
+    end
+  end
+  return bestX, bestZ
+end
+
+-- Anti-air seen in line of sight; mobile ones are followed on radar, structures are remembered in the fog until
+-- their place is seen without them.
+function Avoid.updateThreats()
+  local seen = {}
+  local gaia = Spring.GetGaiaTeamID()
+  for _, id in ipairs(Spring.GetAllUnits()) do
+    local def = Avoid.ranges[Spring.GetUnitDefID(id)]
+    local previous = Avoid.threats[id]
+    local enemyTeam = (def or previous) and Spring.GetUnitTeam(id)
+    if enemyTeam and enemyTeam ~= gaia and not Spring.AreTeamsAllied(Avoid.team, enemyTeam) then
+      local los = Spring.GetUnitLosState(id, Avoid.ally)
+      if los and los.los and def then
+        local x, y, z = Spring.GetUnitPosition(id)
+        if x then
+          local threat = Avoid.threats[id] or {}
+          threat.x, threat.y, threat.z = x, y, z
+          threat.radius, threat.radiusSq, threat.static = def.radius, def.radiusSq, def.static
+          Avoid.threats[id] = threat
+          seen[id] = true
+        end
+      elseif los and los.radar and previous and not previous.static then
+        local x, y, z = Spring.GetUnitPosition(id)
+        if x then
+          previous.x, previous.y, previous.z = x, y, z
+          seen[id] = true
+        end
+      end
+    end
+  end
+  for id, threat in pairs(Avoid.threats) do
+    if not seen[id] and (not threat.static or Spring.IsPosInLos(threat.x, threat.y, threat.z, Avoid.ally)) then
+      Avoid.threats[id] = nil
+    end
+  end
+end
+
+-- Where a command leads, from GetUnitCurrentCommand's values: cmdID, options, tag, parameters.
+-- Returns cmdID, options, tag, x, z; x and z are nil if the command names no place that is known.
+function Avoid.destination(...)
+  local cmd, opts, tag, p1, p2, p3, p4 = ...
+  local count = select("#", ...) - 3
+  local x, z, _
+  if count == 5 and Avoid.AREA_ON_TARGET[cmd] then
+    x, z = p2, p4
+  elseif count >= 3 then
+    x, z = p1, p3
+  elseif count == 1 and Avoid.TARGET_COMMANDS[cmd] then
+    -- The parameter is a unit or feature ID, not a coordinate. Nothing known about it: nil.
+    if p1 < Game.maxUnits then
+      x, _, z = Spring.GetUnitPosition(p1)
+    else
+      x, _, z = Spring.GetFeaturePosition(p1 - Game.maxUnits)
+    end
+  end
+  return cmd, opts, tag, x, z
+end
+
+function Avoid.command(unitID, index)
+  return Avoid.destination(Spring.GetUnitCurrentCommand(unitID, index))
+end
+
+function Avoid.isOwnMove(planned, cmd, opts, tag, x, z)
+  local internal = CMD.OPT_INTERNAL
+  return planned and cmd == CMD.MOVE and tag and x == planned.x and z == planned.z
+    and opts and opts % (2 * internal) >= internal
+    and (not planned.tag or planned.tag == tag)
+end
+
+function Avoid.insertMove(unitID, x, z)
+  return Spring.GiveOrderToUnit(unitID, CMD.INSERT,
+    { 0, CMD.MOVE, CMD.OPT_INTERNAL, x, Spring.GetGroundHeight(x, z), z }, CMD.OPT_ALT)
+end
+
+function Avoid.removeMove(unitID, tag)
+  Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+end
+
+-- Command tag of our move wherever it is in the queue: a front insert of the player puts it behind his order.
+function Avoid.findOwn(unitID, planned)
+  local index = 1
+  while true do
+    local cmd, opts, tag, x, z = Avoid.command(unitID, index)
+    if not cmd then return end
+    if Avoid.isOwnMove(planned, cmd, opts, tag, x, z) then return tag end
+    index = index + 1
+  end
+end
+
+function Avoid.takeBack(unitID, planned)
+  local tag = Avoid.findOwn(unitID, planned)
+  if tag then Avoid.removeMove(unitID, tag) end
+  return tag ~= nil
+end
+
+function Avoid.steer(unitID, frame)
+  local x, _, z = Spring.GetUnitPosition(unitID)
+  if not x then return end
+  local vx, _, vz = Spring.GetUnitVelocity(unitID)
+  if not vx then return end
+
+  local cmd, opts, tag, tx, tz = Avoid.command(unitID)
+  local planned = Avoid.detours[unitID]
+  local own = Avoid.isOwnMove(planned, cmd, opts, tag, tx, tz)
+  if own then
+    planned.tag = tag
+    if Avoid.pathClear(x, z, tx, tz) then return end
+    _, _, _, tx, tz = Avoid.command(unitID, 2)
+  elseif planned then
+    -- Not in front: take it back. Never seen so far: it is still on its way, do not give a second one.
+    if not Avoid.takeBack(unitID, planned) and not planned.tag
+        and frame - planned.sent < Avoid.ARRIVAL_FRAMES then
+      return
+    end
+    Avoid.detours[unitID] = nil
+  end
+
+  if not (tx and tz) then tx, tz = x + vx * 60, z + vz * 60 end
+  local dx, dz = tx - x, tz - z
+  local scale = math.min(1, Avoid.LOOK_AHEAD / math.max(1, math.sqrt(dx * dx + dz * dz)))
+  if Avoid.pathClear(x, z, x + vx * 42, z + vz * 42)
+      and Avoid.pathClear(x, z, x + dx * scale, z + dz * scale) then
+    if own then
+      Avoid.removeMove(unitID, tag)
+      Avoid.detours[unitID] = nil
+    end
+    return
+  end
+
+  local nx, nz = Avoid.findDetour(x, z, tx, tz, vx, vz)
+  if not nx then return end
+  if own then Avoid.removeMove(unitID, tag) end
+  if Avoid.insertMove(unitID, nx, nz) then
+    Avoid.detours[unitID] = { x = nx, z = nz, sent = frame }
+  end
+end
+
+-- Takes our move order back. It may not have reached the queue yet, so it is looked for during the next frames.
+function Avoid.release(unitID, frame)
+  local planned = Avoid.detours[unitID]
+  if not planned then return end
+  if Avoid.takeBack(unitID, planned) then
+    Avoid.detours[unitID] = nil
+  else
+    planned.release = planned.release or frame + Avoid.ARRIVAL_FRAMES
+  end
+end
+
+function Avoid.set(unitID, on)
+  Avoid.choice[unitID] = on
+  if on then
+    if Avoid.detours[unitID] then Avoid.detours[unitID].release = nil end
+  else
+    Avoid.release(unitID, Spring.GetGameFrame())
+  end
+end
+
+function Avoid.selectedAircraft()
+  local team, list = ownTeam(), {}
+  for _, unitID in ipairs(Spring.GetSelectedUnits()) do
+    if team and isOwnAlive(unitID, team) and Avoid.isAircraft(Spring.GetUnitDefID(unitID)) then
+      list[#list + 1] = unitID
+    end
+  end
+  return list
+end
+
+-- The state button: value of the first selected aircraft, "mixed" if they differ (as for unit states).
+function Avoid.commandsChanged()
+  local first, mixed
+  for _, unitID in ipairs(Avoid.selectedAircraft()) do
+    local on = Avoid.enabled(unitID, Spring.GetUnitDefID(unitID))
+    if first == nil then first = on elseif on ~= first then mixed = true end
+  end
+  if first == nil then return end
+  local list = widgetHandler.customCommands
+  list[#list + 1] = { id = Avoid.ID, type = CMDTYPE.ICON_MODE, name = "Avoid anti air", action = Avoid.ACTION,
+    tooltip = "Steer around known enemy anti-air", params = { first and 1 or 0, "Off", "On" }, mixed = mixed }
+end
+
+function Avoid.commandNotify(cmdID, params)
+  if cmdID ~= Avoid.ID then return false end
+  local value = params and params[1]
+  if value == 0 or value == 1 then
+    for _, unitID in ipairs(Avoid.selectedAircraft()) do Avoid.set(unitID, value == 1) end
+    Spring.ForceLayoutUpdate()
+  end
+  return true
+end
+
+-- The player's original widget would steer the Owls a second time and ignore the button.
+function Avoid.retireOriginal()
+  local widget = widgetHandler.FindWidget and widgetHandler:FindWidget(Avoid.ORIGINAL)
+  if widget then
+    Spring.Echo("ZKG Bridge: widget \"" .. Avoid.ORIGINAL .. "\" removed, the bridge does this itself")
+    widgetHandler:RemoveWidget(widget)
+  end
+end
+
+function Avoid.gameFrame(frame)
+  -- The arrival of our move is noted in every frame: an order of the player may remove it again before the next
+  -- steering, which must not take that for a move still on its way.
+  for unitID, planned in pairs(Avoid.detours) do
+    if not planned.tag then planned.tag = Avoid.findOwn(unitID, planned) end
+  end
+  if frame % Avoid.UPDATE_FRAMES ~= 0 then return end
+  Avoid.retireOriginal()
+  local team, ally = ownTeam(), Spring.GetMyAllyTeamID()
+  if Spring.IsReplay() then team = nil end
+  if team ~= Avoid.team or ally ~= Avoid.ally then
+    Avoid.threats, Avoid.detours = {}, {}
+    Avoid.team, Avoid.ally = team, ally
+  end
+  if not team then return end
+  for unitID, planned in pairs(Avoid.detours) do
+    if planned.release then
+      if frame > planned.release then Avoid.detours[unitID] = nil else Avoid.release(unitID, frame) end
+    end
+  end
+  -- Anti-air is noted all the time, so that a button switched on later knows what was seen before.
+  Avoid.updateThreats()
+  -- Without known anti-air and without a move of ours there is nothing to steer.
+  if not next(Avoid.threats) and not next(Avoid.detours) then return end
+  for _, unitID in ipairs(Spring.GetTeamUnits(team) or {}) do
+    local defID = Spring.GetUnitDefID(unitID)
+    if Avoid.isAircraft(defID) and Avoid.enabled(unitID, defID) and not Spring.GetUnitTransporter(unitID)
+        and not select(3, Spring.GetUnitIsStunned(unitID)) then -- third value: still being built
+      Avoid.steer(unitID, frame)
+    end
+  end
+end
+
+-- Destroyed or taken away: the ID may be used again.
+function Avoid.forget(unitID)
+  Avoid.taken(unitID)
+  Avoid.threats[unitID] = nil
+end
+
+-- Another team has the unit now. Anti-air which went from one enemy to another stays known (updateThreats).
+function Avoid.taken(unitID)
+  Avoid.choice[unitID], Avoid.detours[unitID] = nil, nil
+end
+
+function Avoid.shutdown()
+  local team = ownTeam()
+  if not team then return end
+  for unitID, planned in pairs(Avoid.detours) do
+    if Spring.GetUnitTeam(unitID) == team then Avoid.takeBack(unitID, planned) end
+  end
+  Avoid.detours = {}
+end
+
+-- An error must not reach the widget handler: it would remove the whole bridge. Reported once per call-in.
+function Avoid.guarded(name, ...)
+  local ok, result = pcall(Avoid[name], ...)
+  if ok then return result end
+  if not Avoid.failed[name] then
+    Avoid.failed[name] = true
+    Spring.Echo("ZKG Bridge: avoid anti air, " .. name .. " failed: " .. tostring(result))
+  end
+  return false
+end
+
 local CMD_TYPE_NAMES = {}
 for name, value in pairs(CMDTYPE or {}) do
   if type(name) == "string" and type(value) == "number" then CMD_TYPE_NAMES[value] = name:lower() end
@@ -1209,6 +1592,7 @@ local function collectDescs(units)
       if not byID[desc.id] then
         local e = entry(desc, "widget")
         if not desc.disabled then e.units = units end
+        e.mixed = desc.mixed -- a widget state button reports differing units itself
       end
     end
   end
@@ -2083,7 +2467,24 @@ function widget:GameSetup(label, ready, playerStates)
   end
 end
 
+function widget:CommandsChanged()
+  Avoid.guarded("commandsChanged")
+end
+
+function widget:CommandNotify(cmdID, params)
+  return Avoid.guarded("commandNotify", cmdID, params)
+end
+
+function widget:GameFrame(frame)
+  Avoid.guarded("gameFrame", frame)
+end
+
+function widget:UnitTaken(unitID)
+  Avoid.guarded("taken", unitID)
+end
+
 function widget:Initialize()
+  Avoid.guarded("init")
   Spring.Echo("ZKG Bridge: Befehlsweg ueber widgetHandler:CommandNotify "
     .. (widgetHandler.CommandNotify and "aktiv" or "FEHLT, Befehle gehen an den Widgets vorbei"))
 end
@@ -2096,6 +2497,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   sensing.values[unitID] = nil -- die ID kann neu vergeben werden
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
+  Avoid.guarded("forget", unitID)
 end
 
 -- Beide Call-ins liefert das Zero-K-Gadget "Explosion and muzzle fire events".
@@ -2108,5 +2510,6 @@ function widget:VisibleExplosion(px, py, pz, weaponID, ownerID)
 end
 
 function widget:Shutdown()
+  Avoid.guarded("shutdown")
   closeClient()
 end

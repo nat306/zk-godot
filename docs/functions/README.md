@@ -24,7 +24,7 @@ Maintainable list of every single function from the Zero-K inventory (`ablage/do
   - `widget button`: a Zero-K widget adds the button; the bridge calls `CommandNotify` and Godot needs its own button list.
   - `unclear`: not determined yet; the note must give the reason.
 - **Status**:
-  - `done`: complete and proven by a test (currently no row).
+  - `done`: complete and proven by a test.
   - `partial`: something of the function is in the Godot client or the bridge; the note says what is there, tested or missing.
   - `open`: nothing of the function is implemented in Godot or the bridge, or nothing of it is proven (for example behaviour that only the real engine could show).
   - `dropped`: only with user approval.
@@ -50,7 +50,7 @@ The check script holds fixed lists, so that changes show up in review:
 
 - `EXPECTED`: the row IDs per section. A missing or additional row fails; change it together with the list.
 - `EVIDENCE`: the partial and done rows, each with the only evidence it may cite. Every other row is open or dropped. Register a row there when something of it is implemented, with a test for exactly the rows it proves.
-- `DONE`: the done rows (empty). A done row needs a test.
+- `DONE`: the done rows. A done row needs a test.
 - `ASKED`: the open rows that wait for a user decision about dropping.
 - `APPROVED` and `APPROVAL`: rows the user agreed to drop and the exact wording. Extend only after a real user decision.
 
@@ -62,6 +62,8 @@ The check script holds fixed lists, so that changes show up in review:
 - Target command rows (`G0-A-014`, `-025`, `-052`, `-074`, `-079`, `G0-027`, `G0-028`, `G6-017`) were compared on the ZKG-130 branch with `client/targets_test.gd`: headless with a mock bridge. `tests/couple_run.py targets` (headless real engine, ZKG-130) additionally covers jump, load and unload, manual fire on the ground and from the air, area reclaim, area resurrect and area mex; area guard and set target did not run on the real engine.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
+
+- Rows `NUT-005` to `NUT-008` (ZKG-121) take their status from `tests/couple_run.py avoid` (headless real engine, run by `tests/test_avoid.py` when the engine is given).
 
 How the rows were checked:
 
@@ -84,8 +86,8 @@ How the rows were checked:
 | G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
-| User widgets (ZKG-121/122) | 8 | 0 | 0 | 8 | 0 |
-| **Total** | **575** | **0** | **164** | **392** | **19** |
+| User widgets (ZKG-121/122) | 8 | 2 | 2 | 4 | 0 |
+| **Total** | **575** | **2** | **166** | **388** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

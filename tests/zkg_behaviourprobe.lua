@@ -79,6 +79,17 @@ local function report(frame, id, name, x, y, z)
     #manual > 0 and table.concat(manual, ",") or "-", tostring(Spring.GetUnitRulesParam(id, "noammo") or 0)))
 end
 
+-- First commands of the queue as command:options:parameters, for tests/avoid_check.py.
+local function queue(frame, id)
+  local list = {}
+  for i = 1, 6 do
+    local command = { Spring.GetUnitCurrentCommand(id, i) }
+    if not command[1] then break end
+    list[#list + 1] = command[1] .. ":" .. command[2] .. ":" .. table.concat(command, ",", 4)
+  end
+  Spring.Echo(string.format("ZKGB q frame=%d id=%d q=%s", frame, id, table.concat(list, ";")))
+end
+
 function widget:GameFrame(frame)
   if frame % 15 ~= 0 then return end
   if not cheated then
@@ -142,6 +153,7 @@ function widget:GameFrame(frame)
       local x, y, z = Spring.GetUnitPosition(id)
       report(frame, id, name, x, y, z)
     elseif not name:match("^dyn") then
+      if scene.queues then queue(frame, id) end
       local x, y, z = Spring.GetUnitPosition(id)
       local s = Spring.GetUnitStates(id) or {}
       Spring.Echo(string.format(
