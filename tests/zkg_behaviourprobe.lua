@@ -9,6 +9,7 @@ end
 -- Never use in a game installation.
 local scene = VFS.Include("zkg_scene.lua", nil, VFS.RAW)
 local cheated, spawnedOwn, spawnedTargets = false, false, false
+local removed, spawnedLate = false, false
 
 local function commanderThere()
   for _, id in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID())) do
@@ -127,6 +128,32 @@ function widget:GameFrame(frame)
     end
     return
   end
+  -- Scene "gadgets" (tests/gadgets_check.py): the counter run removes Zero-K gadgets once asked to, which the
+  -- gadget handler allows with cheats; afterwards an extractor appears beside a metal spot.
+  if not removed and VFS.FileExists("zkg_disable.flag", VFS.RAW) and Spring.IsCheatingEnabled() then
+    removed = true
+    for _, name in ipairs(scene.gadgets or {}) do
+      Spring.SendCommands("luarules disablegadget " .. name)
+      Spring.Echo("ZKGB disabled gadget " .. name)
+    end
+    return
+  end
+  if scene.mex and not spawnedLate and VFS.FileExists("zkg_late.flag", VFS.RAW) then
+    spawnedLate = true
+    local best, bx, bz
+    for i = 1, Spring.GetGameRulesParam("mex_count") or 0 do
+      local x, z = Spring.GetGameRulesParam("mex_x" .. i), Spring.GetGameRulesParam("mex_z" .. i)
+      local d = (x - scene.mex.x) ^ 2 + (z - scene.mex.z) ^ 2
+      if not best or d < best then best, bx, bz = d, x, z end
+    end
+    if best then
+      Spring.Echo(string.format("ZKGB mexspot x=%d z=%d", bx, bz))
+      spawn({ { "staticmex", bx + scene.mex.offset, bz } }, Spring.GetMyTeamID())
+    end
+  end
+  if scene.extra and cheated then -- metal and energy must not limit what is judged
+    Spring.SendCommands("atm")
+  end
   if scene.report then
     if scene.wrecks then
       -- Wrecks come from real units: "give" of a feature yields only one feature in this engine.
@@ -167,13 +194,27 @@ function widget:GameFrame(frame)
       local hp, maxhp = Spring.GetUnitHealth(id)
       local aim = Spring.GetUnitRulesParam(id, "target_type") == 2 and Spring.GetUnitRulesParam(id, "target_id")
       local _, _, tag = Spring.GetUnitCurrentCommand(id)
+      local more = ""
+      if scene.extra then
+        local ud = UnitDefs[Spring.GetUnitDefID(id)]
+        local ready = ud.weapons[1] and Spring.GetUnitWeaponState(id, 1, "reloadState")
+        local kind, weaponAim -- the unit the first weapon aims at (target type 1), 0 without one
+        if ud.weapons[1] then
+          local a, _, c = Spring.GetUnitWeaponTarget(id, 1)
+          kind, weaponAim = a, c
+        end
+        more = string.format(" weapon=%s aim=%s autoland=%s noammo=%s income=%s", tostring(ready or 0),
+          tostring(kind == 1 and weaponAim or 0), tostring(s.autoland),
+          tostring(Spring.GetUnitRulesParam(id, "noammo") or 0),
+          tostring((Spring.GetUnitRulesParam(id, "mexIncome"))))
+      end
       Spring.Echo(string.format(
         "ZKGB s frame=%d id=%d def=%s x=%.0f z=%.0f alt=%.0f cloaked=%s active=%s firestate=%s movestate=%s repeat=%s jumping=%s hp=%.3f target=%s tag=%s retreat=%s reload=%s",
         frame, id, name, x, z, y - Spring.GetGroundHeight(x, z), tostring(Spring.GetUnitIsCloaked(id)),
         tostring(s.active), tostring(s.firestate), tostring(s.movestate), tostring(s["repeat"]),
         tostring(Spring.GetUnitRulesParam(id, "is_jumping") or 0),
         (hp or 0) / (maxhp or 1), tostring(aim or nil), tostring(tag), tostring((Spring.GetUnitRulesParam(id, "retreat"))),
-        tostring((Spring.GetUnitRulesParam(id, "jumpReload"))))) -- no value if unset
+        tostring((Spring.GetUnitRulesParam(id, "jumpReload")))) .. more) -- no value if unset
     end
   end
 end

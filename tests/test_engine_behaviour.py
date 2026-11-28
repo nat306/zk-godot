@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Unit behaviour of Zero-K on the real engine, one test per behaviour: tests/couple_run.py behaviour with the scenes
-basic, orders (tests/behaviour_check.py) and units (tests/units_check.py), each also as counter run. The commands
-come from the test through the bridge, in the form the client sends them; the Godot client is not in the loop.
+basic, orders (tests/behaviour_check.py), units (tests/units_check.py) and gadgets (tests/gadgets_check.py), each
+also as counter run. The commands come from the test through the bridge, in the form the client sends them; the
+Godot client is not in the loop.
 
 A behaviour passes when the run says "works" and its counter run (--no-commands, --no-zone for the retreat zone,
---without-widgets for what a Zero-K widget does) says "no effect"; "untestable" fails. The test_gap_* tests pin
-behaviour that does not happen yet.
+--without-widgets for what a Zero-K widget does, --without-gadgets for what a Zero-K gadget does) says
+"no effect"; "untestable" fails. The test_gap_* tests pin behaviour that does not happen yet.
 
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
-keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about
-11 minutes; with GODOT two more through the client.
+keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Ten engine runs, about
+14 minutes; with GODOT two more through the client.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
@@ -103,6 +104,43 @@ class BehaviourTest(unittest.TestCase):
     def test_move_state(self):
         self.proven("basic", "move_state_hold")
         self.proven("basic", "move_state_roam")
+
+    # scene gadgets
+    def test_move_and_build_order_become_raw_moves(self):
+        self.proven("gadgets", "raw_move", "--without-gadgets")
+        self.proven("gadgets", "raw_build", "--without-gadgets")
+
+    def test_constructors_assist_their_factory(self):
+        self.proven("gadgets", "factory_guard_ground", "--without-gadgets")
+        self.proven("gadgets", "factory_guard_air", "--without-gadgets")
+        self.proven("gadgets", "factory_guard_scope", "--without-gadgets")
+
+    def test_factory_passes_its_set_target_on(self):
+        self.proven("gadgets", "factory_target", "--without-gadgets")
+
+    def test_bait_levels_hold_fire_on_cheap_targets(self):
+        self.proven("gadgets", "bait", "--without-gadgets")
+
+    def test_dont_fire_at_radar(self):
+        self.proven("gadgets", "dont_fire_radar", "--without-gadgets")
+
+    def test_jumps_to_one_point_are_spread(self):
+        self.proven("gadgets", "jump_spread", "--without-gadgets")
+
+    def test_new_aircraft_inherit_land_state(self):
+        self.proven("gadgets", "air_parents", "--without-gadgets")
+
+    def test_extractor_snaps_to_metal_spot(self):
+        self.proven("gadgets", "mex_snap", "--without-gadgets")
+
+    def test_capture_changes_owner(self):
+        self.proven("gadgets", "capture", "--without-gadgets")
+
+    def test_area_cloak(self):
+        self.proven("gadgets", "cloak_shield", "--without-gadgets")
+
+    def test_empty_bomber_rearms(self):
+        self.proven("gadgets", "bomber_rearm", "--without-gadgets")
 
     # scene units
     def test_wait(self):
@@ -237,6 +275,63 @@ class ProvenRuleTest(unittest.TestCase):
         judged = [name for names in units_check.COUNTERS.values() for name in names]
         self.assertEqual(sorted(judged), sorted(set(units_check.RESULTS) - units_check.GAPS))
 
+    def test_every_result_of_gadgets_is_proven_against_the_counter_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import gadgets_check
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            calls = re.findall(r'self\.proven\("gadgets", "(\w+)", "(--[a-z-]+)"\)', f.read())
+        self.assertEqual({counter for _, counter in calls}, set(gadgets_check.COUNTERS))
+        self.assertEqual(sorted(name for name, _ in calls), sorted(gadgets_check.RESULTS))
+        self.assertEqual(gadgets_check.COUNTERS["--without-gadgets"], set(gadgets_check.RESULTS))
+
+
+class GadgetsProofTest(unittest.TestCase):
+    """What tests/gadgets_check.py takes as proof that something held back could have happened, on made-up samples."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import gadgets_check
+        self.check = gadgets_check
+
+    def samples(self, frames, firestate="2"):
+        return [{"frame": str(f), "firestate": firestate} for f in frames]
+
+    def test_actor_that_lived_in_the_wanted_state_throughout(self):
+        rows = self.samples(range(0, 601, 15))
+        self.assertTrue(self.check.lasted(rows, 100, 500, firestate="2"))
+
+    def test_hold_fire_death_or_silence_is_no_proof(self):
+        held_once = self.samples(range(0, 601, 15))
+        held_once[20]["firestate"] = "0"
+        for name, rows in (("hold fire", self.samples(range(0, 601, 15), "0")), ("hold fire once", held_once),
+                           ("dies before the end", self.samples(range(0, 391, 15))),
+                           ("gap", self.samples(list(range(0, 201, 15)) + list(range(300, 601, 15)))),
+                           ("appears late", self.samples(range(300, 601, 15))), ("never seen", [])):
+            with self.subTest(name):
+                self.assertFalse(self.check.lasted(rows, 100, 500, firestate="2"))
+
+    def test_a_unit_that_moved_is_not_in_place(self):
+        rows = [{"frame": str(f), "x": x, "z": "7"} for f, x in ((0, "1"), (100, "5"), (115, "5"), (130, "5"))]
+        self.assertTrue(self.check.in_place(rows, 100))  # what it did before does not count
+        self.assertFalse(self.check.in_place(rows, 0))
+        for field in ("x", "z"):
+            with self.subTest(field):
+                self.assertFalse(self.check.in_place(rows + [dict(rows[-1], frame="145", **{field: "6"})], 100))
+        self.assertFalse(self.check.in_place(rows, 200))  # never seen
+
+    def test_gap_between_the_latest_samples(self):
+        rows = [{"x": "0", "z": "0"}, {"x": "10", "z": "20"}]
+        self.assertEqual(self.check.gap(rows, [{"x": "13", "z": "24"}]), 5)
+        self.assertIsNone(self.check.gap(rows, []))
+        self.assertIsNone(self.check.gap([], rows))
+
+    def test_touchdown_is_the_first_sample_after_the_flight(self):
+        rows = [{"jumping": j, "x": str(x), "z": "0"} for j, x in (("0", 0), ("1", 50), ("1", 90), ("0", 110),
+                                                                  ("0", 300))]
+        self.assertEqual(self.check.touchdown(rows, (100, 0)), 10)
+        self.assertIsNone(self.check.touchdown(rows[:3], (100, 0)))  # ends in the air
+        self.assertIsNone(self.check.touchdown(rows[:1], (100, 0)))  # never flew
+
 
 class HarnessTest(unittest.TestCase):
     def test_default_port_is_not_the_one_of_the_game(self):
@@ -284,6 +379,31 @@ class HarnessTest(unittest.TestCase):
                 starter.communicate()
                 if pid and alive(pid):
                     os.kill(pid, signal.SIGKILL)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "couple_run.py needs Linux")
+    def test_gadgets_gives_no_result_when_the_engine_dies_at_the_start(self):
+        """Scene gadgets with a stand-in engine that reports a running game and then ends."""
+        with tempfile.TemporaryDirectory() as base:
+            with mock.patch.dict(os.environ):
+                os.environ.pop("ZKG_TEST_PORT", None)
+                number = port()
+            engine = os.path.join(base, "spring-headless")
+            with open(engine, "w") as f:
+                f.write("#!%s\nimport socket\ns = socket.create_connection(('127.0.0.1', %s), 30)\n"
+                        "s.sendall(b'{\"protocol_version\": 6, \"msg\": \"game\", \"phase\": \"running\"}\\n')\n"
+                        "s.close()\n" % (sys.executable, number))
+            os.chmod(engine, 0o755)
+            out = os.path.join(base, "out")
+            done = subprocess.run(
+                [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "behaviour", "--scene",
+                 "gadgets", "--engine", base, "--data", base, "--out", out, "--port", number, "--timeout", "60"],
+                capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(out, "test.log")) as f:
+                log = f.read()
+            self.assertIn("BROKEN AssertionError('Bridge getrennt", log)
+            self.assertNotIn("RESULT", log)
+            self.assertIn("SUMMARY functions=0 works=0", log)
 
 
 def alive(pid):

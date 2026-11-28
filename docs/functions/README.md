@@ -67,6 +67,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `NUT-001` to `NUT-004` (ZKG-122) take their status from `tests/test_camera.py` (headless client with mock start data). The start data itself (`hello.ally_starts`) was checked with `tests/couple_run.py startpos` and `pause` (headless real engine); the client was not run against the real engine.
 - Rows `G1-037` and `G1-065-1` (ZKG-154) take their status from `tests/couple_run.py gestures` (real client headless, real engine, with counter run).
 - Rows citing `tests/test_engine_behaviour.py` (ZKG-153: orders and states, retreat, queue rules and unit behaviour widgets) take their status from `tests/couple_run.py behaviour` with the scenes `basic`, `orders` and `units` on the headless real engine against NullAI, each with a counter run. The test sends the orders through the bridge in the form the client sends them; the Godot client was not in the loop, so a `via bridge` row stays `partial` and only `runs itself` rows are `done`. Notes of `open` rows that start with "Real engine" record what was seen there (a gap, or a Zero-K command that works although neither Godot nor the bridge holds anything of the function, as with the retreat zones `G0-A-001`, `G0-008` and `G1-017`).
+- Rows of ZKG-157 (`G0` gadget behaviour) cite the same module and take their status from the scene `gadgets` with its counter run `--without-gadgets` (the gadgets behind the results removed). State buttons and orders go through the bridge; units, targets and the extractor of `G0-109` are spawned by the test probe, which also keeps metal and energy filled.
 
 How the rows were checked:
 
@@ -84,13 +85,13 @@ How the rows were checked:
 | --- | --- | --- | --- | --- | --- |
 | G0 commands (part A) | 91 | 0 | 43 | 48 | 0 |
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
-| G0 gadgets | 185 | 0 | 44 | 141 | 0 |
+| G0 gadgets | 185 | 2 | 55 | 128 | 0 |
 | G1 unit behaviour | 102 | 3 | 49 | 50 | 0 |
 | G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **9** | **183** | **364** | **19** |
+| **Total** | **575** | **11** | **194** | **351** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 
