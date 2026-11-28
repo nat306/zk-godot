@@ -1832,7 +1832,7 @@ local function pressShift()
   local widget = widgetHandler.FindWidget and widgetHandler:FindWidget("Guard Remove")
   if not (widget and widget.KeyPress) then return end
   local ok, err = pcall(widget.KeyPress, widget, 304, { shift = true }, false) -- 304: KEYSYMS.LSHIFT (keysym.lua)
-  if not ok then Spring.Echo("ZKG Bridge: KeyPress-Fehler: " .. tostring(err)) end
+  if not ok then Spring.Echo("ZKG Bridge: KeyPress error: " .. tostring(err)) end
 end
 
 -- ZK "Wanted Speed" (unit_wanted_speed.lua) and the single unload of the engine have no command button:

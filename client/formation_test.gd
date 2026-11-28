@@ -45,6 +45,7 @@ func _run() -> void:
 	_pacing()
 	await _large_group()
 	await _orders()
+	await _gestures()
 	await _clicks_and_cancel()
 	await _single()
 	await _build_row()
@@ -362,6 +363,36 @@ func _orders() -> void:
 	await _click(spot, RIGHT)
 	_check(sent.size() == before and controls.order == "", "right click with right_line: cancels")
 	_setting("right_line", false)
+
+# Ctrl movement goes as rawmove with ctrl (the game keeps the formation); a Shift press is reported once.
+func _gestures() -> void:
+	var group := _army().slice(0, 3)
+	state.select(group)
+	await _frames()
+	var spot := Vector3(2400, 0, 2300)
+	await _look(spot, 1500.0)
+	commands.shift_pressed = false
+	var before := sent.size()
+	await _click(_screen_of(spot), RIGHT, {"ctrl": true})
+	var list := _without_speed(before)
+	_check(list.size() == 1 and list[0]["type"] == "cmd" and list[0]["cmd"] == 31109 and list[0]["ctrl"] == true \
+		and list[0]["units"] == group and not list[0].has("shift_press"),
+		"Ctrl right click: one rawmove command with ctrl for the group")
+	var marks := group.map(func(id): return state.orders[id][-1]["target"])
+	_check(marks[0] != marks[1] and marks[1] != marks[2], "formation markers differ per unit")
+	_hold(KEY_SHIFT, true)
+	before = sent.size()
+	await _click(_screen_of(spot), RIGHT, {"shift": true})
+	await _click(_screen_of(spot), RIGHT, {"shift": true})
+	_hold(KEY_SHIFT, false)
+	list = _without_speed(before)
+	_check(list.size() == 2 and list[0]["type"] == "move" and list[0].get("shift_press") == true \
+		and not list[1].has("shift_press"), "only the first command after a Shift press reports it")
+	await _key(KEY_S)
+
+# Commands since "from" without the "Wanted Speed" message that follows a movement click.
+func _without_speed(from: int) -> Array:
+	return sent.slice(from).filter(func(m): return m.get("cmd") != 38825)
 
 func _clicks_and_cancel() -> void:
 	var group := _army().slice(0, 60)
