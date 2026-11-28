@@ -2,7 +2,7 @@
 """Limits of the client for textures: at the limit loads, over it is rejected, and of the DDS format only the
 file the converter writes passes (client/host_test/map_limits_run.gd, headless, no bridge). The files are
 generated here, without Zero-K; the largest case needs about 600 MB of memory and 600 MB of temporary disk
-space (7 GB where files cannot be sparse). The rejected cases run under a memory cap.
+space (3 GB where files cannot be sparse). The rejected cases run under a memory cap.
 Godot: environment variable GODOT or `godot` in PATH. Run: python3 tests/test_map_limits.py"""
 import json, os, shutil, struct, subprocess, sys, tempfile, threading, unittest
 
@@ -72,6 +72,9 @@ def dds_cases():
         "volume_dx10": small_dds(16384, 16384, size=156, depth=100000, fourcc=b"DX10", caps2=0x200000, dx10=(4, 1)),
         "mip_count": small_dds(mips=0xFFFFFFFF), "rgba8_no_data": rgba8_without_data(),
         "cube_no_data": small_dds(16384, 16384, mips=1, caps2=0xFE00)})
+    # A side of zero with header and length to match (mip chain 4, 2, 1): only the lower side bound rejects it.
+    for name, at in (("no_width", 16), ("no_height", 12)):
+        bad[name] = patched(patched(patched(dds(4, 4), at, 0), 20, 0), 28, 3)
     return {name + ".dds": data for name, data in bad.items()}
 
 
@@ -118,11 +121,12 @@ def make_fixture(root):
                     "zero_width.png": claiming(0, 1), "zero_height.png": claiming(1, 0),
                     "magic.png": b"x" + png(1, 1)[1:], "short.png": png(1, 1)[:32],
                     # A good 1x1 image in a format the converter never writes: only PNG and DDS are read.
-                    "other.tga": struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, 1, 1, 24, 0) + bytes(3)})
+                    "other.bmp": struct.pack("<2sIII", b"BM", 58, 0, 54)
+                    + struct.pack("<IiiHHIIiiII", 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes(4)})
     for name, data in hostile.items():
         write(root, name, data)
-    for name in ("huge.dds", "huge.png"):  # good headers, 3 GB long: must not even be read
-        write(root, name, dds(4, 4) if name.endswith("dds") else png(1, 1), 3 << 30)
+    for name in ("huge.dds", "huge.png"):  # good headers, 1 GiB long: reading them would pass the peak
+        write(root, name, dds(4, 4) if name.endswith("dds") else png(1, 1), 1 << 30)
     hostile.update({"huge.dds": None, "huge.png": None})
 
     for name, cases in (("limits", limits), ("hostile", {n: REJECTED for n in hostile})):
