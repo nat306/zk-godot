@@ -4,6 +4,7 @@ Third-party assets for the **private prototype**; remove or clarify per file bef
 
 - `original/`: unchanged files from Zero-K v1.14.10.3 (rapid) and the map archive Red Comet.
 - `original/.../unitpics/` and `luaui/images/commands/`: all build pictures and command icons (PNG only), unchanged; licence according to the package's `legal.txt` GPL-2.0+ or Public Domain unless otherwise specified (the package names no exception and no per-file author for these two folders).
+- `original/ambientcg/`: photo-scanned ground layers from [ambientCG](https://ambientcg.com) (CC0 1.0), unchanged colour, normal (OpenGL) and height files of the 1K JPG sets Ground054 (dust), Gravel022 (gravel), Rock023 (bedrock) and Rock029 (cliffs); used by `client/view/ground_layers.gd`. `convert.py` does not produce them: keep the folder and its rows in `HERKUNFT.csv` when regenerating.
 - `abgeleitet/`: output of `tools/zk_assets/convert.py` (glTF 2.0, PNG, DDS, raw heights).
 - `manifest.json`: defid -> model, maps with heights, textures, light from the SMD and `spots` ([x, z, radius] in elmos: metal patches painted into the map texture), `icons` with `dir`, `builds` (defid -> build picture per `buildPic`, predefined commanders via chassis and skin) and `commands` (lower-case path below `commands/` without suffix -> file).
 

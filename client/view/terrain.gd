@@ -6,6 +6,8 @@ extends Node3D
 
 const Decor := preload("res://view/decor.gd")
 const GroundDetail := preload("res://view/ground_detail.gd")
+const GroundLayers := preload("res://view/ground_layers.gd")
+const Graphics := preload("res://view/graphics.gd")
 const CHUNK := 64        # Felder je Block und Achse
 const MAX_SPOTS := 128   # as in terrain.gdshader (matchmaker maps have up to 82 spots)
 # Profil der Felskante vom Kartenrand nach unten: [Versatz nach aussen, Tiefe, Zerklueftung] in Elmos.
@@ -138,7 +140,17 @@ func _build(m: Dictionary) -> bool:
 	grid = Vector2i(int(h["width"]), int(h["height"]))
 	step = map_size.x / (grid.x - 1)
 	var material := ShaderMaterial.new()
-	material.shader = preload("res://view/terrain.gdshader")
+	# Textured ground from medium upwards; low and installations without the layers keep the procedural one.
+	var layers := GroundLayers.textures(assets.root) if Graphics.tier() > 0 else {}
+	if layers.is_empty():
+		material.shader = preload("res://view/terrain.gdshader")
+	else:
+		material.shader = preload("res://view/terrain_pbr.gdshader")
+		var light: Dictionary = m.get("light") if m.get("light") is Dictionary else {}
+		var towards := _sun_dir(light)
+		layers["sun_flat"] = Vector2(towards.x, towards.z).normalized()
+	for key in layers:
+		material.set_shader_parameter(key, layers[key])
 	material.set_shader_parameter("color_tex", color)
 	material.set_shader_parameter("normal_tex", normal)
 	material.set_shader_parameter("map_size", map_size)
@@ -293,43 +305,56 @@ func _spots(v) -> PackedVector4Array:
 	return out
 
 # Licht und Himmel nach SMD; Karten mit VoidWater liegen im All.
+# Grading on top of it: a low, near-neutral key light, cool shadows, nebula coloured back light and haze.
 func _map_look(light: Dictionary) -> void:
-	var dir := _vec(light.get("SunDir"), Vector3(1, 0.7, 2)).normalized()
-	sun.look_at_from_position(Vector3.ZERO, -dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
-	sun.light_color = _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lightened(0.15)
-	sun.light_energy = 1.95
+	set_sun(_sun_dir(light), _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lerp(Color(1.0, 0.95, 0.9), 0.85))
+	sun.light_energy = 2.0
+	sun.light_angular_distance = Graphics.pick(0.0, 0.0, 0.0, 0.8)  # soft penumbra for stills
 	var nebula := _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6))
-	fill.look_at_from_position(Vector3.ZERO, Vector3(dir.x, -0.35, dir.z).normalized(), Vector3.UP)
-	fill.light_color = nebula.lerp(Color(0.55, 0.7, 1.0), 0.55)
-	fill.light_energy = 0.55
-	fill.light_specular = 0.6
+	fill.light_color = nebula.lerp(Color(0.4, 0.62, 1.0), 0.65)
+	fill.light_energy = 0.42
+	fill.light_specular = 0.8
 	var sky_material := ShaderMaterial.new()
 	sky_material.shader = preload("res://view/space_sky.gdshader")
 	sky_material.set_shader_parameter("nebula_a", _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6)))
 	sky_material.set_shader_parameter("nebula_b", _color(light.get("CloudColor"), Color(0.85, 0.6, 0.8)))
 	var sky := Sky.new()
 	sky.sky_material = sky_material
-	sky.radiance_size = Sky.RADIANCE_SIZE_64
+	sky.radiance_size = Sky.RADIANCE_SIZE_128
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	environment.background_mode = Environment.BG_SKY
 	environment.sky = sky
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	# Aufhellung etwas neutraler als die SMD-Werte: Schattenseiten bleiben lesbar statt rotbraun zu versinken.
 	environment.ambient_light_color = _color(light.get("GroundAmbientColor"), Color(0.75, 0.75, 0.75)).lerp(
-		Color(0.62, 0.64, 0.80), 0.5)
-	environment.ambient_light_energy = 0.65
+		Color(0.54, 0.57, 0.64), 0.85)
+	environment.ambient_light_energy = 0.55
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	var fog := _color(light.get("FogColor"), Color(0.7, 0.6, 0.6))
 	environment.fog_enabled = true
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
 	# Dunst in den Farben von Nebel und Himmel: Tiefe nach hinten, Ferne nicht flach.
-	environment.fog_light_color = fog.lerp(nebula, 0.35).darkened(0.45)
+	environment.fog_light_color = fog.lerp(nebula, 0.5).darkened(0.35)
+	environment.fog_sun_scatter = 0.25
 	environment.fog_depth_begin = 1800.0
 	environment.fog_depth_end = 11000.0
-	environment.fog_depth_curve = 1.6
-	environment.fog_density = 0.45
+	environment.fog_depth_curve = 1.4
+	environment.fog_density = 0.55
 	environment.fog_sky_affect = 0.0
 	_post()
+
+# Direction towards the sun and its colour (shots.gd turns it for single pictures).
+func set_sun(towards: Vector3, color: Color) -> void:
+	var dir := towards.normalized()
+	sun.look_at_from_position(Vector3.ZERO, -dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.FORWARD)
+	sun.light_color = color
+	fill.look_at_from_position(Vector3.ZERO, Vector3(dir.x, -0.35, dir.z).normalized(), Vector3.UP)
+	if surface != null and surface.shader == preload("res://view/terrain_pbr.gdshader"):
+		var flat_dir := Vector2(dir.x, dir.z).normalized()
+		surface.set_shader_parameter("sun_flat", flat_dir)
+
+static func _sun_dir(light: Dictionary) -> Vector3:
+	return _vec(light.get("SunDir"), Vector3(1, 0.7, 2)).normalized()
 
 func _classic_look() -> void:
 	var sky_material := ProceduralSkyMaterial.new()
@@ -350,22 +375,34 @@ func _classic_look() -> void:
 	fill.light_energy = 0.0
 	_post()
 
-# Nachbearbeitung: Tonemapping, Bloom auf Leuchtteilen, Umgebungsverdeckung (nur Forward+).
+# Post processing: tone mapping and bloom on emissive parts; ambient occlusion, indirect light and
+# reflections exist in Forward+ only. The expensive parts depend on the graphics tier (graphics.gd).
 func _post() -> void:
-	environment.tonemap_mode = Environment.TONE_MAPPER_AGX
-	environment.tonemap_exposure = 1.12
-	environment.glow_enabled = true
-	environment.glow_intensity = 0.55
-	environment.glow_strength = 1.0
+	environment.tonemap_mode = Environment.TONE_MAPPER_ACES
+	environment.tonemap_exposure = 0.98
+	environment.tonemap_white = 8.0
+	environment.glow_enabled = Graphics.tier() > 0
+	environment.glow_intensity = 0.42
+	environment.glow_strength = 0.95
 	environment.glow_bloom = 0.0
-	environment.glow_hdr_threshold = 1.5
-	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
-	environment.ssao_enabled = true
-	environment.ssao_radius = 6.0
-	environment.ssao_intensity = 1.6
+	environment.glow_hdr_threshold = 1.25
+	environment.glow_hdr_scale = 1.6
+	environment.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	for level in 7:
+		environment.set_glow_level(level, [0.6, 0.8, 0.55, 0.35, 0.25, 0.12, 0.0][level])
+	environment.ssao_enabled = Graphics.tier() >= 2
+	environment.ssao_radius = 14.0
+	environment.ssao_intensity = 2.4
+	environment.ssao_power = 1.4
+	environment.ssao_light_affect = 0.15
+	environment.ssil_enabled = Graphics.tier() == 3
+	environment.ssil_radius = 40.0
+	environment.ssil_intensity = 1.4
+	environment.ssr_enabled = Graphics.tier() == 3
+	environment.ssr_max_steps = 96
 	environment.adjustment_enabled = true
-	environment.adjustment_contrast = 1.06
-	environment.adjustment_saturation = 1.08
+	environment.adjustment_contrast = 1.07
+	environment.adjustment_saturation = 1.02
 
 static func _vec(v, fallback: Vector3) -> Vector3:
 	if v is Array and v.size() >= 3 and v.all(func(c): return c is float or c is int):

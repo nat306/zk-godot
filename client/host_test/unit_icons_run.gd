@@ -104,7 +104,7 @@ func _instances() -> void:
 			view.views[id].position = node
 		if i % 7 < 3 and not enemy:
 			chosen.append(id)
-		var color := (Color.from_hsv(0.93, 0.85, 0.95) if enemy else Color(0.2, 0.55, 1.0)).lightened(0.2)
+		var color := (Color.from_hsv(0.78, 0.95, 1.0) if enemy else Color(0.07, 0.42, 1.0)).lightened(0.2)
 		expected[["solar", "raider", "dynstrike1"].find(defid)].append(
 			[at.x, at.y, color.r, color.g, color.b, (1 if making else 0) + (2 if chosen.has(id) else 0)])
 	world.select(chosen)

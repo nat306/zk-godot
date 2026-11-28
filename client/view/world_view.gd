@@ -11,6 +11,7 @@ const CameraRig := preload("res://view/camera_rig.gd")
 const UnitIcons := preload("res://view/unit_icons.gd")
 const HealthBars := preload("res://view/health_bars.gd")
 const Effects := preload("res://view/effects.gd")
+const Lights := preload("res://view/lights.gd")
 const RangeRings := preload("res://view/range_rings.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
 const FormationPreview := preload("res://view/formation_preview.gd")
@@ -29,6 +30,7 @@ var views := {}    # id -> UnitView
 var markers := {}  # id -> [OrderMarker]
 var rings := {}    # ausgewaehlte id -> Ring
 var effects: Effects
+var lights: Lights
 var ghost: BuildGhost
 var ranges: RangeRings
 var planner: Placement
@@ -47,7 +49,11 @@ func setup(world: WorldState) -> void:
 	camera.terrain = terrain
 	add_child(camera)
 	_add_unit_light()
+	lights = Lights.new()
+	add_child(lights)
 	effects = Effects.new()
+	effects.lights = lights
+	effects.terrain = terrain
 	add_child(effects)
 	ghost = BuildGhost.new()
 	ghost.world = self
@@ -147,7 +153,10 @@ func update(delta: float) -> void:
 			if chosen:
 				heads[order["command"]] = true
 			marker.animate(delta, views[id].position, marks)
+	lights.wanted.clear()
 	effects.animate(delta)
+	lights.units(views, state.units, clock)
+	lights.apply(camera.focus)
 	ranges.update(delta)
 	ghost.update_plans(planner)
 	ghost.animate(clock, state.selected.any(func(id):

@@ -12,15 +12,18 @@ const SIZE := 48.0  # Masse des eigenen Laeufers aus Primitiven (vor Skalierung)
 static var meshes := {}     # Teamfarbe -> {"body": Mesh, "leg": Mesh}
 static var materials := {}  # "defid farbe" -> ShaderMaterial
 
+# Team 1 red, then magenta, yellow, violet (team 0).
+const ENEMY_HUES := [0.0, 0.87, 0.15, 0.78]
+
 static func team_color(unit: Dictionary) -> Color:
 	match unit.get("visibility", ""):
 		"own":
-			return Color(0.2, 0.55, 1.0)
+			return Color(0.07, 0.42, 1.0)
 		"ally":
-			return Color(0.15, 0.8, 0.38)
+			return Color(0.05, 0.85, 0.22)
 		"enemy":
-			# Gegnerteams bleiben unterscheidbar (Rottoene).
-			return Color.from_hsv(fposmod(int(unit.get("team", 0)) * 0.07 - 0.07, 1.0), 0.85, 0.95)
+			# Enemy teams stay distinct; no orange (the ground), blue (own) or green (ally).
+			return Color.from_hsv(ENEMY_HUES[posmod(int(unit.get("team", 0)) - 1, ENEMY_HUES.size())], 0.95, 1.0)
 		"radar":
 			return Color(0.95, 0.42, 0.32)  # unbekannter Gegner
 	return Color(0.65, 0.68, 0.72)
