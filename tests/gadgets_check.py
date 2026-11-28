@@ -12,9 +12,12 @@ Every result must then be "no effect": the situation to judge arose and the effe
 count.
 Where a result rests on something that does not happen, the same run proves that the actor could have done it: it
 lived and was set to act in every probe sample of the judged time, its target was there until the end, and
-afterwards the hold is lifted (bait level 0, attack order, firing at radar allowed, cloaker switched on) and the
-effect follows. Without that proof the result is "untestable". The run ends with game time still passing, so an
-engine that died on the way gives no results.
+afterwards the hold is lifted (bait level lowered by one, firing at radar allowed, cloaker switched on) and the
+effect follows. Units whose reach matters (bait shooters, snipers, cloakers and the units beside them) also stand
+at the same spot from the start of the judged time to the end of the run, so the effect that follows needed no
+movement; the radar contact held back must be shown well inside the holding sniper's range throughout. Without that
+proof the result is "untestable". The run ends with game time still passing, so an engine that died on the way gives
+no results.
 
   python3 -B tests/gadgets_check.py --infolog <engine infolog.txt> [--port 47800] [--without-gadgets]"""
 import argparse, math, os, re, socket, sys
@@ -57,6 +60,7 @@ TARGETS = {
     "bombed": ("energypylon", 4000, 350),
 }
 RADAR_ONLY = ("dot", "dot_sight")
+RADAR_REACH = 600  # elmos: shown this close, a radar contact is within the range of 700 despite its position error
 IMMOBILE = {"factoryshield", "energysolar", "staticradar", "energypylon"}  # the other targets are mobile
 MEX_NEAR = (2800, 1700)  # the probe takes the metal spot nearest to this point
 MEX_OFFSET = 32  # elmos beside the spot; the gadget snaps up to 50
@@ -79,6 +83,12 @@ def lasted(rows, start, end, **state):
     frames = [start] + [int(s["frame"]) for s in seen] + [end]
     return bool(seen) and all(b - a <= 30 for a, b in zip(frames, frames[1:])) and all(
         s.get(k) == v for s in seen for k, v in state.items())
+
+
+def in_place(rows, start):
+    """Every probe sample of the unit from frame start on shows the same spot."""
+    spots = {(s["x"], s["z"]) for s in rows if int(s["frame"]) >= start}
+    return len(spots) == 1
 
 
 def touchdown(rows, spot):
@@ -105,21 +115,27 @@ def infolog(path):
 
 
 class Gadgets(Units):
-    """Units, also keeping which enemies the snapshots show on radar and which mobile ones in line of sight, and the
-    frames at which a radar-only target was not a radar contact."""
+    """Units, also keeping which enemies the snapshots show on radar and which mobile ones in line of sight, the
+    frames at which a radar-only target was not a radar contact and the positions it was shown at."""
 
     def __init__(self, b, infolog, send):
         super().__init__(b, infolog, send)
         self.on_radar = set()  # unit ids seen as radar contacts
         self.in_sight = {}  # unit id of a mobile enemy -> positions it was seen at in line of sight
         self.off_radar = {}  # radar-only target -> frames of the snapshots without its radar contact
+        self.radar_spots = {}  # radar-only target -> [(frame, position shown for its radar contact)]
 
     def note_hp(self):
         super().note_hp()
         self.on_radar.update(u["id"] for u in self.b.of("radar"))
         for key in RADAR_ONLY:
-            if key in self.targets and self.b.units.get(self.targets[key], {}).get("visibility") != "radar":
+            if key not in self.targets:
+                continue
+            u = self.b.units.get(self.targets[key], {})
+            if u.get("visibility") != "radar":
                 self.off_radar.setdefault(key, []).append(self.b.frame)
+            else:
+                self.radar_spots.setdefault(key, []).append((self.b.frame, u["pos"]))
         for u in self.b.of("enemy"):
             if u["defid"] not in IMMOBILE:
                 self.in_sight.setdefault(u["id"], set()).add((round(u["pos"][0]), round(u["pos"][2])))
@@ -264,8 +280,11 @@ def scenario(r, counter):
     def able(key):  # alive and on fire at will all the time
         return lasted(rows(key), since, end, firestate=str(FIRE_AT_WILL))
 
-    auto = {k: hit(s, k) for s, k in (("bait0", "solar0"), ("bait1", "solar1"), ("bait1r", "radar1r"),
-                                      ("bait2", "radar2"))}
+    def placed(*keys):  # not moved from the start of the judged time to the latest sample
+        return all(in_place(rows(k), since) for k in keys)
+
+    cheap = (("bait0", "solar0"), ("bait1", "solar1"), ("bait1r", "radar1r"), ("bait2", "radar2"))
+    auto = {k: hit(s, k) for s, k in cheap}
 
     def shots(key, until=None):
         return sorted({s["weapon"] for s in rows(key) if until is None or int(s["frame"]) <= until}, key=float)
@@ -287,12 +306,17 @@ def scenario(r, counter):
     # --- the holds are lifted: what was held back must follow
     lifted, hp = b.frame + 1, dict(r.hp)
     open_proofs = {}
-    if not auto["solar1"] and able("bait1") and present("solar1"):
-        r.order("bait1", PREVENT_BAIT, [0])
-        open_proofs["bait1"] = lambda: hit("bait1", "solar1", lifted, hp.get("solar1", 1))
-    if not auto["radar2"] and able("bait2") and present("radar2"):
-        r.order("bait2", ATTACK, [r.targets["radar2"]])
-        open_proofs["bait2"] = lambda: hit("bait2", "radar2", lifted, hp.get("radar2", 1))
+    ignored = {k: r.targets[k] not in aims(s, end) for s, k in cheap}  # never taken as weapon target
+
+    def follows(shooter, target):  # automatic fire on the target with a new shot
+        return (hit(shooter, target, lifted, hp.get(target, 1))
+                and len(shots(shooter)) > len(shots(shooter, lifted - 1)))
+
+    # one level lower the target is no longer bait: the unit has to fire at it by itself, from where it stands
+    for key, target, level in (("bait1", "solar1", 0), ("bait2", "radar2", 1)):
+        if ignored[target] and able(key) and present(target):
+            r.order(key, PREVENT_BAIT, [level])
+            open_proofs[key] = lambda key=key, target=target: follows(key, target)
     if radar_held and able("sniper_dots") and radar_there:
         r.order("sniper_dots", DONT_FIRE_AT_RADAR, [0])
         open_proofs["sniper_dots"] = lambda: (r.targets["dot"] in aims("sniper_dots")
@@ -368,28 +392,37 @@ def scenario(r, counter):
     r.judge("factory_target", finished("raider"), str(r.targets["factory_enemy"]) in marked,
             "factory has set target %d: set targets seen on the new raider %s" % (
                 r.targets["factory_enemy"], sorted(marked)))
-    bait1 = auto["solar1"] or "bait1" in proven
-    bait2 = auto["radar2"] or (able("bait2") and "bait2" in proven)
+    bait1 = auto["solar1"] or (ignored["solar1"] and "bait1" in proven)
+    bait2 = auto["radar2"] or (ignored["radar2"] and "bait2" in proven)
     # the units whose fire is the comparison have to live to the end like the holding ones
-    all_able = all(able(k) for k in ("bait0", "bait1", "bait1r", "bait2"))
-    r.judge("bait", all_able and auto["solar0"] and auto["radar1r"] and bait1 and bait2,
-            not auto["solar1"] and not auto["radar2"],
-            "cheap targets in range, damaged by the unit aiming at them under automatic fire: solar collector at level "
-            "0 %s, at level 1 %s; radar at level 1 %s, at level 2 %s. Level 1 unit alive on fire at will to the end %s, "
-            "damaged its solar collector once set to level 0 %s; level 2 unit alive on fire at will %s, damaged its "
-            "radar on an attack order %s; all four units alive on fire at will to the end %s" % (
-                auto["solar0"], auto["solar1"], auto["radar1r"], auto["radar2"], able("bait1"), "bait1" in proven,
-                able("bait2"), "bait2" in proven, all_able))
+    shooting = [s for s, _ in cheap]
+    all_able, all_placed = all(able(k) for k in shooting), placed(*shooting)
+    r.judge("bait", all_able and all_placed and auto["solar0"] and auto["radar1r"] and bait1 and bait2,
+            ignored["solar1"] and ignored["radar2"],
+            "cheap targets, damaged by the unit aiming at them under automatic fire: solar collector at level 0 %s, "
+            "at level 1 %s; radar at level 1 %s, at level 2 %s. Never a weapon target: solar collector at level 1 %s, "
+            "radar at level 2 %s. Level 1 unit fired at its solar collector once set to level 0 %s, level 2 unit at "
+            "its radar once set to level 1 %s; all four units alive on fire at will to the end %s, none moved %s" % (
+                auto["solar0"], auto["solar1"], auto["radar1r"], auto["radar2"], ignored["solar1"], ignored["radar2"],
+                "bait1" in proven, "bait2" in proven, all_able, all_placed))
 
     sight = able("sniper_sight") and len(fired) > 1 and r.targets["dot_sight"] in sight_aims
     could = not radar_held or "sniper_dots" in proven
-    r.judge("dont_fire_radar", not near and r.targets["dot"] in r.on_radar and sight and could, radar_held,
+    snipers = placed("sniper_dots", "sniper_sight")
+    # a contact that came into range later would make "held back" empty
+    spots = [at for f, at in r.radar_spots.get("dot", []) if f >= since]
+    farthest = max((dist(sniper, at) for at in spots), default=None)
+    reach = farthest is not None and farthest <= RADAR_REACH
+    r.judge("dont_fire_radar",
+            not near and r.targets["dot"] in r.on_radar and sight and could and snipers and reach, radar_held,
             "mobile radar contacts %d and %d in range, mobile enemies seen near the holding sniper %s: the sniper that "
             "fires at radar aims at %s, weapon reload frames %s; the one that does not aims at %s, reload frames %s; it "
             "lived on fire at will %s, contact on radar to the end %s, once allowed it aimed and fired at it %s; the "
-            "firing sniper lived on fire at will to the end %s" % (
+            "firing sniper lived on fire at will to the end %s; neither sniper moved %s, contact shown at most %s "
+            "elmos from the holding one" % (
                 r.targets["dot_sight"], r.targets["dot"], near, sorted(sight_aims), fired[:6], sorted(held_aims),
-                held[:6], able("sniper_dots"), radar_there, "sniper_dots" in proven, able("sniper_sight")))
+                held[:6], able("sniper_dots"), radar_there, "sniper_dots" in proven, able("sniper_sight"), snipers,
+                farthest and round(farthest)))
     land = touchdown(rows("follower"), LANDING)
     # without a spread the unit lands on the point itself
     r.judge("jump_spread", land is not None and jumper_gap > 60, land is not None and 0.5 < land < 60,
@@ -423,10 +456,12 @@ def scenario(r, counter):
             "another own unit aimed at it %s): now %s, team %s, hp %s" % (
                 fired_at_it, able("capturer"), others, prize.get("visibility"), prize.get("team"), prize.get("hp")))
     held_back = near_on == "true" and near_off == "false"
-    r.judge("cloak_shield", cloakers and (not held_back or "jammer_off" in proven), held_back,
+    shield_placed = placed("jammer", "covered", "jammer_off", "uncovered")
+    r.judge("cloak_shield", cloakers and shield_placed and (not held_back or "jammer_off" in proven), held_back,
             "unit 160 elmos from an active area cloaker cloaked %s, from a switched off one %s (before the tested "
-            "orders %s); cloakers and both units alive in their states to the end %s, the second unit cloaked once its "
-            "cloaker was switched on %s" % (near_on, near_off, shield_before, cloakers, "jammer_off" in proven))
+            "orders %s); cloakers and both units alive in their states to the end %s, none of them moved %s, the "
+            "second unit cloaked once its cloaker was switched on %s" % (
+                near_on, near_off, shield_before, cloakers, shield_placed, "jammer_off" in proven))
     queued = [fmt(q) for _, q in r.queues.get(ids["bomber"], []) if any(c[0] == REARM for c in q)]
     ammo = [s["noammo"] for s in rows("bomber")]
     pad = OWN["airpad"][1:]
@@ -435,12 +470,13 @@ def scenario(r, counter):
                default=None)
     dropped = r.hp.get("bombed")
     bomber_lived = lasted(rows("bomber"), since, end)  # "did not rearm" says nothing about a lost bomber
-    r.judge("bomber_rearm", dropped is not None and dropped < 1 and bomber_lived,
+    pad_lived = lasted(rows("airpad"), since, end)  # nor without a place to rearm at
+    r.judge("bomber_rearm", dropped is not None and dropped < 1 and bomber_lived and pad_lived,
             bool(queued) and closest is not None and closest < 100 and ammo[-1:] == ["0"],
             "after its attack (target hp %s): rearm order in the queue %s, ammo states seen %s, closest to the airpad "
-            "while not armed %s, bomber lived to the end %s" % (dropped, queued[:1],
-                                    [v for i, v in enumerate(ammo) if i == 0 or v != ammo[i - 1]],
-                                    closest and round(closest), bomber_lived))
+            "while not armed %s, bomber lived to the end %s, airpad to the end %s" % (
+                dropped, queued[:1], [v for i, v in enumerate(ammo) if i == 0 or v != ammo[i - 1]],
+                closest and round(closest), bomber_lived, pad_lived))
 
 
 def main():

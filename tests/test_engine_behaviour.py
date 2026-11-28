@@ -310,6 +310,15 @@ class GadgetsProofTest(unittest.TestCase):
             with self.subTest(name):
                 self.assertFalse(self.check.lasted(rows, 100, 500, firestate="2"))
 
+    def test_a_unit_that_moved_is_not_in_place(self):
+        rows = [{"frame": str(f), "x": x, "z": "7"} for f, x in ((0, "1"), (100, "5"), (115, "5"), (130, "5"))]
+        self.assertTrue(self.check.in_place(rows, 100))  # what it did before does not count
+        self.assertFalse(self.check.in_place(rows, 0))
+        for field in ("x", "z"):
+            with self.subTest(field):
+                self.assertFalse(self.check.in_place(rows + [dict(rows[-1], frame="145", **{field: "6"})], 100))
+        self.assertFalse(self.check.in_place(rows, 200))  # never seen
+
     def test_touchdown_is_the_first_sample_after_the_flight(self):
         rows = [{"jumping": j, "x": str(x), "z": "0"} for j, x in (("0", 0), ("1", 50), ("1", 90), ("0", 110),
                                                                   ("0", 300))]
@@ -366,7 +375,7 @@ class HarnessTest(unittest.TestCase):
                     os.kill(pid, signal.SIGKILL)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "couple_run.py needs Linux")
-    def test_gadgets_gives_no_result_when_the_engine_dies_before_the_end(self):
+    def test_gadgets_gives_no_result_when_the_engine_dies_at_the_start(self):
         """Scene gadgets with a stand-in engine that reports a running game and then ends."""
         with tempfile.TemporaryDirectory() as base:
             with mock.patch.dict(os.environ):
