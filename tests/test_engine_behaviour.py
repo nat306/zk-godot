@@ -285,6 +285,39 @@ class ProvenRuleTest(unittest.TestCase):
         self.assertEqual(gadgets_check.COUNTERS["--without-gadgets"], set(gadgets_check.RESULTS))
 
 
+class GadgetsProofTest(unittest.TestCase):
+    """What tests/gadgets_check.py takes as proof that something held back could have happened, on made-up samples."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import gadgets_check
+        self.check = gadgets_check
+
+    def samples(self, frames, firestate="2"):
+        return [{"frame": str(f), "firestate": firestate} for f in frames]
+
+    def test_actor_that_lived_in_the_wanted_state_throughout(self):
+        rows = self.samples(range(0, 601, 15))
+        self.assertTrue(self.check.lasted(rows, 100, 500, firestate="2"))
+
+    def test_hold_fire_death_or_silence_is_no_proof(self):
+        held_once = self.samples(range(0, 601, 15))
+        held_once[20]["firestate"] = "0"
+        for name, rows in (("hold fire", self.samples(range(0, 601, 15), "0")), ("hold fire once", held_once),
+                           ("dies before the end", self.samples(range(0, 391, 15))),
+                           ("gap", self.samples(list(range(0, 201, 15)) + list(range(300, 601, 15)))),
+                           ("appears late", self.samples(range(300, 601, 15))), ("never seen", [])):
+            with self.subTest(name):
+                self.assertFalse(self.check.lasted(rows, 100, 500, firestate="2"))
+
+    def test_touchdown_is_the_first_sample_after_the_flight(self):
+        rows = [{"jumping": j, "x": str(x), "z": "0"} for j, x in (("0", 0), ("1", 50), ("1", 90), ("0", 110),
+                                                                  ("0", 300))]
+        self.assertEqual(self.check.touchdown(rows, (100, 0)), 10)
+        self.assertIsNone(self.check.touchdown(rows[:3], (100, 0)))  # ends in the air
+        self.assertIsNone(self.check.touchdown(rows[:1], (100, 0)))  # never flew
+
+
 class HarnessTest(unittest.TestCase):
     def test_default_port_is_not_the_one_of_the_game(self):
         with mock.patch.dict(os.environ):
@@ -331,6 +364,31 @@ class HarnessTest(unittest.TestCase):
                 starter.communicate()
                 if pid and alive(pid):
                     os.kill(pid, signal.SIGKILL)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "couple_run.py needs Linux")
+    def test_gadgets_gives_no_result_when_the_engine_dies_before_the_end(self):
+        """Scene gadgets with a stand-in engine that reports a running game and then ends."""
+        with tempfile.TemporaryDirectory() as base:
+            with mock.patch.dict(os.environ):
+                os.environ.pop("ZKG_TEST_PORT", None)
+                number = port()
+            engine = os.path.join(base, "spring-headless")
+            with open(engine, "w") as f:
+                f.write("#!%s\nimport socket\ns = socket.create_connection(('127.0.0.1', %s), 30)\n"
+                        "s.sendall(b'{\"protocol_version\": 6, \"msg\": \"game\", \"phase\": \"running\"}\\n')\n"
+                        "s.close()\n" % (sys.executable, number))
+            os.chmod(engine, 0o755)
+            out = os.path.join(base, "out")
+            done = subprocess.run(
+                [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "behaviour", "--scene",
+                 "gadgets", "--engine", base, "--data", base, "--out", out, "--port", number, "--timeout", "60"],
+                capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+            with open(os.path.join(out, "test.log")) as f:
+                log = f.read()
+            self.assertIn("BROKEN AssertionError('Bridge getrennt", log)
+            self.assertNotIn("RESULT", log)
+            self.assertIn("SUMMARY functions=0 works=0", log)
 
 
 def alive(pid):
