@@ -228,10 +228,13 @@ func move(point: Vector3, queue := false, meta := false, right := false, ctrl :=
 	var extra := {"cmd": entry["id"], "params": _list(point), "ctrl": true}
 	if meta:
 		extra["meta"] = true
+	var pressed := shift_pressed
 	var id := _send("cmd", keeping, _right(extra, right), queue, {} if meta else {"formation": point})
 	var rest := able("move").filter(func(unit): return not unit in keeping)
 	if meta or rest.is_empty():
 		return id
+	# In ZK one CommandNotify covers the whole selection, so "Guard Remove" acts on these units too.
+	shift_pressed = pressed
 	var other := _send("move", rest, _right({"target": _list(point)}, right), queue, {"target": point})
 	return other if id == "" else id
 
@@ -459,7 +462,8 @@ func set_state(key, value: int) -> String:
 # Mehr als MAX_UNITS Einheiten: mehrere Nachrichten gleichen Inhalts. Liefert die id der ersten.
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
 	var first := ""
-	# All messages of one order report the Shift press, as one CommandNotify covers the whole selection in ZK.
+	# One CommandNotify covers the whole selection in ZK, so all messages of one order report the Shift press
+	# (move repeats it for its second message).
 	var fields := extra.merged({"shift_press": true}) if shift_pressed else extra
 	for from in range(0, units.size(), MAX_UNITS):
 		var id := _message(type, units.slice(from, from + MAX_UNITS), fields, queue, order)

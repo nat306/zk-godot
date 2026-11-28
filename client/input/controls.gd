@@ -673,10 +673,16 @@ func _walk(point: Vector3) -> void:
 	var first := sent.is_empty()
 	var queue: bool = drag["shift"] if first else true
 	var done: bool
+	# ZK gives the further path points past CommandNotify: they neither report nor consume a Shift press.
+	var pressed := commands.shift_pressed
+	if not first:
+		commands.shift_pressed = false
 	if first and drag["type"] == "move":  # ZK: only the first waypoint passes CommandNotify, where Ctrl acts
 		done = commands.move(point, queue, drag["meta"], drag["right"], drag["ctrl"]) != ""
 	else:
 		done = commands.waypoint(drag["type"], point, queue, first and drag["meta"], drag["right"])
+	if not first:
+		commands.shift_pressed = pressed
 	if done:
 		sent.append(point)
 		follow_start = false
