@@ -11,6 +11,7 @@ sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
+programm/ also holds the ground textures from STAND (TEXTURES).
 """
 import argparse
 import gzip
@@ -23,12 +24,15 @@ import sys
 import tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STAND = "e75470d2b8a824d0d4abcc06c5b85b590b16ccfa"
+STAND = "782d40b52c53c83a08ecbc3b8915493730130047"
 # Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
 # setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
 ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
+# CC0 ground textures (ambientCG) read by client/view/ground_layers.gd. Without them the client silently draws the
+# plain ground. Like the icons they travel in the archive, because the installed test setup does not have them.
+TEXTURES = ("assets-extern/original/ambientcg",)
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
-            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS
+            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS + TEXTURES
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
 # Headless engine built by the team (ZKG-80). The archive is bound by its checksum.
 ENGINE_ARCHIV = "89916d2cdaccca205452269e44952e40c9030d2fd428fbe2ad81c8573961c8cb"
