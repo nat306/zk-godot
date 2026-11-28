@@ -9,6 +9,7 @@ fuehrt den Einrichtungsblock zusaetzlich in zsh aus, wie im Terminal des Macs; o
 ZKG_ENGINE_ARCHIVE=<spring-headless-...-macos-arm64.tar.gz aus ZKG-80> prueft zusaetzlich den echten Paketbau,
 ohne die Variable uebersprungen)
 """
+import csv
 import hashlib
 import io
 import json
@@ -1527,6 +1528,47 @@ class Paket(unittest.TestCase):
             paket.pruefe_installiert(self.T, start, {"daten.sha256": b"bb  abgeleitet/x\n"})
         with self.assertRaisesRegex(paket.Fehler, "MANIFEST_SUM"):
             paket.pruefe_installiert(self.T, "MANIFEST_SUM=0\n", prog)
+
+
+class AssetList(unittest.TestCase):
+    """Whatever the 3D client reads below the asset folder has to travel in the package or in the installed data."""
+
+    def test_client_asset_folders_are_listed(self):
+        # string literals such as "original/<folder>/%s.jpg" in the client of this checkout; paths that come from
+        # manifest.json or are joined from single folder names are not seen here
+        needed = {}
+        for folder, _, names in os.walk(os.path.join(REPO, "client")):
+            for name in names:
+                if name.endswith(".gd"):
+                    with open(os.path.join(folder, name), encoding="utf-8") as f:
+                        text = f.read()
+                    for literal in re.findall(r'"(?:res://\.\./)?(?:assets-extern/)?((?:original|abgeleitet)/[^"\n]*)"', text):
+                        fixed = literal.split("%")[0]
+                        if fixed != literal:
+                            fixed = fixed.rpartition("/")[0]
+                        needed["assets-extern/" + fixed.rstrip("/")] = name
+        self.assertIn("assets-extern/original/ambientcg", needed)
+        listed = paket.PROGRAMM + paket.DATEN
+        missing = {path: name for path, name in needed.items()
+                   if not any(path == p or path.startswith(p + "/") for p in listed)}
+        self.assertEqual(missing, {}, "read by client/ but not in PROGRAMM or DATEN of paket.py")
+
+    def test_ground_textures_and_their_origin_are_packaged(self):
+        prog = paket.programm(REPO)
+        code = prog["client/view/ground_layers.gd"].decode()
+        layers = re.findall(r'"(\w+)"', re.search(r"(?m)^const LAYERS := \[([^\]]*)\]", code).group(1))
+        maps = re.findall(r': \["(\w+)",', re.search(r"(?m)^const MAPS := \{([^}]*)\}", code).group(1))
+        wanted = ["original/ambientcg/%s/%s.jpg" % (layer, m) for layer in layers for m in maps]
+        self.assertEqual(len(wanted), 12)
+        origin = {row["pfad"]: row for row in
+                  csv.DictReader(io.StringIO(prog["assets-extern/HERKUNFT.csv"].decode()))}
+        bound = prog["paket.sha256"].decode().splitlines()
+        for path in wanted:
+            with self.subTest(path=path):
+                self.assertTrue("assets-extern/" + path in prog, "not in the package: " + path)
+                digest = hashlib.sha256(prog["assets-extern/" + path]).hexdigest()
+                self.assertTrue("%s  assets-extern/%s" % (digest, path) in bound, "not in paket.sha256: " + path)
+                self.assertEqual((origin[path]["sha256"], origin[path]["lizenz"]), (digest, "CC0-1.0"))
 
 
 class Datei(unittest.TestCase):
