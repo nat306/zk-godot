@@ -164,12 +164,35 @@ for _evidence, _rows in {
     "Test: tests/test_engine_behaviour.py::test_caretaker_stop_suspends_patrol": "G1-077-2",
     "Test: tests/test_engine_behaviour.py::test_smart_bomber_fire_state": "G1-084-1",
     "Test: tests/test_engine_behaviour.py::test_smart_bomber_keeps_player_choice": "G1-084-2",
+    "Test: tests/test_engine_behaviour.py::test_move_and_build_order_become_raw_moves":
+        "G0-023 G0-024",
+    "Test: tests/test_engine_behaviour.py::test_constructors_assist_their_factory":
+        "G0-031 G0-032",
+    "Test: tests/test_engine_behaviour.py::test_factory_passes_its_set_target_on":
+        "G0-039",
+    "Test: tests/test_engine_behaviour.py::test_bait_levels_hold_fire_on_cheap_targets":
+        "G0-044-1",
+    "Test: tests/test_engine_behaviour.py::test_dont_fire_at_radar":
+        "G0-045-1",
+    "Test: tests/test_engine_behaviour.py::test_jumps_to_one_point_are_spread":
+        "G0-059",
+    "Test: tests/test_engine_behaviour.py::test_empty_bomber_rearms":
+        "G0-062",
+    "Test: tests/test_engine_behaviour.py::test_new_aircraft_inherit_land_state":
+        "G0-076-2",
+    "Test: tests/test_engine_behaviour.py::test_extractor_snaps_to_metal_spot":
+        "G0-109",
+    "Test: tests/test_engine_behaviour.py::test_capture_changes_owner":
+        "G0-122-1",
+    "Test: tests/test_engine_behaviour.py::test_area_cloak":
+        "G0-123-2",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
 # Complete and proven rows.
 DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
-        "G1-077-2", "G1-084-1", "G1-084-2"}
+        "G1-077-2", "G1-084-1", "G1-084-2",
+        "G0-031", "G0-032"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"
