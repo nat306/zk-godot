@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit behaviour of Zero-K on the real engine, one test per behaviour: tests/couple_run.py behaviour with the scenes
-basic, orders (tests/behaviour_check.py), units (tests/units_check.py) and gadgets (tests/gadgets_check.py), each
-also as counter run. The commands come from the test through the bridge, in the form the client sends them; the
+basic, orders (tests/behaviour_check.py), units (tests/units_check.py), gadgets (tests/gadgets_check.py) and support
+(tests/support_check.py), each also as counter run. The commands come from the test through the bridge, in the form the client sends them; the
 Godot client is not in the loop.
 
 A behaviour passes when the run says "works" and its counter run (--no-commands, --no-zone for the retreat zone,
@@ -10,8 +10,8 @@ A behaviour passes when the run says "works" and its counter run (--no-commands,
 
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
-keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Ten engine runs, about
-14 minutes; with GODOT four more through the client.
+keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Twelve engine runs, about
+17 minutes; with GODOT four more through the client.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
@@ -141,6 +141,36 @@ class BehaviourTest(unittest.TestCase):
 
     def test_empty_bomber_rearms(self):
         self.proven("gadgets", "bomber_rearm", "--without-gadgets")
+
+    # scene support
+    def test_teleport_beacon_placement(self):
+        self.proven("support", "beacon_place")
+        self.proven("support", "beacon_replace")
+
+    def test_teleport_of_a_waiting_unit(self):
+        self.proven("support", "teleport")
+
+    def test_new_order_aborts_teleport(self):
+        self.proven("support", "teleport_abort")
+
+    def test_set_target_on_a_unit(self):
+        self.proven("support", "target_set")
+
+    def test_set_target_on_ground_and_area(self):
+        self.proven("support", "target_ground")
+        self.proven("support", "target_area")
+
+    def test_cancel_target(self):
+        self.proven("support", "target_cancel")
+
+    def test_fire_towards(self):
+        self.proven("support", "target_towards")
+
+    def test_rearm_at_the_ordered_airpad(self):
+        self.proven("support", "pad_rearm")
+
+    def test_excluded_airpad_is_not_chosen(self):
+        self.proven("support", "pad_exclude")
 
     # scene units
     def test_wait(self):
@@ -324,6 +354,14 @@ class ProvenRuleTest(unittest.TestCase):
         self.assertEqual({counter for _, counter in calls}, set(gadgets_check.COUNTERS))
         self.assertEqual(sorted(name for name, _ in calls), sorted(gadgets_check.RESULTS))
         self.assertEqual(gadgets_check.COUNTERS["--without-gadgets"], set(gadgets_check.RESULTS))
+
+    def test_every_result_of_support_is_proven_against_the_counter_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import support_check
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            calls = re.findall(r'self\.proven\("support", "(\w+)"\)', f.read())
+        self.assertEqual(sorted(calls), sorted(support_check.RESULTS))
+        self.assertEqual(support_check.COUNTERS["--no-commands"], set(support_check.RESULTS))
 
 
 class GadgetsProofTest(unittest.TestCase):

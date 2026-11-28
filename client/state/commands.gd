@@ -9,6 +9,10 @@ const MAX_UNITS := 256
 const BURST_LINES := 32
 const BURST_BYTES := 8000
 const BURST_MS := 50
+# Right click orders of Zero-K gadgets: context type -> action name of the command.
+const GADGET_ACTIONS := {"beacon": "beaconqueue", "rearm": "rearm"}
+const BEACONS := ["tele_beacon"]
+const AIRPADS := ["staticrearm", "factoryplane", "shipcarrier"]  # LuaRules/Configs/airpad_defs.lua
 # Befehlsart -> Aktionsname im Befehlskatalog (fuer Flaechenbefehle und vorn Einreihen ueber cmd).
 const ACTIONS := {"move": "rawmove", "fight": "fight", "patrol": "patrol", "attack": "attack", "repair": "repair"}
 const RANK_ACTION := "formation_rank"  # ZK "Custom Formations": 0 (vorn zuletzt) bis 3 (auf der Linie)
@@ -339,6 +343,8 @@ func rank(unit: int) -> int:
 # bei fertigen mobilen Bauern und Fabriken Bewachen (guard_cons, guard_facs, :13-34). Unbeschaedigt bewacht
 # sie schon die Engine. cmd_mex_placement.lua:1392-1397: Metallextraktor auf freiem Metallpunkt.
 # Die Bridge wendet diese DefaultCommand-Regeln nicht an, nur CommandNotify.
+# Gadget DefaultCommand (unit_teleporter.lua, unit_bomber_command.lua): on an allied beacon units that can wait
+# there queue up ("beacon"), on an allied airpad aircraft that build nothing rearm ("rearm"); both go before guard.
 func context_type(target: int, point = null) -> String:
 	if state.units.has(target):
 		var u: Dictionary = state.units[target]
@@ -348,6 +354,11 @@ func context_type(target: int, point = null) -> String:
 			if u.has("build") and not _offered("reclaim", target).is_empty():
 				return "reclaim"
 		elif u["visibility"] in ["own", "ally"]:
+			if u["defid"] in BEACONS and not _offered("beaconqueue", target).is_empty():
+				return "beacon"
+			if u["defid"] in AIRPADS and _offered("rearm", target).any(
+					func(id): return not state.catalog.info(_def(id)).get("builder", false)):
+				return "rearm"
 			if _guardable(u) and not _offered("guard", target).is_empty():
 				return "guard"
 			if (u.has("build") or u.get("hp", 1.0) < 0.999) \
@@ -373,8 +384,9 @@ func context(target: int, point, queue := false, meta := false, ctrl := false) -
 	if type != "move":
 		if meta:
 			return front(type, target, queue, true)
-		if type in ["guard", "reclaim"]:
-			return _cmd(state.catalog.command(type)["id"], state.selected.filter(func(id): return id != target),
+		if type in ["guard", "reclaim", "beacon", "rearm"]:
+			var action: String = GADGET_ACTIONS.get(type, type)
+			return _cmd(state.catalog.command(action)["id"], state.selected.filter(func(id): return id != target),
 				[target], queue, {"right": true})
 		return on_unit(type, target, queue, true)
 	if point == null and state.units.has(target):

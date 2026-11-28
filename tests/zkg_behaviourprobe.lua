@@ -208,6 +208,16 @@ function widget:GameFrame(frame)
           tostring(Spring.GetUnitRulesParam(id, "noammo") or 0),
           tostring((Spring.GetUnitRulesParam(id, "mexIncome"))))
       end
+      if scene.support then -- tests/support_check.py: set target, teleporter and airpad states
+        local function param(key) return tostring((Spring.GetUnitRulesParam(id, key))) end
+        local function whole(key)
+          local value = Spring.GetUnitRulesParam(id, key)
+          return value and string.format("%.0f", value) or "nil"
+        end
+        more = more .. string.format(" ttype=%s tx=%s tz=%s towards=%s deploy=%s teleportiee=%s excluded=%s",
+          param("target_type"), whole("target_x"), whole("target_z"), whole("target_towards"), param("deploy"),
+          whole("teleportiee"), param("padExcluded" .. Spring.GetMyTeamID()))
+      end
       Spring.Echo(string.format(
         "ZKGB s frame=%d id=%d def=%s x=%.0f z=%.0f alt=%.0f cloaked=%s active=%s firestate=%s movestate=%s repeat=%s jumping=%s hp=%.3f target=%s tag=%s retreat=%s reload=%s",
         frame, id, name, x, z, y - Spring.GetGroundHeight(x, z), tostring(Spring.GetUnitIsCloaked(id)),

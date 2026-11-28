@@ -30,6 +30,15 @@ const FACTORY_NEW := 10  # unfertig
 const UNARMED := 11   # Bauer mit Extraktor ohne Waffe
 const PLAIN := 12     # Bauer ohne Extraktor
 const HEALTHY := 13   # unbeschaedigt, weder Bauer noch Fabrik
+const LAMP := 14       # Teleport-Leuchtfeuer
+const LAMP_ENEMY := 15
+const PAD := 16
+const PAD_ALLY := 17
+const PAD_ENEMY := 18
+const PLANE := 19      # Flugzeug ohne Baufaehigkeit
+const AIRCON := 20     # fliegender Bauer
+const WAIT_AT_BEACON := 35171
+const REARM := 33410
 const UNITS := {
 	CON: ["con", Vector2(2500, 1500), "own", {}], RAIDER: ["raider", Vector2(2700, 1500), "own", {}],
 	FACTORY: ["factory", Vector2(2900, 1500), "own", {}], CON_HURT: ["con", Vector2(3100, 1500), "own", {"hp": 0.5}],
@@ -41,6 +50,12 @@ const UNITS := {
 	FACTORY_NEW: ["factory", Vector2(3900, 1500), "own", {"build": 0.6}],
 	UNARMED: ["unarmed", Vector2(2300, 1500), "own", {}], PLAIN: ["plain", Vector2(2100, 1500), "own", {}],
 	HEALTHY: ["raider", Vector2(3300, 2500), "own", {}],
+	LAMP: ["tele_beacon", Vector2(2100, 2200), "own", {}],
+	LAMP_ENEMY: ["tele_beacon", Vector2(2100, 2800), "enemy", {}],
+	PAD: ["staticrearm", Vector2(3500, 2000), "own", {}],
+	PAD_ALLY: ["staticrearm", Vector2(3700, 2200), "ally", {}],
+	PAD_ENEMY: ["staticrearm", Vector2(3500, 2800), "enemy", {}],
+	PLANE: ["plane", Vector2(3900, 2500), "own", {}], AIRCON: ["aircon", Vector2(4100, 2500), "own", {}],
 }
 
 var checks := 0
@@ -113,6 +128,10 @@ func _select(ids: Array) -> void:
 	var list := []
 	if offered:
 		list = [{"id": GUARD, "name": "Guard", "action": "guard", "type": "icon_unit", "hidden": true, "units": ids},
+			{"id": WAIT_AT_BEACON, "name": "Beacon Queue", "action": "beaconqueue", "type": "icon_unit", "hidden": true,
+				"units": ids.filter(func(id): return UNITS[id][0] != "tele_beacon")},
+			{"id": REARM, "name": "Rearm", "action": "rearm", "type": "icon_unit", "hidden": true,
+				"units": ids.filter(func(id): return UNITS[id][0] in ["plane", "aircon"])},
 			{"id": RECLAIM, "name": "Reclaim", "action": "reclaim", "type": "icon_unit_feature_or_area",
 				"units": ids.filter(func(id): return UNITS[id][0] in ["con", "unarmed", "plain"])}]
 	world.catalog.load_command_descs({"units": ids, "commands": list})
@@ -198,6 +217,9 @@ func _test() -> void:
 		"raider": {"mobile": true, "orders": ["move", "fight", "patrol", "attack", "stop"]},
 		"factory": {"builder": true, "factory": true, "build_options": ["con"], "footprint": [112, 144],
 			"orders": builder},
+		"plane": {"mobile": true, "orders": ["move", "fight", "patrol", "attack", "stop"]},
+		"aircon": {"mobile": true, "builder": true, "build_options": ["solar"], "orders": builder},
+		"tele_beacon": {"footprint": [48, 48]}, "staticrearm": {"footprint": [64, 64]},
 		"staticmex": {"extractor": true, "footprint": [48, 48]},
 		"solar": {"footprint": [80, 80]}}})
 	world.catalog.load_spots({"spots": [[SPOT.x, 0.0, SPOT.y, 2.0], [OTHER.x, 0.0, OTHER.y, 2.0]]})
@@ -208,6 +230,7 @@ func _test() -> void:
 	await _frames(8)
 	await _guard_checks()
 	await _reclaim_checks()
+	await _gadget_checks()
 	await _mex_checks()
 	await _drag_checks()
 	await _minimap_checks()
@@ -249,6 +272,34 @@ func _guard_checks() -> void:
 	_check(_is_order(got, "repair", [CON], CON_HURT), "Bewachen nicht angeboten: reparieren %s" % [got])
 	got = await _click(FACTORY)
 	_check(_is_order(got, "move", [CON]), "Bewachen nicht angeboten: fahren %s" % [got])
+	offered = true
+
+# unit_teleporter.lua and unit_bomber_command.lua, gadget:DefaultCommand
+func _gadget_checks() -> void:
+	_select([RAIDER, CON])
+	var got: Array = await _click(LAMP)
+	_check(_is_cmd(got, WAIT_AT_BEACON, LAMP, [CON, RAIDER]), "allied beacon: wait there %s" % [got])
+	got = await _click(LAMP, true)
+	_check(_is_cmd(got, WAIT_AT_BEACON, LAMP, [CON, RAIDER], true), "beacon with Shift: queued %s" % [got])
+	got = await _click(LAMP_ENEMY)
+	_check(got.size() == 1 and got[0]["type"] != "cmd", "enemy beacon: no wait order %s" % [got])
+	_select([PLANE, AIRCON])
+	got = await _click(PAD)
+	_check(_is_cmd(got, REARM, PAD, [PLANE, AIRCON]), "own airpad with an aircraft: rearm %s" % [got])
+	got = await _click(PAD_ALLY)
+	_check(_is_cmd(got, REARM, PAD_ALLY, [PLANE, AIRCON]), "allied airpad: rearm %s" % [got])
+	got = await _click(PAD_ENEMY)
+	_check(got.size() == 1 and got[0]["type"] != "cmd", "enemy airpad: no rearm %s" % [got])
+	_select([AIRCON])
+	got = await _click(PAD)
+	_check(_is_order(got, "move", [AIRCON]), "only a building aircraft: no rearm %s" % [got])
+	_select([RAIDER])
+	got = await _click(PAD)
+	_check(_is_order(got, "move", [RAIDER]), "ground unit on an airpad: no rearm %s" % [got])
+	offered = false
+	_select([RAIDER])
+	got = await _click(LAMP)
+	_check(_is_order(got, "move", [RAIDER]), "wait at beacon not offered: move %s" % [got])
 	offered = true
 
 # unit_default_commands.lua:47-54

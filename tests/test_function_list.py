@@ -87,7 +87,7 @@ EVIDENCE = {}
 for _evidence, _rows in {
     "Test: tests/test_client.py::test_formation":
         "G0-A-021 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-075 G3-008 "
-        "G1-005 G0-A-055 G0-A-077 G1-003 G1-004 G1-007 G1-008 G1-009 G1-010 G1-012 "
+        "G1-005 G0-A-077 G1-003 G1-004 G1-007 G1-008 G1-009 G1-010 G1-012 "
         "G1-013 G1-014 G1-015",
     "Test: tests/test_client.py::test_play":
         "G0-001 G0-009 G0-A-044 G0-A-046 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001 "
@@ -98,7 +98,7 @@ for _evidence, _rows in {
     "Test: tests/test_client.py::test_start": "G5-005 G7-015",
     "Test: tests/test_client.py::test_commander": "G7-021",
     "Test: tests/test_rightclick.py::test_rules":
-        "G0-Z-009 G0-108 G1-079 G1-080 G1-081 G3-006",
+        "G0-Z-009 G0-070 G0-108 G1-079 G1-080 G1-081 G3-006",
     "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002 G0-A-020",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
@@ -190,6 +190,24 @@ for _evidence, _rows in {
     "Test: tests/test_retreat.py::test_widgets": "G1-022 G1-023",
     "Test: tests/test_engine_behaviour.py::test_client_double_click_attack_move": "G1-036-1",
     "Test: tests/test_engine_behaviour.py::test_client_guard_remove_switch": "G1-039",
+    "Test: tests/test_engine_behaviour.py::test_rearm_at_the_ordered_airpad":
+        "G0-A-040",
+    "Test: tests/test_engine_behaviour.py::test_excluded_airpad_is_not_chosen":
+        "G0-A-043 G0-064 G0-068",
+    "Test: tests/test_engine_behaviour.py::test_teleport_beacon_placement":
+        "G0-A-055 G0-077 G0-078",
+    "Test: tests/test_engine_behaviour.py::test_teleport_of_a_waiting_unit":
+        "G0-A-056 G0-080 G0-081 G0-083",
+    "Test: tests/test_engine_behaviour.py::test_set_target_on_a_unit":
+        "G0-033 G0-034",
+    "Test: tests/test_engine_behaviour.py::test_set_target_on_ground_and_area":
+        "G0-035 G0-036",
+    "Test: tests/test_engine_behaviour.py::test_fire_towards":
+        "G0-037",
+    "Test: tests/test_engine_behaviour.py::test_cancel_target":
+        "G0-040",
+    "Test: tests/test_engine_behaviour.py::test_new_order_aborts_teleport":
+        "G0-084",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
