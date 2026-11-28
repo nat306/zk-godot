@@ -1826,6 +1826,15 @@ local function notifyWidgets(cmdID, params, coded)
   return taken and true or false, options.coded
 end
 
+-- ZK "Guard Remove" arms itself on a Shift key press and drops guard and patrol of the selected constructors at the
+-- next queued command. The engine window of the bridge gets no keys: the client reports the press with a command.
+local function pressShift()
+  local widget = widgetHandler.FindWidget and widgetHandler:FindWidget("Guard Remove")
+  if not (widget and widget.KeyPress) then return end
+  local ok, err = pcall(widget.KeyPress, widget, 304, { shift = true }, false) -- 304: KEYSYMS.LSHIFT (keysym.lua)
+  if not ok then Spring.Echo("ZKG Bridge: KeyPress-Fehler: " .. tostring(err)) end
+end
+
 -- ZK "Wanted Speed" (unit_wanted_speed.lua) and the single unload of the engine have no command button:
 -- the bridge accepts them although no unit offers them.
 local CMD_WANTED_SPEED = 38825
@@ -1930,6 +1939,7 @@ local function handleCommand(msg)
   local flags = (kind == "factory" and { "queue", "remove", "front", "behind" })
     or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right", "more" })
     or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
+  flags[#flags + 1] = "shift_press"
   for _, name in ipairs(flags) do
     if msg[name] ~= nil and type(msg[name]) ~= "boolean" then
       return sendError("bad_param", name .. " muss ein bool sein", id)
@@ -2072,6 +2082,7 @@ local function handleCommand(msg)
   -- nehmen; eine neu aufgebaute Auswahl verwirft diesen Merker.
   if isState then applySelection({}) end
   applySelection(able)
+  if msg.shift_press then pressShift() end -- before CommandNotify, as the key goes down before the click
   local reached, takenByWidget, failed = {}, false, false
   for _, stepOptions in ipairs(steps) do
     local taken, ownOptions = notifyWidgets(engineID, params, stepOptions)

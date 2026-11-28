@@ -464,7 +464,7 @@ class Bridge:
         if kind == "cmd" and not (is_integer(wanted) and 0 <= wanted < 2 ** 31): return error("bad_cmd", cid)
         flags = (("queue", "remove", "front", "behind") if kind == "factory" else CMD_FLAGS if kind == "cmd"
                  else ("queue", "right") if kind in RIGHT_TYPES else ("queue",))
-        if any(f in m and not isinstance(m[f], bool) for f in flags): return error("bad_param", cid)
+        if any(f in m and not isinstance(m[f], bool) for f in flags + ("shift_press",)): return error("bad_param", cid)
         facing, count = m.get("facing", 0), m.get("count", 1)
         if kind == "build" and not (is_integer(facing) and 0 <= facing <= 3): return error("bad_param", cid)
         if kind == "factory" and not (is_integer(count) and 1 <= count <= 100): return error("bad_param", cid)
