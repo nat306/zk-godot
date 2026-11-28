@@ -146,6 +146,8 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 
 `phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
 
+`havens` (optional): the retreat zones, `{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}`. `radius` in elmos (Zero-K `retreatZoneRadius`), `pos` is `[x, z]` on the map, at most 64 zones: those of the own alliance, for a spectator those of all teams, as Zero-K keeps them in team rules params (`LuaRules/Gadgets/cmd_retreat.lua`, Zero-K v1.14.10.3). Missing: no zone. The bridge sends `game` again whenever the zones change. A zone is placed, and removed by placing inside it, with the widget command `sethaven` (ID 10001) of `command_descs` through `cmd`.
+
 Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
 
 ```json

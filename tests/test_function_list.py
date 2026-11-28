@@ -164,12 +164,16 @@ for _evidence, _rows in {
     "Test: tests/test_engine_behaviour.py::test_caretaker_stop_suspends_patrol": "G1-077-2",
     "Test: tests/test_engine_behaviour.py::test_smart_bomber_fire_state": "G1-084-1",
     "Test: tests/test_engine_behaviour.py::test_smart_bomber_keeps_player_choice": "G1-084-2",
+    "Test: tests/test_engine_behaviour.py::test_client_retreat_zone_placed_and_removed": "G1-017",
+    "Test: tests/test_retreat.py::test_widgets": "G1-022 G1-023",
+    "Test: tests/test_engine_behaviour.py::test_client_double_click_attack_move": "G1-036-1",
+    "Test: tests/test_engine_behaviour.py::test_client_guard_remove_switch": "G1-039",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
 # Complete and proven rows.
 DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
-        "G1-077-2", "G1-084-1", "G1-084-2"}
+        "G1-077-2", "G1-084-1", "G1-084-2", "G1-036-1"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

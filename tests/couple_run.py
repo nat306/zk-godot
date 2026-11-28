@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
   python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|gestures|
-  avoid --engine <Ordner mit spring-headless> --data <Datenordner mit
+  retreat|avoid --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
@@ -20,6 +20,10 @@ gestures: Godot client headless with client/gestures_couple_test.gd against Null
 formation, a Shift queued order drops guard and patrol of a constructor, a dragged patrol path keeps its waypoints
 with a Shift press in the middle; --no-commands is its counter run (the same steps without Ctrl and without the
 Shift key presses).
+retreat: Godot client headless with client/retreat_couple_test.gd against NullAI, scene gestures of the same probe:
+retreat zone placed and removed through the retreat tile, retreat switched off by its cancel button, double right
+click gives an attack move, a queued order keeps the guard when that switch is off; --no-commands is its counter run
+(the same steps without the tiles).
 avoid: tests/avoid_check.py against NullAI (the "Avoid anti air" button and what the aircraft do with it), same
 probe with its own scene; --expect none|original for the counter runs with another bridge.
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
@@ -66,7 +70,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
                                     "startpos", "pause", "afk",
-                                    "behaviour", "jump", "targets", "gestures", "avoid"))
+                                    "behaviour", "jump", "targets", "gestures", "retreat", "avoid"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -76,16 +80,16 @@ def main():
     p.add_argument("--timeout", type=int, default=900)
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
-    p.add_argument("--no-commands", action="store_true", help="behaviour and gestures: negative control")
+    p.add_argument("--no-commands", action="store_true", help="behaviour, gestures and retreat: negative control")
     p.add_argument("--scene", choices=("basic", "orders", "units"), default="basic", help="behaviour only")
     p.add_argument("--no-zone", action="store_true", help="behaviour --scene units only: counter run")
     p.add_argument("--without-widgets", action="store_true", help="behaviour --scene units only: counter run")
     p.add_argument("--expect", choices=("feature", "none", "original"), default="feature", help="avoid only")
     p.add_argument("--local-widget", action="append", default=[], help="further LuaUI widget file to load")
     a = p.parse_args()
-    if a.mode in ("jump", "targets", "gestures"):
+    if a.mode in ("jump", "targets", "gestures", "retreat"):
         a.scene = "orders" if a.mode == "jump" else a.mode
-    if a.mode in ("behaviour", "jump", "targets", "gestures", "avoid"):
+    if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "avoid"):
         a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -111,7 +115,7 @@ def main():
         shutil.copy(os.path.join(ROOT, "tests", "zkg_sichtprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode == "afk":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_afkprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
-    if a.mode in ("behaviour", "jump", "targets", "gestures", "avoid"):
+    if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "avoid"):
         shutil.copy(os.path.join(ROOT, "tests", "zkg_behaviourprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
         sys.dont_write_bytecode = True
         import avoid_check, behaviour_check, units_check
@@ -121,7 +125,7 @@ def main():
             elif a.scene == "units":
                 f.write(units_check.scene_lua(a.without_widgets))
             else:
-                f.write(behaviour_check.scene_lua(a.scene))
+                f.write(behaviour_check.scene_lua("gestures" if a.mode == "retreat" else a.scene))
     for widget in a.local_widget:
         shutil.copy(widget, os.path.join(w, "LuaUI", "Widgets"))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
@@ -131,7 +135,7 @@ def main():
     with open(os.path.join(w, "script.txt"), "w") as f:
         f.write(SCRIPT % (2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
     flag = os.path.join(w, "zkg_ende.flag")
-    if a.mode in ("client", "jump", "targets", "gestures"):
+    if a.mode in ("client", "jump", "targets", "gestures", "retreat"):
         client = os.path.join(ROOT, "client")
         if a.port != 47800:  # samt Importstand (.godot), der Client muss vorher importiert sein
             client = shutil.copytree(client, os.path.join(out, "client"))
@@ -143,9 +147,9 @@ def main():
             with open(link, "w", encoding="utf-8") as f:
                 f.write(source.replace("const PORT := 47800", "const PORT := %d" % a.port))
         switch = {"client": "--couple-test=", "jump": "--jump-couple-test=", "targets": "--targets-couple-test=",
-                  "gestures": "--gestures-couple-test="}
+                  "gestures": "--gestures-couple-test=", "retreat": "--retreat-couple-test="}
         test_cmd = [a.godot, "--headless", "--path", client, "--", switch[a.mode] + flag]
-        test_cmd += ["--without-gesture"] if a.mode == "gestures" and a.no_commands else []
+        test_cmd += ["--without-gesture"] if a.mode in ("gestures", "retreat") and a.no_commands else []
     elif a.mode == "sight":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "sight_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]

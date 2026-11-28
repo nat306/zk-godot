@@ -114,6 +114,13 @@ def apply_sight(cells, sight, size):
         cells[row] = values[:cols]
     return cells
 
+def check_havens(v):
+    number = lambda n: isinstance(n, NUM) and not isinstance(n, bool)
+    return (isinstance(v, dict) and set(v) == {"radius", "zones"} and number(v["radius"]) and v["radius"] > 0
+            and isinstance(v["zones"], list) and 0 < len(v["zones"]) <= 64
+            and all(isinstance(z, dict) and set(z) == {"team", "pos"} and number(z["team"]) and isinstance(z["pos"], list)
+                    and len(z["pos"]) == 2 and all(map(number, z["pos"])) for z in v["zones"]))
+
 def check_start(msg):
     """game.start: only before the match; countdown exactly with its stage; waiting never empty."""
     v = msg["start"]
@@ -164,6 +171,7 @@ def check(msg, name):
         if msg["phase"] not in ("pregame", "running", "over"): errs.append("%s: phase" % name)
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
         if "start" in msg and not check_start(msg): errs.append("%s: start" % name)
+        if "havens" in msg and not check_havens(msg["havens"]): errs.append("%s: havens" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)

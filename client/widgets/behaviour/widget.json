@@ -1,0 +1,14 @@
+{
+	"id": "behaviour",
+	"api": 1,
+	"platz": "behaviour",
+	"ebene": 70,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/cmd_doubleclick_attackmove.lua", "LuaUI/Widgets/cmd_guard_remove.lua"],
+		"version": "v1.14.10.3"
+	}
+}

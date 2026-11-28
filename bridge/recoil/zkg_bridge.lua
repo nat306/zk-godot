@@ -830,12 +830,32 @@ local function phase()
   return Spring.GetGameFrame() > 0 and "running" or "pregame"
 end
 
--- game bei jeder Aenderung von Phase, Pause, Tempo oder Spielende.
+-- game.havens: retreat zones, which ZK cmd_retreat.lua keeps as allied team rules params; the own alliance,
+-- as a spectator all teams. nil without any.
+local function havenField()
+  local teams = isSpectator() and Spring.GetTeamList() or Spring.GetTeamList(Spring.GetMyAllyTeamID())
+  local zones = {}
+  for _, teamID in ipairs(teams or {}) do
+    for i = 1, Spring.GetTeamRulesParam(teamID, "haven_count") or 0 do
+      local x = Spring.GetTeamRulesParam(teamID, "haven_x" .. i)
+      local z = Spring.GetTeamRulesParam(teamID, "haven_z" .. i)
+      if x and z and #zones < 64 then
+        zones[#zones + 1] = jsonObj({ field("team", jsonNum(teamID)), field("pos", jsonList({ jsonNum(x), jsonNum(z) })) })
+      end
+    end
+  end
+  if #zones == 0 then return nil end
+  local radius = Spring.GetGameRulesParam("retreatZoneRadius") or 160
+  return jsonObj({ field("radius", jsonNum(radius)), field("zones", jsonList(zones)) })
+end
+
+-- game bei jeder Aenderung von Phase, Pause, Tempo, Rueckzugszonen oder Spielende.
 local function updateGame()
   local now = phase()
   local speed, _, paused = Spring.GetGameSpeed()
   local start = now == "pregame" and startField or nil
-  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "" }, "|")
+  local havens = havenField()
+  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "", havens or "" }, "|")
   if key == lastGame then return end
   lastGame = key
   local fields = {
@@ -845,6 +865,7 @@ local function updateGame()
     field("speed", jsonNum(speed or 1)),
   }
   if start then fields[#fields + 1] = field("start", start) end
+  if havens then fields[#fields + 1] = field("havens", havens) end
   if winners then
     local list, set = {}, {}
     for _, allyTeam in ipairs(winners) do
