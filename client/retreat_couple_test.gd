@@ -9,6 +9,7 @@ extends "res://gestures_couple_test.gd"
 # every result must be "no effect".
 
 const FIGHT_CMD := 16
+const DOUBLE_CLICK_MS := 270  # DoubleClickTime in the springsettings.cfg of couple_run.py retreat
 const CHECKS := ["zone_place", "zone_remove", "retreat_cancel", "double_click_fight", "guard_kept"]
 const ZONE := Vector3(3600, 0, 2600)
 const FIGHT_GOAL := Vector3(4700, 0, 2000)
@@ -127,8 +128,10 @@ func _double_click() -> void:
 	var answered := await _answered(second)
 	await _sleep(2.0)
 	var held: Array = _queue("form_b").duplicate()
-	_result("double_click_fight", answered and gap < 300, FIGHT_CMD in held,
-		"two right clicks %d ms apart with the switch %s sent %s, queue %s" % [gap, "on" if gesture else "off",
+	var limit: int = state.double_click_ms
+	_result("double_click_fight", answered and limit == DOUBLE_CLICK_MS and gap < limit, FIGHT_CMD in held,
+		"two right clicks %d ms apart, double click time of the bridge %d ms, with the switch %s sent %s, queue %s" % [
+		gap, limit, "on" if gesture else "off",
 		JSON.stringify(sent.slice(before).map(func(m): return m.get("type"))), held])
 
 # One constructor guards and gets a queued right click on the ground after a Shift press.

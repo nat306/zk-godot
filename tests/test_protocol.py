@@ -147,6 +147,7 @@ def check(msg, name):
     if errs: return errs
     if kind == "hello":
         if "protocol" in msg or len(msg["map_size"]) != 2: errs.append("%s: hello" % name)
+        if "double_click_ms" in msg and not is_count(msg["double_click_ms"]): errs.append("%s: double_click_ms" % name)
         if any({"id", "ally_team", "color", "name", "ai"} - t.keys() for t in msg["teams"]):
             errs.append("%s: teams" % name)
         if "sight_grid" in msg and not check_sight_grid(msg["sight_grid"], msg["map_size"]):
@@ -336,6 +337,8 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
         {"rows": [[1, "AA"], [0, "AA"]], "full": False}, {"rows": [[0, "AA"], [0, "AA"]], "full": False},
         {"rows": [[1, "AA"]], "full": True}, {"rows": [[0, "AA"], [1, "A"]], "full": False},
         {"rows": [[128, "AA"]], "full": False})]
+    assert not check({**hello, "double_click_ms": 200}, "x")
+    bad += [{**hello, "double_click_ms": v} for v in (-1, 1.5, "200", True)]
     own = next(u for u in snap["units"] if u["visibility"] == "own")
     enemy = {**{k: v for k, v in own.items() if k not in ("queue", "group", "idle")}, "visibility": "enemy"}
     bad += [{**snap, "units": [u]} for u in (

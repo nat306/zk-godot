@@ -511,6 +511,8 @@ local function sendHello()
     field("my_ally_team", jsonNum(Spring.GetMyAllyTeamID())),
     field("spectator", jsonBool(isSpectator())),
     field("teams", jsonList(teams)),
+    -- Engine setting, 200 is its registered default (ZK "Double-Click Attack-Move" reads it too).
+    field("double_click_ms", jsonNum(Spring.GetConfigInt("DoubleClickTime", 200))),
     field("ally_starts", allyStarts(gaia)),
     field("sight_grid", jsonObj({
       field("cell", jsonNum(cell)), field("size", jsonList({ jsonNum(cols), jsonNum(rows) })),
@@ -831,10 +833,16 @@ local function phase()
 end
 
 -- game.havens: retreat zones, which ZK cmd_retreat.lua keeps as allied team rules params; the own alliance,
--- as a spectator all teams. nil without any.
+-- as a spectator all teams; the own team first, so that the limit of 64 never drops its zones. nil without any.
 local function havenField()
   local teams = isSpectator() and Spring.GetTeamList() or Spring.GetTeamList(Spring.GetMyAllyTeamID())
-  local zones = {}
+  local zones, own = {}, ownTeam()
+  if teams and own then
+    table.sort(teams, function(a, b)
+      if (a == own) ~= (b == own) then return a == own end
+      return a < b
+    end)
+  end
   for _, teamID in ipairs(teams or {}) do
     for i = 1, Spring.GetTeamRulesParam(teamID, "haven_count") or 0 do
       local x = Spring.GetTeamRulesParam(teamID, "haven_x" .. i)
@@ -849,7 +857,7 @@ local function havenField()
   return jsonObj({ field("radius", jsonNum(radius)), field("zones", jsonList(zones)) })
 end
 
--- game bei jeder Aenderung von Phase, Pause, Tempo, Rueckzugszonen oder Spielende.
+-- game on every change of phase, pause, speed, retreat zones or end of the match.
 local function updateGame()
   local now = phase()
   local speed, _, paused = Spring.GetGameSpeed()

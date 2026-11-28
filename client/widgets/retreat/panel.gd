@@ -5,6 +5,7 @@ extends Control
 signal place_wanted
 signal cancel_wanted
 signal option_wanted(key: String, value: Variant)
+signal card_opened
 
 const Style := preload("res://widgets/shared/style.gd")
 const Tile := preload("res://widgets/shared/tile.gd")
@@ -63,6 +64,12 @@ func show_state(player: bool, can_place: bool, placing: bool, can_cancel: bool, 
 func toggle_card() -> void:
 	_open = not _open
 	_build()
+	if _open:
+		card_opened.emit()
+
+func close_card() -> void:
+	if _open:
+		toggle_card()
 
 func _build() -> void:
 	if card != null:
@@ -116,8 +123,8 @@ func _tile(tile: Tile, key: String, x: float, tip: String) -> Tile:
 func _place() -> void:
 	var wide := get_viewport_rect().size.x if is_inside_tree() else size.x
 	chip.position = Vector2(wide - CHIP_RIGHT - CHIP, 8)
-	if card != null:
-		card.position = Vector2(wide - CHIP_RIGHT - card.size.x, 8 + CHIP + GAP * 2.0)
+	if card != null:  # too wide to end at the tile: it would cover the economy bar at 1280 pixels
+		card.position = Vector2(wide - GAP * 2.0 - card.size.x, 8 + CHIP + GAP * 2.0)
 
 func _process(_delta: float) -> void:
 	_place()

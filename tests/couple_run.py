@@ -132,6 +132,8 @@ def main():
         f.write('return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
     with open(os.path.join(w, "springsettings.cfg"), "w") as f:
         f.write("LogFlushLevel = 0\n")
+        if a.mode == "retreat":  # not the default: shows that the client gets the player's value
+            f.write("DoubleClickTime = 270\n")
     with open(os.path.join(w, "script.txt"), "w") as f:
         f.write(SCRIPT % (2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
     flag = os.path.join(w, "zkg_ende.flag")

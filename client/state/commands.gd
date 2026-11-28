@@ -16,7 +16,7 @@ const DEFAULT_RANK := 2
 const CMD_WANTED_SPEED := 38825  # ZK "Wanted Speed": caps the speed (group speed of a formation)
 const CMD_UNLOAD_UNIT := 81      # engine: one unload per unit, offered through "unloadunits"
 const MEX_REACH := 60.0  # Rechtsklick: groesster Abstand zum Metallpunkt (ZK)
-const DOUBLE_MS := 300  # ZK "tolerance"
+const DOUBLE_MS := 200  # engine default of DoubleClickTime, for a bridge that reports none
 const DOUBLE_SQ := 50.0  # ZK "toleranceDistSq"
 
 var state: WorldState
@@ -246,11 +246,12 @@ func move(point: Vector3, queue := false, meta := false, right := false, ctrl :=
 	var other := _send("move", rest, _right({"target": _list(point)}, right), queue, {"target": point})
 	return other if id == "" else id
 
-# ZK "Double-Click Attack-Move" (cmd_doubleclick_attackmove.lua): a movement order within DOUBLE_MS and
-# DOUBLE_SQ (squared elmos) of the last one. Every movement order counts as the last one, whatever the setting.
-func _second_click(point: Vector3) -> bool:
-	var now := Time.get_ticks_msec()
-	var second := now - _clicked_at <= DOUBLE_MS \
+# ZK "Double-Click Attack-Move" (cmd_doubleclick_attackmove.lua): a movement order within the engine's double click
+# time and less than DOUBLE_SQ (squared elmos) from the last one. Every movement order counts as the last one,
+# whatever the setting.
+func _second_click(point: Vector3, now := Time.get_ticks_msec()) -> bool:
+	var limit: int = state.double_click_ms if state.double_click_ms >= 0 else DOUBLE_MS
+	var second := now - _clicked_at <= limit \
 		and Vector2(point.x - _clicked.x, point.z - _clicked.z).length_squared() < DOUBLE_SQ
 	_clicked = point
 	_clicked_at = now

@@ -84,6 +84,8 @@ Required: `engine`, `game`, `map` (strings), `map_size`, `my_team` (-1 for spect
 
 Optional `sight_grid`: grid of the sight state (`snapshot.sight`). `cell` is the cell size in elmos, the smallest multiple of 32 from 64 on at which no axis has more than 128 cells; `size` is `[columns, rows]`, each `map_size` divided by `cell`, rounded up. If it is missing, the bridge delivers no sight grid.
 
+Optional `double_click_ms`: the engine setting `DoubleClickTime` of the player in milliseconds, a whole number from 0 on (200 if the player never set it). Zero-K "Double-Click Attack-Move" uses it as the time for the second click. If it is missing, the client takes 200.
+
 Optional `ally_starts`: where the alliances start, one entry for every alliance with a team besides Gaia (`examples/hello_starts.json`):
 
 ```json

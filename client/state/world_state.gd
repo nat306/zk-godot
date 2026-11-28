@@ -57,6 +57,7 @@ var spectator := false
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var my_team := -1       # -1: none (spectator) or unknown
+var double_click_ms := -1  # hello.double_click_ms (engine setting DoubleClickTime), -1: not reported
 var teams := {}         # hello.teams: id -> {"ally_team", "name"}
 var havens: Array = []  # game.havens: retreat zones (havens.gd)
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
@@ -163,6 +164,8 @@ func _hello(msg: Dictionary) -> void:
 	var own = msg.get("my_team")
 	my_team = int(own) if _is_integer(own) and own >= 0 else -1
 	teams = Havens.teams(msg.get("teams"))
+	var click = msg.get("double_click_ms")
+	double_click_ms = int(click) if _is_integer(click) and click >= 0 else -1
 	havens = []
 	sight.hello(msg)
 	map_changed.emit()
@@ -329,6 +332,7 @@ func clear() -> void:
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
+	double_click_ms = -1
 	teams = {}
 	havens = []
 	snapshot_at = 0

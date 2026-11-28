@@ -41,7 +41,7 @@ func _frames(count := 3) -> void:
 func _run() -> void:
 	for name in ["keys.cfg", "widgets.cfg"]:
 		DirAccess.remove_absolute("user://" + name)
-	create_timer(90.0).timeout.connect(func(): quit(1))  # do not hang after a script error
+	create_timer(120.0).timeout.connect(func(): quit(1))  # do not hang after a script error
 	root.size = WINDOW
 	await _test()
 	_check(finished, "all parts ran")
@@ -74,13 +74,18 @@ func _setup() -> void:
 	for node in [hud, controls, view]:
 		host.tree_exited.connect(node.queue_free)
 
-# hello, catalog and one own constructor (id 1) and a unit that cannot fight (id 2).
-func _session(spectator := false) -> void:
-	world.clear()
-	world.handle({"protocol_version": 6, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
+func _hello(spectator := false, extra := {}) -> void:
+	var msg := {"protocol_version": 6, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
 		"my_team": -1 if spectator else 0, "my_ally_team": 0, "spectator": spectator, "teams": [
 		{"id": 0, "ally_team": 0, "name": "anna"}, {"id": 1, "ally_team": 0, "name": "bert"},
-		{"id": 2, "ally_team": 1, "name": "carl"}]})
+		{"id": 2, "ally_team": 1, "name": "carl"}]}
+	msg.merge(extra)
+	world.handle(msg)
+
+# hello, catalog and one own constructor (id 1) and a unit that cannot fight (id 2).
+func _session(spectator := false, extra := {}) -> void:
+	world.clear()
+	_hello(spectator, extra)
 	world.catalog.load_catalog({"units": {
 		"con": {"mobile": true, "builder": true, "build_options": [], "orders": ["move", "fight", "patrol", "stop"]},
 		"scout": {"mobile": true, "builder": false, "build_options": [], "orders": ["move", "stop"]}}})
@@ -91,10 +96,10 @@ func _session(spectator := false) -> void:
 	view.camera.frame_map(SIZE)
 	await _frames(20)
 
-func _game(zones = null) -> void:
+func _game(zones = null, radius := 160.0) -> void:
 	var msg := {"protocol_version": 6, "msg": "game", "frame": 100, "phase": "running", "paused": false, "speed": 1.0}
 	if zones != null:
-		msg["havens"] = {"radius": 160, "zones": zones}
+		msg["havens"] = {"radius": radius, "zones": zones}
 	world.handle(msg)
 
 # command_descs for the selection, as the bridge sends them.
@@ -165,6 +170,105 @@ func _on(tile: Control) -> Vector2:
 func _near(command: Dictionary, at: Vector2) -> bool:
 	var p: Array = command.get("params", [])
 	return p.size() == 3 and Vector2(p[0], p[2]).distance_to(at) < 6.0
+
+# Whether a movement order dt ms after one at GOAL and (dx, dz) away counts as the second click.
+func _second(dx: float, dz: float, dt: int) -> bool:
+	commands.reset()
+	var first := Vector3(GOAL.x, 0, GOAL.y)
+	commands._second_click(first, 10000)
+	return commands._second_click(first + Vector3(dx, 0, dz), 10000 + dt)
+
+# The limits of the double click: time (T included) and distance (squared elmos, below 50).
+func _double_limits() -> void:
+	await _session()
+	_check(world.double_click_ms == -1, "hello without double_click_ms: not reported")
+	for case in [[199, true], [200, true], [201, false]]:
+		_check(_second(0, 0, case[0]) == case[1], "default time: %d ms is %s" % case)
+	for case in [[7.0, 0.0, true], [0.0, -7.0, true], [5.0, 5.0, false], [1.0, 7.0, false], [6.0, 4.0, false]]:
+		_check(_second(case[0], case[1], 100) == case[2], "distance (%s, %s) is %s" % case)
+	await _session(false, {"double_click_ms": 350})
+	for case in [[349, true], [350, true], [351, false]]:
+		_check(_second(0, 0, case[0]) == case[1], "reported 350: %d ms is %s" % case)
+	await _session(false, {"double_click_ms": 120.0})
+	_check(_second(0, 0, 120) and not _second(0, 0, 121), "reported 120 shortens the time")
+	await _session(false, {"double_click_ms": 0})
+	_check(not _second(0, 0, 1), "reported 0 is taken")
+	for bad in [-5, 1.5, "900", null]:
+		await _session(false, {"double_click_ms": 900})
+		_hello(false, {"double_click_ms": bad})
+		_check(world.double_click_ms == -1 and _second(0, 0, 200) and not _second(0, 0, 201),
+			"invalid value %s: the default" % [bad])
+	commands.reset()
+
+# Only one card at the top is open; its tiles take the click whichever card was open before.
+func _cards() -> void:
+	await _session()
+	await _select([1])
+	var retreat: Control = _panel("retreat")
+	var order: Control = _panel("behaviour")
+	await _click(_on(retreat.chip), MOUSE_BUTTON_RIGHT)
+	_check(retreat.card != null, "retreat options open")
+	_clear_of_widgets(retreat.card)
+	await _click(_on(order.chip))
+	_check(order.card != null and retreat.card == null, "order options close the retreat options")
+	_clear_of_widgets(order.card)
+	var before: bool = host.settings.value("formation", "double_click_fight")
+	await _click(_on(order.tiles["double_click_fight"]))
+	_check(host.settings.value("formation", "double_click_fight") != before, "switch takes the click")
+	await _click(_on(retreat.chip), MOUSE_BUTTON_RIGHT)
+	_check(retreat.card != null and order.card == null and not order.chip.active,
+		"retreat options close the order options")
+	var names: bool = host.settings.value("retreat", "names")
+	await _click(_on(retreat.tiles["names"]))
+	_check(host.settings.value("retreat", "names") != names, "retreat option takes the click")
+	await _click(_on(retreat.chip), MOUSE_BUTTON_RIGHT)
+	await _click(_on(order.chip))
+	_check(order.card != null and retreat.card == null, "open again after the other was closed")
+	await _click(_on(order.chip))
+	_check(order.card == null and retreat.card == null, "a second click closes the card")
+	host.settings.reset("formation", "double_click_fight")
+	host.settings.reset("retreat", "names")
+
+func _clear_of_widgets(card: Control) -> void:
+	var rect := card.get_global_rect()
+	_check(Rect2(Vector2.ZERO, Vector2(WINDOW)).encloses(rect), "card inside the window: %s" % [rect])
+	for id in ["camera", "pause", "menu", "retreat", "behaviour"]:
+		var panel: Control = _panel(id)
+		if panel.get("chip") != null and panel.chip.is_visible_in_tree():
+			_check(not panel.chip.get_global_rect().intersects(rect), "card clear of the %s tile" % id)
+	_check(not _panel("economy").get_global_rect().intersects(rect), "card clear of the economy bar")
+
+func _minimap_point(at: Vector2) -> Vector2:
+	var mini: Node = host.widget("minimap")
+	return mini.panel.get_global_transform() * (mini.map.position + mini.to_map(at))
+
+# Retreat zone and double right click over the minimap.
+func _minimap() -> void:
+	await _session()
+	await _select([1])
+	await _click(_on(_panel("retreat").chip))
+	await _click(_minimap_point(GOAL))
+	var p: Array = sent[0].get("params", []) if sent.size() == 1 else []
+	_check(p.size() == 3 and sent[0]["cmd"] == HAVEN and Vector2(p[0], p[2]).distance_to(GOAL) < 60.0,
+		"minimap click places the zone: %s" % [sent])
+	controls.cancel_mode()
+	for on in [true, false]:
+		host.settings.set_value("formation", "double_click_fight", on)
+		await create_timer(0.4).timeout
+		sent.clear()
+		_press(_minimap_point(GOAL), MOUSE_BUTTON_RIGHT)
+		_press(_minimap_point(GOAL), MOUSE_BUTTON_RIGHT)
+		await create_timer(0.3).timeout
+		var types := sent.map(func(c): return c["type"])
+		_check(types == ["move", "fight" if on else "move"], "minimap double click, switch %s: %s" % [on, types])
+	host.settings.set_value("formation", "double_click_fight", true)
+	await create_timer(0.4).timeout
+	sent.clear()
+	_press(_minimap_point(GOAL), MOUSE_BUTTON_RIGHT)
+	_press(_minimap_point(GOAL + Vector2(300, 0)), MOUSE_BUTTON_RIGHT)
+	await create_timer(0.3).timeout
+	_check(sent.map(func(c): return c["type"]) == ["move", "move"], "minimap, two places: two moves: %s" % [sent])
+	host.settings.reset("formation", "double_click_fight")
 
 # Two right clicks on the ground: the types of the commands sent.
 func _double(first: Vector2, second: Vector2, pause := 0.0, shift := false) -> Array:
@@ -281,6 +385,16 @@ func _test() -> void:
 	await _frames()
 	_check(marks.drawn.is_empty() and marks.mesh == null and marks.get_child_count() == 0, "no zones any more: removed")
 
+	# Largest accepted radius.
+	for case in [[1999.0, 1], [2000.0, 1], [2001.0, 0], [0.0, 0]]:
+		_game(zones.slice(0, 1), case[0])
+		_check(world.havens.size() == case[1], "radius %s: %d zones" % case)
+	# A new connection starts without the zones of the old one.
+	_game(zones)
+	_check(world.havens.size() == 3, "zones before the new hello")
+	_hello()
+	_check(world.havens.is_empty(), "hello drops the zones")
+
 	# Spectator: no tiles, all zones.
 	host.settings.reset("retreat", "zones")
 	await _session(true)
@@ -306,8 +420,16 @@ func _test() -> void:
 	types = await _double(GOAL, GOAL)
 	_check(types == ["move", "fight"] and sent[1]["units"] == [1] and _near_target(sent[1], GOAL),
 		"on: the second click is an attack move of the units that can fight: %s" % [sent])
-	types = await _double(GOAL, GOAL, 0.45)
-	_check(types == ["move", "move"], "later than 300 ms: two moves: %s" % [types])
+	types = await _double(GOAL, GOAL, 0.3)
+	_check(types == ["move", "move"], "later than 200 ms: two moves: %s" % [types])
+	# The time the bridge reports counts for real clicks.
+	await _session(false, {"double_click_ms": 1500})
+	await _select([1, 2])
+	commands.reset()  # the clicks before are within this longer time
+	types = await _double(GOAL, GOAL, 0.4)
+	_check(types == ["move", "fight"], "reported 1500 ms: a click 400 ms later is an attack move: %s" % [types])
+	await _session()
+	await _select([1, 2])
 	types = await _double(GOAL, other)
 	_check(types == ["move", "move"], "two places: two moves: %s" % [types])
 	await _shift(true)
@@ -329,6 +451,9 @@ func _test() -> void:
 		_check(sent.size() == 1 and sent[0].get("shift_press", false) == on,
 			"shift_removes_guard %s: Shift press %s: %s" % [on, "reported" if on else "not reported", sent])
 		commands.shift_pressed = false
+	await _double_limits()
+	await _cards()
+	await _minimap()
 	finished = true
 	host.queue_free()
 	await _frames()

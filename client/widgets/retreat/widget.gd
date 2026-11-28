@@ -17,6 +17,8 @@ func start() -> void:
 	panel.place_wanted.connect(place)
 	panel.cancel_wanted.connect(cancel_retreat)
 	panel.option_wanted.connect(func(key, value): api.set_setting(key, value))
+	panel.card_opened.connect(func(): api.menu.open_popover(api.id))
+	api.menu.popover_opened.connect(_on_popover)
 	if api.world != null:
 		marks = Marks.new()
 		api.world.add_child(marks)
@@ -27,6 +29,10 @@ func start() -> void:
 	api.mode_changed.connect(_update)
 	api.setting_changed.connect(func(_key): _update())
 	_update()
+
+func _on_popover(id: String) -> void:
+	if id != api.id:
+		panel.close_card()
 
 # Starts choosing the place; a second click on the tile ends it.
 func place() -> void:

@@ -11,9 +11,15 @@ func start() -> void:
 	api.screen.add_child(panel)
 	panel.opened.connect(_update)
 	panel.toggled.connect(toggle)
+	panel.card_opened.connect(func(): api.menu.open_popover(api.id))
+	api.menu.popover_opened.connect(_on_popover)
 	api.state.game_changed.connect(_update)
 	api.state.map_changed.connect(_update)
 	_update()
+
+func _on_popover(id: String) -> void:
+	if id != api.id:
+		panel.close_card()
 
 func toggle(key: String) -> void:
 	api.intents.set_input_option(key, not api.intents.input_option(key))

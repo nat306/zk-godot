@@ -2,6 +2,7 @@ extends Control
 # The tile left of the retreat tile and its card with one icon switch per order option.
 
 signal opened
+signal card_opened
 signal toggled(key: String)
 
 const Style := preload("res://widgets/shared/style.gd")
@@ -30,12 +31,21 @@ func _init() -> void:
 	chip.tooltip_text = "Order options"
 	chip.visible = false
 	chip.clicked.connect(func(_button, _event):
-		_open = not _open
-		chip.active = _open
-		chip.queue_redraw()
+		_set_open(not _open)
 		opened.emit()
-		_build())
+		if _open:
+			card_opened.emit())
 	add_child(chip)
+
+func close_card() -> void:
+	if _open:
+		_set_open(false)
+
+func _set_open(on: bool) -> void:
+	_open = on
+	chip.active = on
+	chip.queue_redraw()
+	_build()
 
 func show_state(player: bool, values: Dictionary) -> void:
 	chip.visible = player

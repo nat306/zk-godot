@@ -12,7 +12,7 @@ Place and remove retreat zones, see them on the ground and choose what is shown.
 
 - Tile left of the camera tile (players only, before and during the match): left click starts choosing a place (widget command `sethaven`, sent as `cmd`), a second click ends it. A click on the map or minimap places a zone; a click inside a zone removes it (the gadget decides). With Shift the choice stays active.
 - The zones come from `game.havens` (own alliance; spectators all teams). Each zone is a white and a coloured ring of the zone radius (160 elmos) with a pulsing cross; player names are off by default.
-- Right click on the tile opens the options: retreat off for the selected units (ZK `cancelretreat`), show zones of allies (setting `zones`, default `own`; spectators always see all), player names (`names`), colour of the own zones: team colour (`own_colour` off) or a swatch (`colour`, default red).
+- Right click on the tile opens the options (only one card at the top is open, so it closes the order options): retreat off for the selected units (ZK `cancelretreat`), show zones of allies (setting `zones`, default `own`; spectators always see all), player names (`names`), colour of the own zones: team colour (`own_colour` off) or a swatch (`colour`, default red).
 
 ## Deviation
 
