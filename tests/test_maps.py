@@ -346,16 +346,19 @@ def test_download_size_limits_reserve_and_reuse():
 # --- the one command -------------------------------------------------------------------------------------------
 
 def map_archive(mapinfo='return { smf = { minheight = -20, maxheight = 80 } }', spots="{x = 10, z = 20, metal = 2}",
-                metal_pixels=bytes(8), settings="mapinfo.lua", extra=None):
-    """A complete synthetic map as .sdz bytes: 8x4 squares, one metal spot file, water, no textures of anyone."""
-    mapx, mapy = 8, 4
-    heights = struct.pack("<%dH" % 45, *range(0, 45 * 1000, 1000))
+                metal_pixels=None, settings="mapinfo.lua", extra=None, squares=(8, 4)):
+    """A complete synthetic map as .sdz bytes: 8x4 SMF squares (or `squares`), one metal spot file, water, no textures of anyone."""
+    mapx, mapy = squares
+    points = (mapx + 1) * (mapy + 1)
+    heights = struct.pack("<%dH" % points, *(i * 1000 % 45000 for i in range(points)))
+    metal_pixels = metal_pixels or bytes(mapx // 2 * (mapy // 2))
     head = b"spring map file\0" + struct.pack("<7i2f7i", 1, 0, mapx, mapy, 8, 8, 32, 0.0, 100.0, 0, 0, 0, 0, 0, 0, 0)
-    tiles = struct.pack("<ii", 1, 1) + struct.pack("<i", 1) + b"t.smt\0" + struct.pack("<2i", 0, 0)
+    index = bytes(4 * (mapx // 4) * (mapy // 4))  # every place shows tile 0
+    tiles = struct.pack("<ii", 1, 1) + struct.pack("<i", 1) + b"t.smt\0" + index
     data = bytearray(head + heights + tiles + metal_pixels)
     struct.pack_into("<i", data, 16 + 9 * 4, len(head))
     struct.pack_into("<i", data, 16 + 11 * 4, len(head) + len(heights))
-    struct.pack_into("<i", data, 68, len(data) - 8)
+    struct.pack_into("<i", data, 68, len(data) - len(metal_pixels))
     tile = struct.pack("<HHI", 0x07E0, 0x07E0, 0) * 85
     blob = io.BytesIO()
     with zipfile.ZipFile(blob, "w") as z:
@@ -575,7 +578,8 @@ def test_too_many_metal_areas():
 
 def test_manifest_stays_readable_for_the_client():
     gd = open(os.path.join(ROOT, "client", "view", "external_assets.gd")).read()
-    for name, value in (("MAX_MANIFEST", maps.MAX_MANIFEST), ("MAX_DDS", maps.MAX_DDS)):
+    for name, value in (("MAX_MANIFEST", maps.MAX_MANIFEST), ("MAX_DDS", maps.MAX_DDS),
+                        ("MAX_DDS_SIDE", maps.MAX_TEXTURE_SIDE), ("MAX_PNG_SIDE", maps.images.MAX_SIDE)):
         factors = re.search(r"const %s := ([0-9 *]+)" % name, gd).group(1).split("*")
         product = 1
         for f in factors:
@@ -670,15 +674,38 @@ def test_memory_of_the_command_is_capped():
 
 
 def test_a_map_too_large_for_the_client():
-    # 22x22 maps fit, a 24x24 map exceeds the limit by a few bytes.
-    assert maps.dds_size(11264, 11264) <= maps.MAX_DDS < maps.dds_size(12288, 12288) == maps.MAX_DDS + 152
-    old, maps.MAX_DDS = maps.MAX_DDS, maps.dds_size(64, 32) - 1
+    # The limit is the colour texture of a 32x32 map (2048 SMF squares per side), all mip levels, to the byte.
+    assert maps.MAX_DDS == maps.dds_size(16384, 16384) == 178957112 and maps.MAX_TEXTURE_SIDE == 32 * 64 * 8
+    assert maps.dds_size(12288, 12288) <= maps.MAX_DDS < maps.dds_size(16416, 16384)
+    # The files of a 32x32 map, pictures as if they did not compress (one filter byte per PNG row).
+    png = lambda side, channels: (side * channels + 1) * side
+    heights, normal, occlusion, preview = 2 * 2049 * 2049, png(2049, 3), png(2049, 1), png(2048, 3)
+    assert maps.MAP_ESTIMATE > maps.MAX_DDS + heights + normal + occlusion + preview
+    # Byte limit: exactly at it converts, one byte over fails.
+    size, old = maps.dds_size(64, 32), maps.MAX_DDS
     try:
-        with tempfile.TemporaryDirectory() as d:
-            code, report, manifest, _ = run_maps(d, {"Good Map": map_archive()})
-            assert code == 1 and manifest == {} and "too large for the client" in report["Good Map"]["reason"]
+        for limit, expected in ((size, 0), (size - 1, 1)):
+            maps.MAX_DDS = limit
+            with tempfile.TemporaryDirectory() as d:
+                code, report, manifest, _ = run_maps(d, {"Good Map": map_archive()})
+                assert code == expected and list(manifest) == ["Good Map"][expected:], report
+                assert not expected or "too large for the client" in report["Good Map"]["reason"]
     finally:
         maps.MAX_DDS = old
+    # Side limit, each axis: 2048 squares convert, the next valid size fails although its bytes would fit.
+    archives = {"Wide Edge": map_archive(squares=(2048, 4)), "Tall Edge": map_archive(squares=(4, 2048)),
+                "Wide Over": map_archive(squares=(2052, 4)), "Tall Over": map_archive(squares=(4, 2052))}
+    assert maps.dds_size(16416, 32) < maps.MAX_DDS
+    with tempfile.TemporaryDirectory() as d:
+        code, report, manifest, _ = run_maps(d, archives)
+        assert code == 1 and sorted(manifest) == ["Tall Edge", "Wide Edge"], report
+        for name in ("Wide Over", "Tall Over"):
+            assert "too large for the client" in report[name]["reason"], report[name]
+        for name, size in (("Wide Edge", (16384, 32)), ("Tall Edge", (32, 16384))):
+            with open(os.path.join(d, "assets", manifest[name]["dir"], "color.dds"), "rb") as f:
+                head = f.read(20)
+            assert struct.unpack_from("<II", head, 12) == (size[1], size[0]), (name, head)
+            assert os.path.getsize(f.name) == maps.dds_size(*size)
 
 
 def test_shared_tables_are_converted_once():
