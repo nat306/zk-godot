@@ -115,8 +115,7 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 # Height and width in the DDS header: checked before decoding, which allocates what the header claims.
 static func _dds_fits(bytes: PackedByteArray) -> bool:
 	for at in [12, 16]:
-		var side := bytes.decode_u32(at)
-		if side < 1 or side > MAX_DDS_SIDE:
+		if bytes.decode_u32(at) > MAX_DDS_SIDE:
 			return false
 	return true
 
