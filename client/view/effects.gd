@@ -258,7 +258,9 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 	if not _reserve(2 + fire_count + smoke_count + spark_count + debris_count, keep):
 		return {}
 	var parts := []
-	var flash := _glow(parts, Color(1.0, 0.62, 0.24), size * 2.2, 1.3, 0.5)
+	# Large explosions burn less bright, so the units around them stay readable.
+	var dim := clampf(1.0 - (size - 30.0) / 90.0, 0.6, 1.0)
+	var flash := _glow(parts, Color(1.0, 0.62, 0.24), size * 2.2, 1.3 * dim, 0.5)
 	flash.position = at + Vector3(0, size * 0.35, 0)
 	var ring := _part(parts, flat, RING)
 	_param(ring, "tint", warm)
@@ -269,6 +271,7 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 		node.custom_aabb = BILLBOARD  # the shader pushes the surface out beyond the sphere
 		_param(node, "seed", rng.randf_range(0.0, 40.0))
 		_param(node, "hot", warm.lightened(0.15))
+		_param(node, "intensity", 3.2 * dim)
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.05, 1.0), rng.randf_range(-1, 1))
 		var reach := 0.0 if k == 0 else rng.randf_range(0.45, 0.95)
 		fire.append([node, dir.normalized() * reach * size, size * (0.8 if k == 0 else rng.randf_range(0.3, 0.55)),
@@ -296,7 +299,7 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 		debris.append([node, v, dims, spin])
 	var pose := func(age: float) -> void:
 		var early := clampf(age / 0.22, 0.0, 1.0)
-		_param(flash, "intensity", 1.3 * pow(1.0 - clampf(age / (life * 0.4), 0.0, 1.0), 2.0))
+		_param(flash, "intensity", 1.3 * dim * pow(1.0 - clampf(age / (life * 0.4), 0.0, 1.0), 2.0))
 		var spread := 1.0 - pow(1.0 - early, 3.0)
 		for f in fire:
 			var t := clampf((age - f[3]) / (life * 0.75), 0.0, 1.0)
@@ -330,7 +333,7 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 			(node.material_override as StandardMaterial3D).emission_energy_multiplier = 0.45 * pow(maxf(0.0, 1.0 - age / life), 2.0)
 		var burn := 1.0 - clampf(age / life, 0.0, 1.0)
 		_light(at + Vector3(0, size * 0.8, 0), Color(1.0, 0.55, 0.2).lerp(color, 0.25),
-			2.2 * pow(burn, 2.0), size * 5.5, 2.5)
+			2.2 * dim * pow(burn, 2.0), size * 5.5, 2.5)
 	return _add(parts, life, pose, keep, at + Vector3(0, size, 0), size * 7.0)
 
 # "keep": how much the effect is worth when the budget is full; "center" and "reach" bound everything it shows
