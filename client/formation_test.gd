@@ -45,6 +45,7 @@ func _run() -> void:
 	_pacing()
 	await _large_group()
 	await _orders()
+	await _gestures()
 	await _clicks_and_cancel()
 	await _single()
 	await _build_row()
@@ -362,6 +363,123 @@ func _orders() -> void:
 	await _click(spot, RIGHT)
 	_check(sent.size() == before and controls.order == "", "right click with right_line: cancels")
 	_setting("right_line", false)
+
+# Ctrl movement goes as rawmove with ctrl (the game keeps the formation); a Shift press is reported once.
+func _gestures() -> void:
+	var group := _army().slice(0, 3)
+	state.select(group)
+	await _frames()
+	var spot := Vector3(2400, 0, 2300)
+	await _look(spot, 1500.0)
+	commands.shift_pressed = false
+	var before := sent.size()
+	await _click(_screen_of(spot), RIGHT, {"ctrl": true})
+	var list := _without_speed(before)
+	_check(list.size() == 1 and list[0]["type"] == "cmd" and list[0]["cmd"] == 31109 and list[0]["ctrl"] == true \
+		and list[0]["units"] == group and not list[0].has("shift_press"),
+		"Ctrl right click: one rawmove command with ctrl for the group")
+	var marks := group.map(func(id): return state.orders[id][-1]["target"])
+	_check(marks[0] != marks[1] and marks[1] != marks[2], "formation markers differ per unit")
+	_hold(KEY_SHIFT, true)
+	before = sent.size()
+	await _click(_screen_of(spot), RIGHT, {"shift": true})
+	await _click(_screen_of(spot), RIGHT, {"shift": true})
+	_hold(KEY_SHIFT, false)
+	list = _without_speed(before)
+	_check(list.size() == 2 and list[0]["type"] == "move" and list[0].get("shift_press") == true \
+		and not list[1].has("shift_press"), "only the first command after a Shift press reports it")
+	# A drawn line goes past CommandNotify: it neither reports nor consumes a Shift press.
+	_tap_shift()
+	before = sent.size()
+	await _sweep([Vector3(2000, 0, 2300), Vector3(2800, 0, 2300)])
+	await _answered_all(before)
+	list = _without_speed(before)
+	_check(list.size() == 3 and list.all(func(m): return m["units"].size() == 1 and not m.has("shift_press")),
+		"line orders do not report the Shift press: %s" % [list])
+	await _reports_once(spot, "after a line")
+	await _path_presses(group[0], spot)
+	await _split_press(group, spot)
+	await _key(KEY_S)
+
+func _tap_shift() -> void:
+	_hold(KEY_SHIFT, true)
+	_hold(KEY_SHIFT, false)
+
+# The pending Shift press goes with the next click, and only with it.
+func _reports_once(spot: Vector3, context: String) -> void:
+	var before := sent.size()
+	await _click(_screen_of(spot), RIGHT)
+	await _click(_screen_of(spot), RIGHT)
+	var list := _without_speed(before)
+	_check(list.size() == 2 and list[0].get("shift_press") == true and not list[1].has("shift_press"),
+		"%s the next command reports the Shift press once: %s" % [context, list])
+
+# Path mode of one unit: only the first waypoint passes CommandNotify in ZK.
+func _path_presses(unit: int, spot: Vector3) -> void:
+	var points := [Vector3(2000, 0, 2300), Vector3(2400, 0, 2300), Vector3(2800, 0, 2300)]
+	for run in [["move", KEY_M, RIGHT], ["patrol", KEY_P, LEFT]]:
+		await _selected([unit])
+		if run[0] != "move":
+			await _key(run[1])
+		# Pressed before the path: the first waypoint reports it, no further one, and it is used up.
+		commands.shift_pressed = false
+		_tap_shift()
+		var before := sent.size()
+		await _sweep([points[0], points[1]], run[2])
+		await _answered_all(before)
+		var list := _without_speed(before)
+		_check(list.size() > 3 and list.all(func(m): return m["type"] == run[0]) and list[0].get("shift_press") == true \
+			and list.slice(1).all(func(m): return not m.has("shift_press")),
+			"%s path after a Shift press: only the first waypoint reports it: %s" % [run[0], list.slice(0, 3)])
+		controls.cancel_mode()
+		before = sent.size()
+		await _click(_screen_of(spot), RIGHT)
+		list = _without_speed(before)
+		_check(list.size() == 1 and not list[0].has("shift_press"), "%s path used the press up: %s" % [run[0], list])
+		# Pressed in the middle of the path: no waypoint reports or consumes it.
+		if run[0] != "move":
+			await _key(run[1])
+		before = sent.size()
+		await _pull([points[0], points[1]], run[2])
+		var during := sent.size()
+		_tap_shift()
+		var at := Vector2.ZERO
+		for k in range(1, 9):
+			at = _screen_of(points[1].lerp(points[2], k / 8.0))
+			_motion(at, 1 << (run[2] - 1))
+		await _frames()
+		_check(sent.size() > during + 2, "%s path goes on after the Shift press" % run[0])
+		_button(at, run[2], false)
+		await _frames()
+		await _answered_all(before)
+		list = _without_speed(before)
+		_check(list.all(func(m): return not m.has("shift_press")),
+			"%s path: a Shift press in the middle stays pending: %s" % [run[0], list.filter(func(m): return m.has("shift_press"))])
+		controls.cancel_mode()
+		await _reports_once(spot, "after a %s path" % run[0])
+
+# Ctrl movement of units with and without "rawmove": two messages for one order of the player, both report it.
+func _split_press(group: Array, spot: Vector3) -> void:
+	await _selected(group)
+	await _descs([[31109, "rawmove", "icon_map", [group[0]]]])
+	commands.shift_pressed = false
+	_tap_shift()
+	var before := sent.size()
+	await _click(_screen_of(spot), RIGHT, {"ctrl": true})
+	var list := _without_speed(before)
+	_check(list.size() == 2 and list[0]["type"] == "cmd" and list[0]["units"] == [group[0]] \
+		and list[1]["type"] == "move" and list[1]["units"] == group.slice(1) \
+		and list.all(func(m): return m.get("shift_press") == true),
+		"Ctrl movement in two messages: both report the Shift press: %s" % [list])
+	_check(not commands.shift_pressed, "the split order used the press up")
+	await _drain(before)
+	await _selected(group)
+	await _click(_screen_of(spot), RIGHT)  # without Ctrl: ends the group speed
+	await _drain(before)
+
+# Commands since "from" without the "Wanted Speed" message that follows a movement click.
+func _without_speed(from: int) -> Array:
+	return sent.slice(from).filter(func(m): return m.get("cmd") != 38825)
 
 func _clicks_and_cancel() -> void:
 	var group := _army().slice(0, 60)

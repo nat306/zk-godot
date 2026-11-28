@@ -33,8 +33,9 @@ OWN = {
     "wait": ("shieldraid", 3600, 500), "wait_control": ("shieldraid", 3600, 900),
     "guard": ("shieldraid", 2400, 1700), "ward": ("shieldraid", 2400, 1950), "guard_control": ("shieldraid", 2400, 1450),
     "keep": ("shieldraid", 1100, 600), "keep_ctrl": ("shieldraid", 1100, 1000),
-    "drop_guard": ("shieldraid", 3300, 1300), "drop_patrol": ("shieldraid", 3300, 1650),
-    "keep_move_queue": ("shieldraid", 3300, 2000),
+    # constructors: Guard Remove acts on mobile builders only
+    "drop_guard": ("cloakcon", 3300, 1300), "drop_patrol": ("cloakcon", 3300, 1650),
+    "keep_move_queue": ("cloakcon", 3300, 2000),
     "victim": ("shieldraid", 2200, 2800), "victim_off": ("shieldraid", 2900, 2500),
     "interrupt": ("shieldraid", 2200, 3600), "cancel": ("shieldraid", 2900, 3600),
     "shoot_victim": ("shieldraid", 2350, 2800), "shoot_victim_off": ("shieldraid", 3050, 2500),
@@ -64,13 +65,12 @@ WIDGET_RESULTS = {"keep_target_attack", "keep_target_move", "repair_adds_guard",
                   "duplicate_attack", "insert_shortest"}
 COMMAND_RESULTS = {"wait", "guard", "keep_target_ctrl", "keep_target_clear", "retreat_off", "retreat_done",
                    "retreat_interrupt", "retreat_cancel", "insert_front", "ctrl_move", "nano_stop",
-                   "bomber_user_state"}
+                   "bomber_user_state", "guard_remove", "patrol_remove"}
 ZONE_RESULTS = {"retreat_zone", "retreat_move"}
 COUNTERS = {"--no-commands": COMMAND_RESULTS, "--no-zone": ZONE_RESULTS, "--without-widgets": WIDGET_RESULTS}
-# Known gaps, expected "no effect". guard_remove, patrol_remove: Guard Remove acts only after a Shift key press
-# (widget:KeyPress), which neither the client nor the bridge passes on. factory_exit: the unit leaves the factory
-# with the rally order alone, no 100 elmo move and stop of UnitNoStuckInFactory is seen in its queue (cause open).
-GAPS = {"guard_remove", "patrol_remove", "factory_exit"}
+# Known gap, expected "no effect". factory_exit: the unit leaves the factory with the rally order alone, no 100 elmo
+# move and stop of UnitNoStuckInFactory is seen in its queue (cause open).
+GAPS = {"factory_exit"}
 RESULTS = ("wait", "guard", "keep_target_attack", "keep_target_ctrl", "keep_target_move", "keep_target_clear",
            "guard_remove", "patrol_remove", "retreat_zone", "retreat_move", "retreat_off", "retreat_done",
            "retreat_interrupt", "retreat_cancel", "duplicate_attack", "insert_front", "insert_shortest",
@@ -252,9 +252,12 @@ def scenario(r):
     r.order("wait", WAIT, [])
     kept_attack = (r.number("keep", "target"), r.number("keep_ctrl", "target"))
     ctrl_queue = r.ids_in_queue("keep_ctrl")
-    r.command("cmd", "drop_guard", setup=True, cmd=MOVE, params=target(RALLY)[:1] + [100, 1300], queue=True)
-    r.command("move", "drop_patrol", setup=True, target=point(3700, 1350), queue=True)
-    r.order("keep_move_queue", MOVE, [4900, 100, 2300], setup=True, queue=True)
+    # ZK "Guard Remove": the queued orders report a Shift press; counter run: the same orders without it
+    before_drop = {k: r.ids_in_queue(k) for k in ("drop_guard", "drop_patrol")}
+    press = {"shift_press": True} if r.send else {}
+    r.command("cmd", "drop_guard", setup=True, cmd=MOVE, params=target(RALLY)[:1] + [100, 1300], queue=True, **press)
+    r.command("move", "drop_patrol", setup=True, target=point(3700, 1350), queue=True, **press)
+    r.order("keep_move_queue", MOVE, [4900, 100, 2300], setup=True, queue=True, **press)
     attack_head = r.queue("duplicate")[:1], r.number("duplicate", "tag")
     r.command("attack", "duplicate", target_unit=r.targets["duplicate"], right=True)
     # third point of "insert" lies between the two queued ones
@@ -333,9 +336,10 @@ def scenario(r):
     keeps = MOVE in guards["keep_move_queue"] or RAW_MOVE in guards["keep_move_queue"]
     for name, key, cid in (("guard_remove", "drop_guard", GUARD), ("patrol_remove", "drop_patrol", PATROL)):
         q = guards[key]
-        r.judge(name, keeps and len(guards["keep_move_queue"]) >= 2, bool(q) and cid not in q,
-                "queued move behind %s: queue %s; control queued move behind a move: %s" % (
-                    cid, q, guards["keep_move_queue"]))
+        r.judge(name, cid in before_drop[key] and keeps and len(guards["keep_move_queue"]) >= 2,
+                bool(q) and cid not in q and (MOVE in q or RAW_MOVE in q),
+                "queued move behind %s: queue before %s, after %s; control queued move behind a move: %s" % (
+                    cid, before_drop[key], q, guards["keep_move_queue"]))
     hurt = all(v is not None and v < 0.99 for v in shot.values())
     r.judge("retreat_zone", hurt, "victim" in r.ids and WAIT in retreating["victim"][0],
             "zone placed at %s, hp after 1 s of fire %s; victim queue %s, wish %s" % (HAVEN, shot, *retreating["victim"]))

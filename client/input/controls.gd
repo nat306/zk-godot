@@ -252,6 +252,8 @@ func _input(event: InputEvent) -> void:
 			"shift": event.shift_pressed}
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
+	if event is InputEventKey and event.keycode == KEY_SHIFT and event.pressed and not event.echo:
+		commands.shift_pressed = true  # reported with the next command (ZK "Guard Remove")
 	if event is InputEventKey:
 		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.
 		mouse_mods["meta"] = event.pressed if event.keycode == KEY_META else event.meta_pressed
@@ -542,7 +544,7 @@ func _right(event: InputEventMouseButton) -> void:
 		_start_drag(event, "move", true)
 		_aimed(target)
 		return
-	_context(target, _ground(at), event.shift_pressed, _meta(event))
+	_context(target, _ground(at), event.shift_pressed, _meta(event), event.ctrl_pressed)
 
 # Does a right click on this target start a movement line (move, or guard which a longer drag overrides)?
 func _moves(target: int, point) -> bool:
@@ -556,9 +558,9 @@ func _aimed(target: int) -> void:
 		drag["guard"] = true
 		drag["path"] = false
 
-func _context(target: int, point, queue: bool, meta := false) -> String:
+func _context(target: int, point, queue: bool, meta := false, ctrl := false) -> String:
 	var type := commands.context_type(target, point)
-	if commands.context(target, point, queue, meta) == "":
+	if commands.context(target, point, queue, meta, ctrl) == "":
 		return ""
 	follow_start = false
 	return type
@@ -669,8 +671,19 @@ func _walk(point: Vector3) -> void:
 			and Vector2(point.x - sent[-1].x, point.z - sent[-1].z).length() <= PATH_STEP:
 		return
 	var first := sent.is_empty()
-	if commands.waypoint(drag["type"], point, drag["shift"] if first else true, first and drag["meta"],
-			drag["right"]):
+	var queue: bool = drag["shift"] if first else true
+	var done: bool
+	# ZK gives the further path points past CommandNotify: they neither report nor consume a Shift press.
+	var pressed := commands.shift_pressed
+	if not first:
+		commands.shift_pressed = false
+	if first and drag["type"] == "move":  # ZK: only the first waypoint passes CommandNotify, where Ctrl acts
+		done = commands.move(point, queue, drag["meta"], drag["right"], drag["ctrl"]) != ""
+	else:
+		done = commands.waypoint(drag["type"], point, queue, first and drag["meta"], drag["right"])
+	if not first:
+		commands.shift_pressed = pressed
+	if done:
 		sent.append(point)
 		follow_start = false
 		if first:
@@ -711,7 +724,7 @@ func _finish_drag(at: Vector2, end, picked: int, shift: bool) -> void:
 		_line_done(shift)  # path mode: everything is sent already
 	elif done["guard"] and picked == done["target"] and done["units"] != [picked] \
 			and (not option("override_guard") or done["nodes"] < GUARD_NODES):
-		_context(done["target"], done["point"], done["shift"], meta)
+		_context(done["target"], done["point"], done["shift"], meta, ctrl)
 	elif long:
 		var plan := Formation.plan(_movers(done["type"], shift), done["line"], state.map_size,
 			{"gap": option("rank_gap"), "ignore": int(option("ignore_size"))})
@@ -720,10 +733,10 @@ func _finish_drag(at: Vector2, end, picked: int, shift: bool) -> void:
 			commands.group_speed(ctrl)
 			_line_done(shift)
 	elif done["guard"] and picked != done["target"]:
-		if commands.waypoint("move", done["point"], done["shift"], meta, true):
+		if commands.move(done["point"], done["shift"], meta, true, ctrl) != "":
 			commands.group_speed(ctrl)
 	elif order == "":
-		if _context(done["target"], done["point"], done["shift"], meta) == "move":
+		if _context(done["target"], done["point"], done["shift"], meta, ctrl) == "move":
 			commands.group_speed(ctrl)
 	elif done["right"]:
 		cancel_mode()
@@ -855,6 +868,8 @@ func order_at(picked: int, point, keep: bool, meta: bool, mods := {}) -> bool:
 	elif order in ["attack", "repair"] and state.units.has(picked) \
 			and state.units[picked]["visibility"] in (["enemy", "radar"] if order == "attack" else ["own", "ally"]):
 		sent = commands.front(order, picked, keep) if meta else commands.on_unit(order, picked, keep)
+	elif order == "move" and point != null:
+		sent = commands.move(point, keep, meta, false, mods.get("ctrl", false))
 	elif order != "repair" and point != null:
 		sent = commands.front(order, point, keep) if meta else commands.ground(order, point, keep)
 	if sent != "" and not keep:

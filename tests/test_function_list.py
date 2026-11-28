@@ -149,6 +149,7 @@ for _evidence, _rows in {
     "Test: tests/test_engine_behaviour.py::test_repeat": "G0-Z-003",
     "Test: tests/test_engine_behaviour.py::test_jump": "G0-053 G0-054 G0-055 G0-056",
     "Test: tests/test_engine_behaviour.py::test_air_strafe": "G0-128-1 G0-128-2",
+    "Test: tests/test_engine_behaviour.py::test_gestures_act": "G1-037 G1-065-1",
     "Test: tests/test_engine_behaviour.py::test_retreat_switched_off": "G0-002 G1-021",
     "Test: tests/test_engine_behaviour.py::test_retreat_zone_and_retreat":
         "G0-003 G0-004 G0-005 G1-018 G1-019",

@@ -26,6 +26,7 @@ var burst_lines := 0
 var burst_bytes := 0
 var ranks := {}  # Einheit -> Formationsrang, wie ihn dieser Client zuletzt gesetzt hat
 var paced := {}  # units this client has capped to a group speed
+var shift_pressed := false  # a Shift key press no command has reported yet (ZK "Guard Remove" KeyPress)
 
 func _init(world: WorldState) -> void:
 	state = world
@@ -92,6 +93,7 @@ func reset() -> void:
 	seq = 0
 	ranks.clear()
 	paced.clear()
+	shift_pressed = false
 	outbox.clear()
 	burst_at = -BURST_MS
 	burst_lines = 0
@@ -197,6 +199,9 @@ func formation(type: String, pairs: Array, queue := false, right := false, meta 
 	var path := pairs.size() > 1 and pairs.all(func(pair): return pair[0] == pairs[0][0])
 	var seen := {}
 	var count := 0
+	# ZK gives line orders per unit, past CommandNotify: they do not report the Shift press.
+	var pressed := shift_pressed
+	shift_pressed = false
 	for pair in pairs:
 		var id: int = pair[0]
 		if not able_now.has(id):
@@ -209,7 +214,29 @@ func formation(type: String, pairs: Array, queue := false, right := false, meta 
 			count += 1
 		elif front_now:
 			continue  # without the first target no further ones
+	shift_pressed = pressed
 	return count
+
+# Movement click or first waypoint of a path. With Ctrl it goes as cmd "rawmove" with ctrl, which ZK "Raw Move
+# Issue" turns into one target per unit that keeps the formation; units without that command move as without
+# Ctrl. meta: insert at the front.
+func move(point: Vector3, queue := false, meta := false, right := false, ctrl := false) -> String:
+	var entry := state.catalog.command(ACTIONS["move"])
+	if not ctrl or entry.is_empty() or entry["disabled"]:
+		return front("move", point, queue, right) if meta else ground("move", point, queue, right)
+	var keeping := _takers(state.selected if meta else able("move"), entry["units"])
+	var extra := {"cmd": entry["id"], "params": _list(point), "ctrl": true}
+	if meta:
+		extra["meta"] = true
+	var pressed := shift_pressed
+	var id := _send("cmd", keeping, _right(extra, right), queue, {} if meta else {"formation": point})
+	var rest := able("move").filter(func(unit): return not unit in keeping)
+	if meta or rest.is_empty():
+		return id
+	# In ZK one CommandNotify covers the whole selection, so "Guard Remove" acts on these units too.
+	shift_pressed = pressed
+	var other := _send("move", rest, _right({"target": _list(point)}, right), queue, {"target": point})
+	return other if id == "" else id
 
 # The same point for all selected units that take the order (path mode, ZK "Alt path").
 func waypoint(type: String, point: Vector3, queue := false, meta := false, right := false) -> bool:
@@ -309,7 +336,8 @@ func context_type(target: int, point = null) -> String:
 	return "move"
 
 # Rechtsklick wie Zero-K (context_type), sonst fahren. Bewachen und Zurueckgewinnen gehen als cmd.
-func context(target: int, point, queue := false, meta := false) -> String:
+# ctrl: a movement keeps the formation (move).
+func context(target: int, point, queue := false, meta := false, ctrl := false) -> String:
 	var type := context_type(target, point)
 	if type == "mex":
 		var site := _mex_site(point)
@@ -331,7 +359,7 @@ func context(target: int, point, queue := false, meta := false) -> String:
 		point = state.units[target]["pos"]
 	if point == null:
 		return ""
-	return front("move", point, queue, true) if meta else ground("move", point, queue, true)
+	return move(point, queue, meta, true, ctrl)
 
 # Fertige Fabrik oder fertiger mobiler Bauer (unit_default_commands.lua:38-45, 55-69).
 func _guardable(u: Dictionary) -> bool:
@@ -434,10 +462,15 @@ func set_state(key, value: int) -> String:
 # Mehr als MAX_UNITS Einheiten: mehrere Nachrichten gleichen Inhalts. Liefert die id der ersten.
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
 	var first := ""
+	# One CommandNotify covers the whole selection in ZK, so all messages of one order report the Shift press
+	# (move repeats it for its second message).
+	var fields := extra.merged({"shift_press": true}) if shift_pressed else extra
 	for from in range(0, units.size(), MAX_UNITS):
-		var id := _message(type, units.slice(from, from + MAX_UNITS), extra, queue, order)
+		var id := _message(type, units.slice(from, from + MAX_UNITS), fields, queue, order)
 		if first == "":
 			first = id
+	if first != "":
+		shift_pressed = false
 	return first
 
 func _message(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
@@ -472,12 +505,25 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 		if entry.get("action") == "jump" and not extra.has("meta") and at.size() == 3:
 			for unit in units:
 				state.add_order(unit, {"command": id, "type": "jump", "target": Vector3(at[0], at[1], at[2])}, queue)
+		if order.has("formation"):
+			_formation_orders(id, units, order["formation"], queue)
 	elif type != "factory":
 		for unit in units:
 			var entry := order.duplicate()
 			entry.merge({"command": id, "type": type})
 			state.add_order(unit, entry, queue)
 	return id
+
+# Open targets of a Ctrl movement click: every unit keeps its offset from the middle of the units of the message
+# (ZK cmd_raw_move_issue.lua).
+func _formation_orders(id: String, units: Array, point: Vector3, queue: bool) -> void:
+	var middle := Vector3.ZERO
+	for unit in units:
+		middle += state.position_of(unit) / units.size()
+	for unit in units:
+		var offset := state.position_of(unit) - middle
+		state.add_order(unit, {"command": id, "type": "move",
+			"target": point + Vector3(offset.x, 0, offset.z)}, queue)
 
 static func _right(extra: Dictionary, right: bool) -> Dictionary:
 	if right:

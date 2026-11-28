@@ -9,7 +9,8 @@ behaviour that does not happen yet.
 
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
-keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about 11 minutes.
+keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about
+11 minutes; with GODOT two more through the client.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
@@ -161,12 +162,43 @@ class BehaviourTest(unittest.TestCase):
     def test_repair_in_factory_adds_guard(self):
         self.proven("units", "repair_adds_guard", "--without-widgets")
 
-    def test_gap_queued_order_keeps_guard_and_patrol(self):
-        self.gap("guard_remove")
-        self.gap("patrol_remove")
+    def test_queued_order_after_shift_removes_guard_and_patrol(self):
+        self.proven("units", "guard_remove")
+        self.proven("units", "patrol_remove")
 
     def test_gap_factory_exit(self):
         self.gap("factory_exit")
+
+
+@unittest.skipUnless(all(os.environ.get(k) for k in ("ZKG_ENGINE", "ZKG_DATA", "GODOT")),
+                     "real engine and client: set ZKG_ENGINE, ZKG_DATA and GODOT")
+class ClientGestureTest(unittest.TestCase):
+    """Ctrl group move and Shift queued order through the real client (couple_run.py gestures, two engine runs).
+    The client must be imported (godot --headless --path client --import)."""
+
+    def gestures(self, counter, verdict):
+        keep = os.environ.get("ZKG_BEHAVIOUR_LOGS")
+        with tempfile.TemporaryDirectory() as base:
+            out = os.path.join(keep or base, "gestures" + counter)
+            done = subprocess.run(
+                [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "gestures",
+                 "--engine", os.environ["ZKG_ENGINE"], "--data", os.environ["ZKG_DATA"],
+                 "--libs", os.environ.get("ZKG_LIBS", ""), "--godot", os.environ["GODOT"], "--out", out,
+                 "--port", port(), "--timeout", "500"] + ([counter] if counter else []),
+                capture_output=True, text=True, timeout=600)
+            with open(os.path.join(out, "test.log"), errors="replace") as f:
+                text = "".join(line for line in f if line.startswith(("RESULT", "SUMMARY", "BROKEN")))
+        print("\n[gestures %s] exit %d\n%s" % (counter, done.returncode, text), flush=True)
+        self.assertEqual(done.returncode, 0, text or done.stdout + done.stderr)
+        self.assertEqual(dict(re.findall(r"^RESULT (\w+): (works|no effect|untestable) - ", text, re.M)),
+                         dict(dict.fromkeys(("ctrl_move", "guard_remove", "patrol_remove"), verdict),
+                              patrol_path="works"))  # keeps its waypoints with and without the Shift press
+
+    def test_gestures_act(self):
+        self.gestures("", "works")
+
+    def test_counter_run_shows_no_effect(self):
+        self.gestures("--no-commands", "no effect")
 
 
 class ProvenRuleTest(unittest.TestCase):
