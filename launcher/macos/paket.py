@@ -24,7 +24,7 @@ import sys
 import tarfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-STAND = "782d40b52c53c83a08ecbc3b8915493730130047"
+STAND = "0368ce647eb677d2b70ab0f6d330a6d9ce5f23e7"
 # Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
 # setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
 ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
