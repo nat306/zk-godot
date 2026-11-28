@@ -186,6 +186,13 @@ class ProvenRuleTest(unittest.TestCase):
             with self.subTest(positive=positive, counter=counter), self.assertRaises(AssertionError):
                 self.check(positive, counter)
 
+    def test_every_proven_function_of_basic_needs_no_effect_in_the_counter_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import behaviour_check
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            names = set(re.findall(r'self\.proven\("basic", "(\w+)"\)', f.read()))
+        self.assertEqual(names, behaviour_check.CONTROLLED)
+
     def test_every_result_is_proven_against_its_own_counter_run(self):
         sys.path.insert(0, os.path.join(ROOT, "tests"))
         import units_check

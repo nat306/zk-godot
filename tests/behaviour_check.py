@@ -283,8 +283,8 @@ def scenario(r):
         r.command("move", key, target=point(*GOALS[key]))
     r.command("fight", "path_fight", target=point(*GOALS["path_fight"]))
     for key, (first, second) in LOOPS.items():
-        r.command("move", key, target=point(*first))
-        r.command("move", key, target=point(*second), queue=True)
+        r.command("move", key, setup=True, target=point(*first))
+        r.command("move", key, setup=True, target=point(*second), queue=True)
     r.advance(3)
 
     contact = r.targets.get("contact")
@@ -392,7 +392,7 @@ def scenario(r):
                   "(ends %.0f elmos from B); engine repeat %s / %s" % (
                       a, c, end, r.state("repeat_on", "repeat"), r.state("repeat_off", "repeat")))
         if c != [0, 1] or end >= 80:
-            r.result("repeat", "no effect" if not c else "untestable", "repeat-off baseline not A then B; " + detail)
+            r.result("repeat", "untestable", "repeat-off baseline not A then B; " + detail)
         else:
             r.result("repeat", "works" if a[:4] == [0, 1, 0, 1] else "no effect", detail)
 
