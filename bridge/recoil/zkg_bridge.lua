@@ -1131,13 +1131,15 @@ end
 -- statement), which did this for the Owl only. Default on for the Owl, off for every other aircraft.
 -- Everything lives in the one table Avoid (the main chunk is close to Lua's limit of 200 locals).
 -- Only Avoid.insertMove and Avoid.removeMove give orders. They are automatic orders of this behaviour, not
--- commands of the client, so they do not go through CommandNotify (tests/test_widget_rules.py, W12).
+-- commands of the client, so they do not go through CommandNotify; tests/test_widget_rules.py (W12) pins what they
+-- give and who calls them.
 local Avoid = {
   ID = 39815, -- command ID of the state button, unused by the game
   ACTION = "avoidantiair",
   ORIGINAL = "Owl Anti-Air Avoidance", -- the player's widget this replaces
   DEFAULT_ON = { planescout = true },
-  EDGE = 32, BUFFER = 250, LOOK_AHEAD = 650, UPDATE_FRAMES = 9, RELEASE_FRAMES = 90,
+  EDGE = 32, BUFFER = 250, LOOK_AHEAD = 650, UPDATE_FRAMES = 9,
+  ARRIVAL_FRAMES = 90, -- how long our move may take to show up in the queue (network games)
   DETOUR_LENGTHS = { 360, 660, 960 },
   choice = {}, -- unitID -> true or false once the player used the button
   ranges = {}, -- unitDefID -> anti-air ring
@@ -1318,7 +1320,24 @@ function Avoid.removeMove(unitID, tag)
   Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
 end
 
-function Avoid.steer(unitID)
+-- Command tag of our move wherever it is in the queue: a front insert of the player puts it behind his order.
+function Avoid.findOwn(unitID, planned)
+  local index = 1
+  while true do
+    local cmd, opts, tag, x, z = Avoid.command(unitID, index)
+    if not cmd then return end
+    if Avoid.isOwnMove(planned, cmd, opts, tag, x, z) then return tag end
+    index = index + 1
+  end
+end
+
+function Avoid.takeBack(unitID, planned)
+  local tag = Avoid.findOwn(unitID, planned)
+  if tag then Avoid.removeMove(unitID, tag) end
+  return tag ~= nil
+end
+
+function Avoid.steer(unitID, frame)
   local x, _, z = Spring.GetUnitPosition(unitID)
   if not x then return end
   local vx, _, vz = Spring.GetUnitVelocity(unitID)
@@ -1332,6 +1351,11 @@ function Avoid.steer(unitID)
     if Avoid.pathClear(x, z, tx, tz) then return end
     _, _, _, tx, tz = Avoid.command(unitID, 2)
   elseif planned then
+    -- Not in front: take it back. Never seen so far: it is still on its way, do not give a second one.
+    if not Avoid.takeBack(unitID, planned) and not planned.tag
+        and frame - planned.sent < Avoid.ARRIVAL_FRAMES then
+      return
+    end
     Avoid.detours[unitID] = nil
   end
 
@@ -1351,7 +1375,7 @@ function Avoid.steer(unitID)
   if not nx then return end
   if own then Avoid.removeMove(unitID, tag) end
   if Avoid.insertMove(unitID, nx, nz) then
-    Avoid.detours[unitID] = { x = nx, z = nz }
+    Avoid.detours[unitID] = { x = nx, z = nz, sent = frame }
   end
 end
 
@@ -1359,12 +1383,10 @@ end
 function Avoid.release(unitID, frame)
   local planned = Avoid.detours[unitID]
   if not planned then return end
-  local cmd, opts, tag, x, z = Avoid.command(unitID)
-  if Avoid.isOwnMove(planned, cmd, opts, tag, x, z) then
-    Avoid.removeMove(unitID, tag)
+  if Avoid.takeBack(unitID, planned) then
     Avoid.detours[unitID] = nil
   else
-    planned.release = planned.release or frame + Avoid.RELEASE_FRAMES
+    planned.release = planned.release or frame + Avoid.ARRIVAL_FRAMES
   end
 end
 
@@ -1420,6 +1442,11 @@ function Avoid.retireOriginal()
 end
 
 function Avoid.gameFrame(frame)
+  -- The arrival of our move is noted in every frame: an order of the player may remove it again before the next
+  -- steering, which must not take that for a move still on its way.
+  for unitID, planned in pairs(Avoid.detours) do
+    if not planned.tag then planned.tag = Avoid.findOwn(unitID, planned) end
+  end
   if frame % Avoid.UPDATE_FRAMES ~= 0 then return end
   Avoid.retireOriginal()
   local team, ally = ownTeam(), Spring.GetMyAllyTeamID()
@@ -1436,28 +1463,33 @@ function Avoid.gameFrame(frame)
   end
   -- Anti-air is noted all the time, so that a button switched on later knows what was seen before.
   Avoid.updateThreats()
+  -- Without known anti-air and without a move of ours there is nothing to steer.
+  if not next(Avoid.threats) and not next(Avoid.detours) then return end
   for _, unitID in ipairs(Spring.GetTeamUnits(team) or {}) do
     local defID = Spring.GetUnitDefID(unitID)
     if Avoid.isAircraft(defID) and Avoid.enabled(unitID, defID) and not Spring.GetUnitTransporter(unitID)
         and not select(3, Spring.GetUnitIsStunned(unitID)) then -- third value: still being built
-      Avoid.steer(unitID)
+      Avoid.steer(unitID, frame)
     end
   end
 end
 
 -- Destroyed or taken away: the ID may be used again.
 function Avoid.forget(unitID)
-  Avoid.choice[unitID], Avoid.detours[unitID], Avoid.threats[unitID] = nil, nil, nil
+  Avoid.taken(unitID)
+  Avoid.threats[unitID] = nil
+end
+
+-- Another team has the unit now. Anti-air which went from one enemy to another stays known (updateThreats).
+function Avoid.taken(unitID)
+  Avoid.choice[unitID], Avoid.detours[unitID] = nil, nil
 end
 
 function Avoid.shutdown()
   local team = ownTeam()
   if not team then return end
   for unitID, planned in pairs(Avoid.detours) do
-    if Spring.GetUnitTeam(unitID) == team then
-      local cmd, opts, tag, x, z = Avoid.command(unitID)
-      if Avoid.isOwnMove(planned, cmd, opts, tag, x, z) then Avoid.removeMove(unitID, tag) end
-    end
+    if Spring.GetUnitTeam(unitID) == team then Avoid.takeBack(unitID, planned) end
   end
   Avoid.detours = {}
 end
@@ -2448,7 +2480,7 @@ function widget:GameFrame(frame)
 end
 
 function widget:UnitTaken(unitID)
-  Avoid.guarded("forget", unitID)
+  Avoid.guarded("taken", unitID)
 end
 
 function widget:Initialize()

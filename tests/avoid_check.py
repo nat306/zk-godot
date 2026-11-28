@@ -4,7 +4,7 @@ Plays the client on 127.0.0.1. Own aircraft from tests/zkg_behaviourprobe.lua fl
 (Razor, range 490, avoidance ring 740) which an own radar tower keeps in sight. Phases: the button in the command
 descriptions; lanes (a move order through the turret's ring, button default, off or on); guard (a command whose
 only parameter is a unit ID, the guarded unit is on the far side); release (button switched off while a detour is
-flown). One line per check: RESULT <check>: PASS | FAIL - <measurement>.
+flown); insert (a move put in front of the queue while a detour is flown, Space in the client). One line per check: RESULT <check>: PASS | FAIL - <measurement>.
 
 --expect says what is loaded, and with it what has to be observed:
   feature  the bridge of this repository (default)
@@ -33,7 +33,7 @@ OWN = {
     "gun_default": ("gunshipraid", 900, 1900), "gun_on": ("gunshipraid", 900, 2100),
     "fighter_on": ("planefighter", 700, 2000), "con_on": ("planecon", 900, 2350),
     "owl_guard": ("planescout", 5600, 1800), "gun_guard": ("gunshipraid", 5600, 2200),
-    "gun_release": ("gunshipraid", 500, 2600),
+    "gun_release": ("gunshipraid", 500, 2600), "gun_insert": ("gunshipraid", 500, 1400),
     "athena": ("athena", 600, 3300), "bomber": ("bomberprec", 1200, 3300), "ground": ("shieldraid", 1800, 3500),
 }
 LANES = ("owl_default", "owl_off", "gun_default", "gun_on", "fighter_on", "con_on")
@@ -132,6 +132,44 @@ class Avoid(Run):
         self.check(name, ok, "expected %s, got %s; %s" % (want, got, detail))
 
 
+def detour(r, key, goal):
+    """Orders a move through the ring and waits for the move of the bridge; the queue with it, None if there is none."""
+    r.order("move", key, target=point(*goal))
+    for _ in range(80):
+        r.advance(0.25)
+        queue = r.queue(key)
+        if queue and internal_move(queue[0]):
+            return queue
+
+
+def insert(r):
+    """A front insert while a detour is flown: the move of the bridge must not stay behind the player's order."""
+    goal, front = [float(GOAL_X), 2000.0], [900.0, 600.0]
+    before = detour(r, "gun_insert", (GOAL_X, 2000))
+    if not before:
+        r.check("insert", False, "no detour appeared, queue %s" % r.queue("gun_insert"))
+        return
+    first = r.b.frame
+    r.order("cmd", "gun_insert", cmd=10, params=[front[0], 0, front[1]], meta=True)
+    r.advance(1.5)
+    after = r.queue("gun_insert")
+    r.advance(6)
+    later = r.queues("gun_insert", first + 45)
+    # A move of the bridge may lead the unit (first entry); behind any other order it is left over.
+    left = [q for q in later if any(internal_move(c) for c in q[1:])]
+    moves = [c[2][0::2] for c in after if not internal_move(c)]
+    r.check("insert_orders", not left and moves == [front, goal],
+            "queue before %s, 1.5 s after the front insert %s; %d of %d later samples with a move of the bridge behind "
+            "another order" % (before, after, len(left), len(later)))
+    off = r.b.frame
+    r.toggle("gun_insert", 0)
+    r.advance(3)
+    rows = r.queues("gun_insert", off + 45)
+    stale = [q for q in rows if any(internal_move(c) for c in q)]
+    r.check("insert_release", rows and not stale, "after switching off %d of %d samples with a move of the bridge%s" % (
+        len(stale), len(rows), ", e.g. %s" % stale[0] if stale else ""))
+
+
 def parse(text):
     cmd, opts, params = text.split(":")
     return int(cmd), int(opts), [float(p) for p in params.split(",") if p]
@@ -139,6 +177,11 @@ def parse(text):
 
 def internal_move(command):
     return command[0] == 10 and command[1] & 8 != 0
+
+
+def bridge_move(command):
+    """An internal move which is not the engine's own: a guarding unit gets one to the ward (it does not move)."""
+    return internal_move(command) and math.dist(command[2][0::2], OWN["ward"][1:]) > 200
 
 
 def scenario(r):
@@ -194,7 +237,7 @@ def scenario(r):
 
     if feature:
         r.toggle("owl_off", 0)
-        for key in ("gun_on", "fighter_on", "con_on", "gun_guard", "gun_release"):
+        for key in ("gun_on", "fighter_on", "con_on", "gun_guard", "gun_release", "gun_insert"):
             r.toggle(key, 1)
         r.advance(1)
         values = {k: r.button([k]).get("value") for k in ("owl_default", "owl_off", "gun_default", "gun_on")}
@@ -234,18 +277,11 @@ def scenario(r):
     # Release: switch off while a detour is being flown.
     if not feature:
         return
-    first = b.frame
     goal = [float(GOAL_X), 2000.0]
-    r.order("move", "gun_release", target=point(GOAL_X, 2000))
-    for _ in range(80):
-        r.advance(0.25)
-        queue = r.queue("gun_release")
-        if queue and internal_move(queue[0]):
-            break
-    else:
-        r.check("release", False, "no detour appeared, queue %s" % queue)
+    before = detour(r, "gun_release", (GOAL_X, 2000))
+    if not before:
+        r.check("release", False, "no detour appeared, queue %s" % r.queue("gun_release"))
         return
-    before = r.queue("gun_release")
     off = b.frame
     r.toggle("gun_release", 0)
     r.advance(1.5)
@@ -259,6 +295,11 @@ def scenario(r):
     r.check("release_flies_on", close < AA_RANGE + 50 or hp < 1 or r.unit("gun_release") is None,
             "after switching off: closest to the turret %.0f, lowest hp %.2f, alive %s" % (
                 close, hp, r.unit("gun_release") is not None))
+    insert(r)
+    samples = [q for key in AIR for q in r.queues(key, 0)]
+    double = [q for q in samples if sum(bridge_move(c) for c in q) > 1]
+    r.check("one_move", samples and not double, "%d of %d queue samples with two or more moves of the bridge%s" % (
+        len(double), len(samples), ", e.g. %s" % double[0] if double else ""))
 
 
 def main():
