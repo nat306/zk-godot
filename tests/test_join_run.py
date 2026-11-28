@@ -3,11 +3,12 @@
 
 The stand-ins only write the log lines the runner looks for and end as each fault says; they prove nothing about
 the engine. Linux only (Landlock, ss); uses the loopback ports of join_run.py. Takes some minutes."""
-import contextlib, gzip, io, os, re, struct, sys, tempfile, unittest
+import contextlib, gzip, io, json, os, re, struct, sys, tempfile, unittest
 from unittest import mock
 
 import demo_file
 import join_run
+from test_content_check import content
 
 RECORDED_LAST = 40
 CASES = ("ok", "badpass", "nolocal", "nohelper", "diffgame")
@@ -186,14 +187,21 @@ class Runs(unittest.TestCase):
             with open(self.root + "/" + name, "w") as f:
                 f.write(source % values)
             os.chmod(self.root + "/" + name, 0o755)
+        self.expected = content(self.root, join_run.GAME, join_run.MAP)
+        with open(self.root + "/content.json", "w") as f:
+            json.dump(self.expected, f)
         with open(self.root + "/lobby.lua", "w") as f:
             f.write("local function GenerateScriptTxt()\n return [[\n__IP__ __PORT__ __CLIENT_PORT__ "
                     "__MY_PLAYER_NAME__ __MY_PASSWD__\n]]\nend\n")
 
-    def run_main(self, environment, arguments):
+    def run_main(self, environment, arguments, planted=()):
         """(exit code, {verdict: passed}, output) of join_run.main() in this process."""
         out = io.StringIO()
         folder = tempfile.mkdtemp(dir=self.root)
+        for name in planted:  # files that exist below the temporary folder before the run
+            os.makedirs(os.path.dirname(folder + "/tmp/" + name), exist_ok=True)
+            with open(folder + "/tmp/" + name, "wb") as f:
+                f.write(b"x")
         argv = ["join_run.py"] + arguments + ["--engine", self.root + "/engine", "--data", self.root,
                                               "--tmp", folder + "/tmp", "--out", folder + "/out"]
         with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, environment), \
@@ -237,10 +245,54 @@ class Runs(unittest.TestCase):
                 self.replay("ok", **options)
             self.assertIn("cannot show a replay in sync", str(stop.exception.code))
 
-    def join(self, case, fault):
-        return self.run_main({"ZKG_CASE": case, "ZKG_FAULT": fault},
+    def join(self, case, fault, planted=(), **environment):
+        return self.run_main(dict(environment, ZKG_CASE=case, ZKG_FAULT=fault),
                              ["join", "--case", case, "--chobby", self.root + "/lobby.lua",
-                              "--godot", self.root + "/godot", "--client", self.root])
+                              "--godot", self.root + "/godot", "--client", self.root,
+                              "--content", self.root + "/content.json"], planted)
+
+    def test_differing_archive_starts_nothing(self):
+        for kind in ("game", "map"):
+            for case in ("ok", "badpass", "nolocal", "nohelper"):
+                with self.subTest(kind=kind, case=case):
+                    archive = self.root + "/" + self.expected[kind]["archive"]
+                    with open(archive, "rb") as f:
+                        original = f.read()
+                    with open(archive, "ab") as f:
+                        f.write(b"x")
+                    code, verdicts, text = self.join(case, "none")
+                    with open(archive, "wb") as f:
+                        f.write(original)
+                    self.assertEqual((code, verdicts), (1, {"content_accepted": False}), text)
+                    self.assertIn("CONTENT REFUSED: %s %r: checksum of " % (kind, self.expected[kind]["name"]), text)
+                    self.assertNotIn("\n$ ", "\n" + text)  # no command line of a started process
+
+    def test_archive_in_a_home_folder_of_the_engine_starts_nothing(self):
+        for name in ("home/.spring/games/other.sdz", "home/.config/spring/maps/other.sd7"):
+            with self.subTest(name):
+                code, verdicts, text = self.join("ok", "none", planted=[name])
+                self.assertEqual((code, verdicts), (1, {"content_accepted": False}), text)
+                self.assertRegex(text, "CONTENT REFUSED: unexpected archive, remove it: .*/tmp/%s\n" % re.escape(name))
+                self.assertNotIn("\n$ ", "\n" + text)
+
+    def test_inherited_engine_folders_are_replaced(self):
+        inherited = self.root + "/inherited"
+        a = mock.Mock(tmp=self.root + "/t", engine=self.root + "/engine")
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=inherited, SPRING_ISOLATED=inherited, HOME=inherited):
+            env = join_run.environment(a, "w", "d")
+        self.assertEqual((env["HOME"], env["XDG_CONFIG_HOME"], env.get("SPRING_ISOLATED")),
+                         (a.tmp + "/home", a.tmp + "/home/.config", None))
+
+    def test_differing_map_case(self):
+        code, verdicts, text = self.join("diffmap", "none")
+        self.assertEqual((code, verdicts), (0, {"other_map_refused": True}), text)
+        self.assertNotIn("\n$ ", "\n" + text)
+
+    def test_differing_map_case_needs_the_map_as_only_reason(self):
+        with open(self.root + "/" + self.expected["game"]["archive"], "ab") as f:
+            f.write(b"x")
+        code, verdicts, text = self.join("diffmap", "none")
+        self.assertEqual((code, verdicts), (1, {"other_map_refused": False}), text)
 
     def matrix(self, case):
         """Every fault must fail the verdict about the process that has it, and only that one."""

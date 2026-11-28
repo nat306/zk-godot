@@ -1,0 +1,12 @@
+{
+  "game": {
+    "name": "Zero-K v1.14.10.3",
+    "archive": "packages/ea34cf7623f03a43a2ab5f263f00e849.sdp",
+    "sha256": "7eb41bfc8ca9414bbe3f5494a9fceb6f2f9b4d9614bbd8258e4ff249d00d7d25"
+  },
+  "map": {
+    "name": "Red Comet",
+    "archive": "maps/red_comet.sd7",
+    "sha256": "56c22d33c1ee9c7b3595c23559ca22ea7f7089013c8b09543a526a2d7d007208"
+  }
+}
