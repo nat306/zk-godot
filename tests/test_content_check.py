@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """ZKG-159: launcher/content_check.py on small made-up archives. No engine, no game data."""
 import contextlib, gzip, hashlib, io, json, os, struct, sys, tempfile, unittest
+from unittest import mock
 
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "launcher"))
 import content_check
@@ -50,6 +51,11 @@ class Content(unittest.TestCase):
         write(self.engine + "/base/springcontent.sdz", b"base")
         write(self.engine + "/base/spring/bitmaps.sdz", b"base")
         self.expected = content(self.data, "Game 1", "Map")
+        self.home, self.etc = folder.name + "/home", folder.name + "/etc-datadir"
+        self.env = {"HOME": self.home}
+        patch = mock.patch.object(content_check, "ETC_DATADIR", self.etc)
+        patch.start()
+        self.addCleanup(patch.stop)
         self.file = folder.name + "/expected.json"
         self.save(self.expected)
 
@@ -58,7 +64,7 @@ class Content(unittest.TestCase):
 
     def run_main(self, *more):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        with contextlib.redirect_stdout(out), mock.patch.dict(os.environ, self.env, clear=True):
             code = content_check.main(["--expected", self.file, "--engine", self.engine, "--data", self.wd,
                                        "--data", self.data] + list(more))
         return code, out.getvalue()
@@ -150,6 +156,81 @@ class Content(unittest.TestCase):
                 os.remove(root + "/" + name)
         self.accepted()
 
+    def blocked(self, folder):
+        """An archive in folder is refused, by that reason alone."""
+        write(folder + "/games/other.sdz", b"x")
+        self.refused("unexpected archive, remove it: %s/games/other.sdz" % os.path.realpath(folder))
+        os.remove(folder + "/games/other.sdz")
+        self.accepted()
+
+    def test_home_folders_of_the_engine_are_checked(self):
+        self.blocked(self.home + "/.spring")
+        self.blocked(self.home + "/.config/spring")
+        config = self.home + "-config dir"
+        self.env["XDG_CONFIG_HOME"] = config
+        self.blocked(config + "/spring")
+        write(self.home + "/.config/spring/games/unread.sdz", b"x")  # replaced by XDG_CONFIG_HOME
+        self.accepted()
+
+    def test_home_of_the_account_without_home_variable(self):
+        del self.env["HOME"]
+        account = mock.Mock(pw_dir=self.home)
+        with mock.patch.object(content_check.pwd, "getpwuid", return_value=account):
+            self.blocked(self.home + "/.spring")
+            self.blocked(self.home + "/.config/spring")
+
+    def test_expected_archive_in_a_home_folder(self):
+        write(self.home + "/.spring/maps/map.sd7", b"map archive")
+        self.refused("exists in more than one folder")
+
+    def test_pool_in_a_home_folder(self):
+        os.makedirs(self.home + "/.spring/pool")
+        self.refused("the pool/ folder must exist once")
+
+    def test_folders_of_the_host_list(self):
+        one, two, three = (self.home + "-" + name for name in ("one", "two", "three"))
+        write(self.etc, ("\n \t\n%s:%s\n%s" % (one, two, three)).encode())
+        self.accepted()  # none of them exists
+        for folder in (one, two, three):
+            with self.subTest(folder):
+                self.blocked(folder)
+
+    def test_host_list_not_readable(self):
+        os.makedirs(self.etc)
+        self.refused("data folder list not readable")
+
+    def test_isolated_engine(self):
+        alone = self.home + "-alone"
+        self.env["SPRING_ISOLATED"] = alone
+        self.blocked(alone)
+        write(self.home + "/.spring/games/unread.sdz", b"x")
+        self.accepted()
+        self.env["SPRING_ISOLATED"] = ""
+        self.accepted()
+
+    def test_folder_names_the_engine_rewrites(self):
+        cases = [("HOME", value) for value in ("relative", "/a/$B", "/a/`b`", '/a/"b', "/a/'b", "/a\\b", "/a/*",
+                                               "/a/?", "/a/[b]", "/a  b", "/a\tb")]
+        cases += [("XDG_CONFIG_HOME", value) for value in ("$HOME/c", "~/c")]
+        cases += [("SPRING_ISOLATED", "$X")]
+        for name, value in cases:
+            with self.subTest(name=name, value=value):
+                self.env = {"HOME": self.home, name: value}
+                code, text = self.run_main()
+                self.assertEqual(code, 1, text)
+                self.assertIn("cannot be checked", text)
+        self.env = {"HOME": self.home}
+        for line in ("$HOME/x", "relative", " /leading"):
+            with self.subTest(line):
+                write(self.etc, line.encode())
+                self.refused("folder from %s cannot be checked" % self.etc)
+
+    def test_empty_variables_name_folders_at_the_root(self):
+        with mock.patch.object(content_check.os.path, "isdir", return_value=True):
+            self.assertEqual(content_check.default_folders({"HOME": "", "XDG_CONFIG_HOME": ""}),
+                             ["/spring", "/.spring"])
+            self.assertEqual(content_check.default_folders({"HOME": ""}), ["/.config/spring", "/.spring"])
+
     def test_unpacked_archive_folder(self):
         write(self.data + "/games/other.sdd/modinfo.lua", b"x")
         self.refused("unexpected archive, remove it: %s/games/other.sdd" % os.path.realpath(self.data))
@@ -200,12 +281,22 @@ class Content(unittest.TestCase):
                 ("archive", "/maps/map.sd7", "must be a file"), ("archive", "maps//map.sd7", "must be a file"),
                 ("archive", "games/map.sd7", "must be a file"), ("archive", "maps/map.sdd", "must be a file")):
             bad.append((dict(good, map=dict(good["map"], **{key: value})), reason))
+        for archive in ("packages/sub/game.sdp", "packages/a/b/game.sdp"):
+            bad.append((dict(good, game=dict(good["game"], archive=archive)), "directly in packages/"))
         for expected, reason in bad:
             with self.subTest(expected=expected):
                 self.save(expected)
                 self.refused(reason)
         write(self.file, b"{")
         self.refused("not readable")
+
+    def test_nested_package_is_refused_though_checksum_matches(self):
+        # the engine would take the pool from packages/pool, the check from pool/
+        os.makedirs(self.data + "/packages/sub")
+        os.rename(self.data + "/packages/game.sdp", self.data + "/packages/sub/game.sdp")
+        self.expected["game"]["archive"] = "packages/sub/game.sdp"
+        self.save(self.expected)
+        self.refused("must lie directly in packages/")
 
     def test_committed_expected_file_is_valid(self):
         path = os.path.join(os.path.dirname(content_check.__file__), "content.json")

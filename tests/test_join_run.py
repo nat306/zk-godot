@@ -194,10 +194,14 @@ class Runs(unittest.TestCase):
             f.write("local function GenerateScriptTxt()\n return [[\n__IP__ __PORT__ __CLIENT_PORT__ "
                     "__MY_PLAYER_NAME__ __MY_PASSWD__\n]]\nend\n")
 
-    def run_main(self, environment, arguments):
+    def run_main(self, environment, arguments, planted=()):
         """(exit code, {verdict: passed}, output) of join_run.main() in this process."""
         out = io.StringIO()
         folder = tempfile.mkdtemp(dir=self.root)
+        for name in planted:  # files that exist below the temporary folder before the run
+            os.makedirs(os.path.dirname(folder + "/tmp/" + name), exist_ok=True)
+            with open(folder + "/tmp/" + name, "wb") as f:
+                f.write(b"x")
         argv = ["join_run.py"] + arguments + ["--engine", self.root + "/engine", "--data", self.root,
                                               "--tmp", folder + "/tmp", "--out", folder + "/out"]
         with mock.patch.object(sys, "argv", argv), mock.patch.dict(os.environ, environment), \
@@ -241,11 +245,11 @@ class Runs(unittest.TestCase):
                 self.replay("ok", **options)
             self.assertIn("cannot show a replay in sync", str(stop.exception.code))
 
-    def join(self, case, fault):
-        return self.run_main({"ZKG_CASE": case, "ZKG_FAULT": fault},
+    def join(self, case, fault, planted=(), **environment):
+        return self.run_main(dict(environment, ZKG_CASE=case, ZKG_FAULT=fault),
                              ["join", "--case", case, "--chobby", self.root + "/lobby.lua",
                               "--godot", self.root + "/godot", "--client", self.root,
-                              "--content", self.root + "/content.json"])
+                              "--content", self.root + "/content.json"], planted)
 
     def test_differing_archive_starts_nothing(self):
         for kind in ("game", "map"):
@@ -262,6 +266,22 @@ class Runs(unittest.TestCase):
                     self.assertEqual((code, verdicts), (1, {"content_accepted": False}), text)
                     self.assertIn("CONTENT REFUSED: %s %r: checksum of " % (kind, self.expected[kind]["name"]), text)
                     self.assertNotIn("\n$ ", "\n" + text)  # no command line of a started process
+
+    def test_archive_in_a_home_folder_of_the_engine_starts_nothing(self):
+        for name in ("home/.spring/games/other.sdz", "home/.config/spring/maps/other.sd7"):
+            with self.subTest(name):
+                code, verdicts, text = self.join("ok", "none", planted=[name])
+                self.assertEqual((code, verdicts), (1, {"content_accepted": False}), text)
+                self.assertRegex(text, "CONTENT REFUSED: unexpected archive, remove it: .*/tmp/%s\n" % re.escape(name))
+                self.assertNotIn("\n$ ", "\n" + text)
+
+    def test_inherited_engine_folders_are_replaced(self):
+        inherited = self.root + "/inherited"
+        a = mock.Mock(tmp=self.root + "/t", engine=self.root + "/engine")
+        with mock.patch.dict(os.environ, XDG_CONFIG_HOME=inherited, SPRING_ISOLATED=inherited, HOME=inherited):
+            env = join_run.environment(a, "w", "d")
+        self.assertEqual((env["HOME"], env["XDG_CONFIG_HOME"], env.get("SPRING_ISOLATED")),
+                         (a.tmp + "/home", a.tmp + "/home/.config", None))
 
     def test_differing_map_case(self):
         code, verdicts, text = self.join("diffmap", "none")

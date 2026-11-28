@@ -195,8 +195,11 @@ class Processes:
 
 
 def environment(a, write_path, data):
-    return dict(os.environ, HOME=a.tmp + "/home", TMPDIR=a.tmp, XDG_DATA_HOME=a.tmp + "/home/.local/share",
-                SPRING_WRITEDIR=write_path, SPRING_DATADIR=data + ":" + a.engine)
+    env = dict(os.environ, HOME=a.tmp + "/home", TMPDIR=a.tmp, XDG_DATA_HOME=a.tmp + "/home/.local/share",
+               XDG_CONFIG_HOME=a.tmp + "/home/.config", SPRING_WRITEDIR=write_path,
+               SPRING_DATADIR=data + ":" + a.engine)
+    env.pop("SPRING_ISOLATED", None)  # would make the engine read another folder
+    return env
 
 
 # --- start scripts and widgets -----------------------------------------------------------------------------
@@ -305,10 +308,11 @@ def other_map(path, data, archive):
     return path
 
 
-def content_accepted(expected, a, folders):
+def content_accepted(expected, a, write_path, data):
     """The launcher's check of the archives the client engine would read; prints its lines."""
     try:
-        for line in content_check.check(expected, a.engine, folders, GAME, MAP):
+        for line in content_check.check(expected, a.engine, [write_path, data], GAME, MAP,
+                                        env=environment(a, write_path, data)):
             print("CONTENT OK: " + line)
     except content_check.Refused as refused:
         for reason in refused.reasons:
@@ -390,13 +394,13 @@ def join(a, out):
     os.makedirs(cli)
     if a.case == "diffmap":
         altered = other_map(out + "/data-other", a.data, expected["map"]["archive"])
-        reasons = content_accepted(expected, a, [cli, altered])
+        reasons = content_accepted(expected, a, cli, altered)
         # the one reason must be the map: a refusal for another cause shows nothing about it
         verdict("other_map_refused", len(reasons) == 1 and reasons[0].startswith("map %r: checksum of " % MAP),
                 "%d reasons; no process started" % len(reasons))
         return
     if a.case != "diffgame":
-        reasons = content_accepted(expected, a, [cli, a.data])
+        reasons = content_accepted(expected, a, cli, a.data)
         if not verdict("content_accepted", not reasons, "%d reasons%s" % (
                 len(reasons), "; no process started" if reasons else "")):
             return
