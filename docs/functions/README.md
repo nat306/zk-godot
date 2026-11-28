@@ -87,12 +87,12 @@ How the rows were checked:
 | G0 commands (part A) | 91 | 0 | 43 | 48 | 0 |
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
 | G0 gadgets | 185 | 2 | 55 | 128 | 0 |
-| G1 unit behaviour | 102 | 4 | 53 | 45 | 0 |
+| G1 unit behaviour | 102 | 4 | 54 | 44 | 0 |
 | G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **12** | **198** | **346** | **19** |
+| **Total** | **575** | **12** | **199** | **345** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 
