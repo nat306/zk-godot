@@ -1,15 +1,20 @@
 extends RefCounted
 # Photo-scanned ground layers (CC0, ambientCG; see assets-extern/HERKUNFT.csv) as texture arrays for
-# terrain_pbr.gdshader: colour, normal (OpenGL) and height per layer, plus the mean colour of each layer.
-# Without the files the terrain keeps the procedural shader (terrain.gdshader).
+# terrain_pbr.gdshader: colour, normal (OpenGL) and height per layer, plus the linear mean colour of each layer
+# (the shader divides by it, so a photo only varies the ground colour) and the art tone of the layer.
+# Without the files the terrain keeps the procedural shader (terrain.gdshader) and a warning says why.
 
 const LAYERS := ["Ground054", "Gravel022", "Rock023", "Rock029"]  # dust, gravel, bedrock, cliff
 const MAPS := {"layer_albedo": ["Color", Image.FORMAT_RGB8], "layer_normal": ["NormalGL", Image.FORMAT_RGB8],
 	"layer_height": ["Displacement", Image.FORMAT_R8]}
 const SIDE := 1024
 const MAX_BYTES := 8 * 1024 * 1024
+# Art direction, per layer in the order of LAYERS: tint on top of the ground colour that the shader derives from
+# the map. The accepted look (ZKG-145) has warm gravel and bright cliffs; tune here, the means stay measured.
+const TONES := [Vector3(0.922, 0.928, 0.964), Vector3(1.182, 1.675, 2.052), Vector3(0.967, 1.059, 1.220),
+	Vector3(1.858, 1.775, 1.958)]
 
-static var _cache := {}  # asset root -> shader parameters
+static var _cache := {}  # asset root -> shader parameters, empty if the layers could not be loaded
 
 static func textures(root: String) -> Dictionary:
 	if root == "":
@@ -21,14 +26,14 @@ static func textures(root: String) -> Dictionary:
 	for key in MAPS:
 		var images: Array[Image] = []
 		for layer in LAYERS:
-			var image := _load(root.path_join("original/ambientcg/%s/%s.jpg" % [layer, MAPS[key][0]]), MAPS[key][1])
+			var path := root.path_join("original/ambientcg/%s/%s.jpg" % [layer, MAPS[key][0]])
+			var image := _load(path, MAPS[key][1])
 			if image == null:
+				push_warning("Ground layers: %s is missing or not a %d px JPEG, the ground stays untextured." % [path, SIDE])
+				_cache[root] = {}
 				return {}
 			if key == "layer_albedo":
-				var one: Image = image.duplicate()
-				one.resize(1, 1, Image.INTERPOLATE_TRILINEAR)
-				var mean := one.get_pixel(0, 0).srgb_to_linear()
-				means.append(Vector3(mean.r, mean.g, mean.b))
+				means.append(_linear_mean(image))
 			image.generate_mipmaps()
 			images.append(image)
 		var array := Texture2DArray.new()
@@ -36,11 +41,27 @@ static func textures(root: String) -> Dictionary:
 			return {}
 		out[key] = array
 	out["layer_mean"] = means
+	out["layer_tone"] = PackedVector3Array(TONES)
 	_cache[root] = out
 	return out
 
 static func release() -> void:
 	_cache.clear()
+
+# Mean of the linear colour over all pixels of an sRGB picture (RGB8, no mipmaps yet).
+static func _linear_mean(image: Image) -> Vector3:
+	var linear := PackedFloat64Array()
+	for value in 256:
+		linear.append(Color(value / 255.0, 0.0, 0.0).srgb_to_linear().r)
+	var data := image.get_data()
+	var r := 0.0
+	var g := 0.0
+	var b := 0.0
+	for i in range(0, data.size(), 3):
+		r += linear[data[i]]
+		g += linear[data[i + 1]]
+		b += linear[data[i + 2]]
+	return Vector3(r, g, b) / (data.size() / 3.0)
 
 static func _load(path: String, format: int) -> Image:
 	var file := FileAccess.open(path, FileAccess.READ)

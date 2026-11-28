@@ -222,6 +222,8 @@ func ground(p: Vector3) -> Vector3:
 	return Vector3(p.x, terrain.height_at(p.x, p.z), p.z)
 
 func _on_map() -> void:
+	effects.clear()
+	Effects.prepare()
 	terrain.set_map(state.map_name, state.map_size)
 	camera.frame_map(state.map_size)
 	ghost.reset_spots()

@@ -18,7 +18,8 @@ uniform sampler2D grain_h : filter_linear_mipmap;
 uniform sampler2DArray layer_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray layer_normal : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray layer_height : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform vec3 layer_mean[4];
+uniform vec3 layer_mean[4];  // linear mean colour of each photo layer
+uniform vec3 layer_tone[4];  // art tone of each layer on top of the ground colour (ground_layers.gd)
 uniform vec2 sun_flat = vec2(0.45, 0.89);  // horizontal direction towards the sun
 uniform float gain = 0.92;
 uniform float relief = 1.0;
@@ -188,7 +189,7 @@ void fragment() {
 		float w = max(score[i] - top + 0.16, 0.0) * step(0.001, score[i]);
 		if (w > 0.0) {
 			vec3 r = clamp(ratio[i], vec3(0.2), vec3(2.6));
-			col += tint[i] * mix(vec3(1.0), r, soft[i]) * w;
+			col += tint[i] * mix(vec3(1.0), layer_tone[i], soft[i]) * mix(vec3(1.0), r, soft[i]) * w;
 			slope -= lean[i] * strength[i] * w;
 			h += height[i] * w;
 			sun_lit += lit[i] * w;
@@ -226,7 +227,7 @@ void fragment() {
 		float ch = textureGrad(layer_height, vec3(u1, 3.0), d1x, d1y).r * side_w.x
 			+ textureGrad(layer_height, vec3(u2, 3.0), d2x, d2y).r * side_w.y;
 		vec3 rock = mix(base, vec3(lum) * vec3(1.22, 0.98, 0.86), 0.7) * 2.0 + vec3(0.034, 0.026, 0.022);
-		rock *= clamp(a / max(layer_mean[3], vec3(0.01)), vec3(0.2), vec3(2.2));
+		rock *= layer_tone[3] * clamp(a / max(layer_mean[3], vec3(0.01)), vec3(0.2), vec3(2.2));
 		rock *= 1.0 + 0.45 * gnoise(vec2(dot(p, vec2(0.7, 0.7)) / 90.0, world.y / 9.0)).z;
 		col = mix(col, rock, cliff);
 		n = normalize(n + (vec3(0.0, t1.y * side_w.x + t2.y * side_w.y, 0.0)
@@ -246,7 +247,7 @@ void fragment() {
 		vec3 grain = textureGrad(layer_albedo, vec3(p / 46.0 + 0.19, 1.0), wx.xz / 46.0, wy.xz / 46.0).rgb
 			/ max(layer_mean[1], vec3(0.01));
 		vec2 tilt = textureGrad(layer_normal, vec3(p / 46.0 + 0.19, 1.0), wx.xz / 46.0, wy.xz / 46.0).xy * 2.0 - 1.0;
-		col = mix(col, tint[1] * clamp(grain, vec3(0.2), vec3(2.4)) * 1.1, stone);
+		col = mix(col, tint[1] * layer_tone[1] * clamp(grain, vec3(0.2), vec3(2.4)) * 1.1, stone);
 		slope -= vec2(tilt.x, -tilt.y) * 0.9 * stone;
 		h = mix(h, pebble, stone * 0.6);
 		rough = mix(rough, 0.7, stone);
@@ -310,7 +311,7 @@ void fragment() {
 		vec2 fx = vec2(dalong_x, -wx.y * 1.4) / 430.0;
 		vec2 fy = vec2(dalong_y, -wy.y * 1.4) / 430.0;
 		vec3 a = textureGrad(layer_albedo, vec3(face, 3.0), fx, fy).rgb / max(layer_mean[3], vec3(0.01));
-		stone_col *= clamp(a, vec3(0.25), vec3(2.0));
+		stone_col *= layer_tone[3] * clamp(a, vec3(0.25), vec3(2.0));
 		stone_col *= mix(1.0, 0.28, smoothstep(40.0, 820.0, -world.y));
 		// A light ridge right below the upper edge draws the map border.
 		stone_col = mix(stone_col * 0.78, vec3(0.38, 0.2, 0.11), (1.0 - smoothstep(0.06, 0.16, UV.x)) * 0.5);

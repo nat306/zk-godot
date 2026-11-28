@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Tests fuer tools/zk_assets (eigene Minidaten, ohne Zero-K) und fuer assets-extern/ (Herkunft je Datei).
 Start: python3 -I tests/test_assets.py"""
-import csv, gzip, hashlib, json, os, re, struct, sys, tempfile
+import contextlib, csv, gzip, hashlib, io, json, os, re, struct, sys, tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "zk_assets"))
-import dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
+import convert, dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
 
 EXTERN = os.path.join(ROOT, "assets-extern")
 
@@ -296,6 +296,45 @@ def test_icons_update_existing_folder():
         # different content under the same name is not overwritten
         other = mini_pool(d, {"unitpics/a.png": tiny_png(64, 64)})
         assert raises(icons.update, out, other, "v9", False)
+
+
+def test_convert_keeps_ambientcg_rows():
+    """A run of convert.py into a folder with hand-added ambientCG textures keeps their manifest lines."""
+    rel = "original/ambientcg/Ground054/Color.jpg"
+    line = rel + ",abc,ambientCG Ground054,a.zip/Color.jpg,ambientCG (Lennart Demes),CC0-1.0,original,,,2026-11-27"
+    stale = "original/old/gone.dds,def,x,y,z,unknown,original,,,2026-11-26"
+    saved = (convert.rapid.Rapid, convert.convert_map, convert.icons.add)
+
+    class Package:
+        def __init__(self, *a): pass
+        def read(self, name): return name, b"version = '1.0'"
+
+    def fake_map(out, *a):
+        out.put("original/maps/new.sd7", b"map", quelle="q", autor="a", lizenz="l", art="original")
+        return {}
+
+    with tempfile.TemporaryDirectory() as root:
+        os.makedirs(os.path.join(root, os.path.dirname(rel)))
+        with open(os.path.join(root, rel), "wb") as f:
+            f.write(b"jpg")
+        manifest = os.path.join(root, "HERKUNFT.csv")
+        before = "\n".join([",".join(convert.FIELDS), line, stale]) + "\n"
+        with open(manifest, "w", encoding="utf-8") as f:
+            f.write(before)
+        args = ["--install", root, "--sdp", "x", "--map-dir", root, "--map-archive", "x", "--out", root, "--units", ""]
+        convert.rapid.Rapid, convert.convert_map, convert.icons.add = Package, fake_map, lambda *a: {}
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                convert.main(args + ["--dry-run"])
+                assert open(manifest, encoding="utf-8").read() == before  # a dry run writes nothing
+                convert.main(args)
+                convert.main(args)  # again: no duplicates
+        finally:
+            convert.rapid.Rapid, convert.convert_map, convert.icons.add = saved
+        lines = open(manifest, encoding="utf-8").read().splitlines()
+        assert lines.count(line) == 1, lines
+        assert [l.split(",")[0] for l in lines[1:]] == ["manifest.json", rel, "original/maps/new.sd7"], lines
+        assert open(os.path.join(root, rel), "rb").read() == b"jpg"
 
 
 def test_extern_icons():

@@ -17,7 +17,7 @@ sys.path.insert(0, HERE)
 import mock_bridge  # noqa: E402
 
 CLIENT = os.path.join(os.path.dirname(HERE), "client")
-VIEW = "7-uebersicht"
+VIEW = "7-overview"
 PORT = int(os.environ.get("ZKG_TEST_PORT", "47800"))
 LIMIT = 110         # seconds per map before the client is stopped
 SIZE = "640x360"    # a software renderer needs seconds per frame at full size
