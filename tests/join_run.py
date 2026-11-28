@@ -15,6 +15,15 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME, MAP = "Zero-K v1.14.10.3", "Red Comet"
 CHOBBY_SHA256 = "5f8f05f3d5cdadf93fbb98048f3c69e88e47d63af3ef514c45f432b576bf5409"  # Chobby dedee7b
 PLAYER = "Dev"
+# server log (srv/infolog.txt)
+INGAME = r"\[GameServer\] Player %s finished loading and is now ingame" % PLAYER
+LEFT = r"\[GameServer\] (?:Player|Spectator) %s left the game:.*" % PLAYER
+TIMED_OUT = r"\[GameServer\] Player %s left the game:\s+timeout" % PLAYER
+# client engine log (engine.log); the stand-in game folder of other_game()
+OTHER_GAME_WARNING = (r"Warning: \[PreGame::GameDataReceived\] Archive zk_other\.sdd \(checksum [0-9a-f]+\) "
+                      r"differs from the host's copy \(checksum [0-9a-f]+\)")
+# longer than the 30 s after which the server dropped a stopped client before the match started
+OTHER_GAME_STAY = 45
 results = []
 
 
@@ -341,10 +350,9 @@ def join(a, out):
             # the moment after which a bridge would have connected: the match is loaded, or the join has failed
             reached = {"nolocal": lambda: "took over control" in engine_log(),
                        "badpass": lambda: "Connection rejected" in engine_log(),
-                       "diffgame": lambda: engine.poll() is not None or "differs from the host" in engine_log()
-                       and "finished loading" in server_log()}[a.case]
+                       "diffgame": lambda: re.search(INGAME, server_log())}[a.case]
             got = watch(lambda: reached() or engine.poll() is not None, 150)
-            watch(lambda: False, 30)
+            watch(lambda: False, OTHER_GAME_STAY if a.case == "diffgame" else 30)
             verdict("engine_reached_state", got and reached(), "after %d s" % (time.monotonic() - start))
             write(flag, "")
             watch(lambda: godot.poll() is not None, 60)
@@ -356,9 +364,16 @@ def join(a, out):
                 watch(lambda: godot.poll() is not None, 5)
     finally:
         ended_itself = engine is not None and engine.poll() is not None
+        left_before_stop = re.search(LEFT, server_log())
+        stopped_at, left_after = time.monotonic(), []
         engine_exit = p.stop(engine, 40) if engine else None
         if server:
-            p.wait(lambda: server.poll() is not None, 40)
+            def server_gone():
+                if not left_after and re.search(LEFT, server_log()):
+                    left_after.append(time.monotonic() - stopped_at)
+                return server.poll() is not None
+
+            p.wait(server_gone, 40)
         server_exit = p.stop(server, 40, signal.SIGINT) if server else None
         godot_exit = p.stop(godot) if godot else None
         p.stop_all()
@@ -375,6 +390,10 @@ def join(a, out):
     for s in sorted(p.sockets):
         print("SOCKET %s %s %s local=%s peer=%s" % s)
     server_text, engine_text = server_log(), engine_log()
+    if engine and not ended_itself and not left_before_stop:
+        found = re.search(LEFT, server_text)
+        print("server after the runner stopped the engine: " + ("%s (seen %d s after the stop)" % (
+            found.group(0), left_after[0]) if found and left_after else "no leave reported"))
     show("server", server_text, r"Spring 20|engine version|Connection (attempt|established)|Incorrect password|"
          r"helper AI|Sync error|writing server-demo|loopback|GameID|ingame|left the game", 14)
     show("engine", engine_text, r"Spring 20|using (map|game) \"|checksum|Incorrect password|rejected|content_error|"
@@ -415,11 +434,17 @@ def join(a, out):
         verdict("password_rejected", "Incorrect password" in server_text and not joined and engine_exit not in (0, None)
                 and bridge_lines == 0, "engine exit %s" % engine_exit)
     if a.case == "diffgame":
-        warned = show("mismatch", engine_text, r"differs from the host", 1)
-        verdict("other_game_noticed", bool(warned), "%d engine log lines" % len(warned))
-        entered = "finished loading and is now ingame" in server_text
-        verdict("other_game_rejected", ended_itself and engine_exit != 0 and not entered,
-                "engine ended itself=%s exit=%s, server saw the player ingame=%s" % (ended_itself, engine_exit, entered))
+        # The engine does not refuse a differing game archive: it warns and goes on (see tests/README.md).
+        warned = show("mismatch", engine_text, OTHER_GAME_WARNING, 1)
+        verdict("other_game_warned", bool(warned), "%d warning lines in the client engine log" % len(warned))
+        entered = bool(re.search(INGAME, server_text))
+        stayed = engine is not None and not ended_itself and not left_before_stop
+        verdict("other_game_not_refused", entered and stayed, "server saw the player ingame=%s, %d s later still "
+                "running and not reported as gone=%s" % (entered, OTHER_GAME_STAY, stayed))
+        # Caused by the runner stopping the engine, not by the difference: nolocal (matching game) ends the same way.
+        timed_out = bool(re.search(TIMED_OUT, server_text))
+        verdict("timeout_after_runner_stop", stayed and timed_out,
+                "server reported a timeout=%s, only after the stop=%s" % (timed_out, stayed))
 
 
 def replay(a, out):

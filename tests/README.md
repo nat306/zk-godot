@@ -116,7 +116,9 @@ The end of the match is triggered from outside: the test program or starter crea
 - `badpass`: the server rejects a wrong password; no bridge.
 - `nolocal` (`disable_local_widgets=1`): the engine joins, no bridge loads, the client keeps waiting for the bridge (it shows no reason).
 - `nohelper` (`NoHelperAIs=1`): the move is rejected and the rejection is displayed; commander and start position choice still work.
-- `diffgame` (game of the same name, different content): expects the join to be refused. With engine 2026.07.04 it is not: the engine only warns about the differing archive and the server reports the player ingame, so this case fails. A launcher has to compare checksums itself.
+- `diffgame` (game of the same name, different content; the stand-in contains only `modinfo.lua`): the engine does not refuse the join. Passes if the client engine log has the warning `Archive zk_other.sdd (checksum ...) differs from the host's copy (checksum ...)`, the server log reports the player ingame, the engine is still running and not reported as gone 45 s later, and the server reports `left the game: timeout` only after the runner has stopped the engine.
+
+Finding for a differing game archive (engine 2026.07.04, Linux): the client engine only warns and goes on loading, and the server accepts the player as ingame. **A launcher must therefore compare the checksums itself before it starts the engine; it must not rely on the engine to refuse.** The `timeout` is not caused by the difference: the server reports it about 30 s after the runner stops a client engine before the match has started, also with the matching game (`nolocal`). With the matching game, an `ok` run ends by itself and the server reports `normal quit`. Not covered: a differing map archive, and whether a match with a differing game of real content starts or desyncs.
 
 `python3 -B tests/join_run.py replay --demo <demo.sdfz> --engine <folder> --data <folder> --tmp <folder> --out <new folder>` replays a recorded demo; the engine compares its checksums with the recorded ones (`[DESYNC WARNING]`). With a single simulating client during the match, this replay is the sync evidence.
 
