@@ -11,6 +11,8 @@ Every child may open TCP connections to the bridge port only (Landlock); sockets
 sampled with ss. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
 import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket, subprocess, sys, time
 
+import demo_file
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GAME, MAP = "Zero-K v1.14.10.3", "Red Comet"
 CHOBBY_SHA256 = "5f8f05f3d5cdadf93fbb98048f3c69e88e47d63af3ef514c45f432b576bf5409"  # Chobby dedee7b
@@ -22,6 +24,8 @@ TIMED_OUT = r"\[GameServer\] Player %s left the game:\s+timeout" % PLAYER
 # client engine log (engine.log); the stand-in game folder of other_game()
 OTHER_GAME_WARNING = (r"Warning: \[PreGame::GameDataReceived\] Archive zk_other\.sdd \(checksum [0-9a-f]+\) "
                       r"differs from the host's copy \(checksum [0-9a-f]+\)")
+# exit code of the client engine after "Connection rejected" (observed with engine 2026.07.04, Linux)
+REJECTED_EXIT = 21
 # longer than the 30 s after which the server dropped a stopped client before the match started
 OTHER_GAME_STAY = 45
 results = []
@@ -290,6 +294,29 @@ def show(label, text, pattern, limit=6):
     return found
 
 
+def ended_cleanly(ended_itself, exit_code):
+    """The engine quit on its own with exit code 0: neither a crash nor a stop by the runner."""
+    return ended_itself and exit_code == 0
+
+
+def match_ended(ended_itself, exit_code, engine_log):
+    return ended_cleanly(ended_itself, exit_code) and "ZKG join gameover" in engine_log
+
+
+def password_rejected(ended_itself, exit_code, server_log):
+    return "Incorrect password" in server_log and "Connection established" not in server_log \
+        and ended_itself and exit_code == REJECTED_EXIT
+
+
+def replay_end(ended_itself, exit_code, engine_log, recorded_last):
+    """(passed, frame the replay widget saw at its shutdown): the whole recording was replayed and the engine quit."""
+    found = re.search(r"ZKG join lastframe=(\d+)", engine_log)
+    last = int(found.group(1)) if found else None
+    passed = ended_cleanly(ended_itself, exit_code) and "ZKG join replay=true" in engine_log \
+        and "ZKG join gameover" in engine_log and last is not None and last >= recorded_last
+    return passed, last
+
+
 def join(a, out):
     check_start(a, [(socket.SOCK_DGRAM, a.host_port), (socket.SOCK_STREAM, a.bridge_port)])
     if sha256(a.chobby) != CHOBBY_SHA256:
@@ -424,15 +451,17 @@ def join(a, out):
         demos = [os.path.join(d, f) for d, _, files in os.walk(srv) for f in files if f.endswith(".sdfz")]
         verdict("server_demo", len(demos) == 1 and "writing server-demo" in server_text and demo_header(demos[0]),
                 " ".join("%s %d bytes sha256 %s" % (d, os.path.getsize(d), sha256(d)) for d in demos))
-        verdict("match_ended", ended_itself and "ZKG join gameover" in engine_text, "game over seen by the engine")
+        verdict("match_ended", match_ended(ended_itself, engine_exit, engine_text),
+                "game over seen=%s, engine exit %s, ended itself=%s" % ("ZKG join gameover" in engine_text,
+                                                                        engine_exit, ended_itself))
     if a.case == "nohelper":
         verdict("server_refuses_helper", "using a helper AI illegally" in server_text)
     if a.case == "nolocal":
         verdict("no_local_widget", bridge_lines == 0 and "disable_local_widgets" in read(srv + "/script.txt"),
                 "%d bridge lines" % bridge_lines)
     if a.case == "badpass":
-        verdict("password_rejected", "Incorrect password" in server_text and not joined and engine_exit not in (0, None)
-                and bridge_lines == 0, "engine exit %s" % engine_exit)
+        verdict("password_rejected", password_rejected(ended_itself, engine_exit, server_text) and bridge_lines == 0,
+                "engine exit %s, ended itself=%s" % (engine_exit, ended_itself))
     if a.case == "diffgame":
         # The engine does not refuse a differing game archive: it warns and goes on (see tests/README.md).
         warned = show("mismatch", engine_text, OTHER_GAME_WARNING, 1)
@@ -448,8 +477,14 @@ def join(a, out):
 
 
 def replay(a, out):
-    """Replays a demo; the engine compares its checksums with the recorded ones."""
+    """Replays a demo to its end; the engine compares its checksums with the recorded ones."""
     check_start(a, [])
+    demo = demo_file.load(a.demo)
+    recorded_last, echoes = demo_file.recorded(demo)
+    checked = sorted({frame for _, frame, _ in echoes})
+    if not demo["complete"] or not checked:
+        sys.exit("the demo cannot show a replay in sync: complete=%s, %d checksum frames" % (demo["complete"],
+                                                                                          len(checked)))
     p = Processes(1)  # no TCP connections but to port 1: none in practice
     w = out + "/wd"
     write_dir(w, [("zkg_join_replay.lua", REPLAY_WIDGET.replace("%SPEED%", str(a.speed)))])
@@ -457,7 +492,10 @@ def replay(a, out):
     write(w + "/script.txt", "[GAME]\n{\n DemoFile=%s;\n IsHost=1; OnlyLocal=1; HostIP=127.0.0.1; HostPort=0;\n"
           " MyPlayerName=ZKGReplayCheck;\n}\n" % os.path.abspath(a.demo))
     print("demo sha256 %s" % sha256(a.demo))
+    print("demo records frames up to %d, checksums at %d frames (%d to %d)" % (recorded_last, len(checked),
+                                                                              checked[0], checked[-1]))
     start, seen = time.monotonic(), [None, time.monotonic()]
+    engine, stop_reason = None, ["the runner did not get to the end of its wait"]
     try:
         engine = p.start("replay", ["nice", "-n", "5", a.engine + "/spring-headless", "--write-dir", w, "--config",
                          w + "/springsettings.cfg", w + "/script.txt"], out + "/engine.log",
@@ -469,20 +507,32 @@ def replay(a, out):
             now = found[-1] if found else None
             if now != seen[0]:
                 seen[:] = [now, time.monotonic()]
-            ended = "End of demo" in log or "ZKG join gameover" in log
-            return engine.poll() is not None or meminfo("MemAvailable") < 300 \
-                or ended and time.monotonic() - seen[1] > 20
+            if engine.poll() is not None:
+                stop_reason[0] = None
+            elif meminfo("MemAvailable") < 300:
+                stop_reason[0] = "less than 300 MB of memory available"
+            elif "ZKG join gameover" in log and time.monotonic() - seen[1] > 20:
+                stop_reason[0] = "no new frame for 20 s after game over"
+            else:
+                return False
+            return True
 
-        p.wait(done, a.limit)
+        if not p.wait(done, a.limit):
+            stop_reason[0] = "time limit of %d s" % a.limit
     finally:
+        ended_itself = engine is not None and engine.poll() is not None
+        engine_exit = p.stop(engine) if engine else None
         p.stop_all()
     log = read(out + "/engine.log")
     desync = log.count("[DESYNC WARNING]")
-    show("replay", log, r"DESYNC WARNING|End of demo|ZKG join", 10)
+    show("replay", log, r"DESYNC WARNING|ZKG join", 10)
     for s in sorted(p.sockets):
         print("SOCKET %s %s %s local=%s peer=%s" % s)
-    print("duration %d s, last frame %s" % (time.monotonic() - start, seen[0]))
-    verdict("replay_reached_end", "ZKG join replay=true" in log and "ZKG join gameover" in log, "frame %s" % seen[0])
+    how = "ended itself" if ended_itself else "stopped by runner: %s" % stop_reason[0]
+    print("engine exit %s (%s), duration %d s, last frame %s" % (engine_exit, how, time.monotonic() - start, seen[0]))
+    passed, last = replay_end(ended_itself, engine_exit, log, recorded_last)
+    verdict("replay_reached_end", passed, "frame %s at shutdown, recording ends at %d, engine exit %s (%s)" % (
+        last, recorded_last, engine_exit, how))
     verdict("replay_in_sync", desync == 0, "%d DESYNC WARNING lines" % desync)
 
 

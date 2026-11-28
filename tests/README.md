@@ -110,17 +110,26 @@ The end of the match is triggered from outside: the test program or starter crea
 
 ### Join through a local dedicated server
 
-`python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame --engine <folder> --data <folder> --chobby <Chobby liblobby/lobby/lobby.lua> --godot <path> --libs <folder> --tmp <folder> --out <new folder>` (Linux, run through `tools/zkg_run.py --long`, client imported before) starts `spring-dedicated` with `StartPosType=2`, one human slot and CircuitAI on 127.0.0.1 (`--host-port` 47933), the headless Godot client with `client/join_couple_test.gd` (`--bridge-port` 47934) and `spring-headless` with a client script filled into Chobby's `GenerateScriptTxt` template (checked by hash). No lobby, no login. Needs 5120 MB of available memory. All children may open TCP connections to the bridge port only (Landlock, checked with a control); UDP is not restricted, and the client engine binds its UDP socket to 0.0.0.0. Lines `RUN PASS|FAIL` and `KOPPLUNG PASS|FAIL`; exit 0 without FAIL.
+`python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame --engine <folder> --data <folder> --chobby <Chobby liblobby/lobby/lobby.lua> --godot <path> --libs <folder> --tmp <folder> --out <new folder>` (Linux, run through `tools/zkg_run.py --long`, client imported before) starts `spring-dedicated` with `StartPosType=2`, one human slot and CircuitAI on 127.0.0.1 (`--host-port` 47933), the headless Godot client with `client/join_couple_test.gd` (`--bridge-port` 47934) and `spring-headless` with a client script filled into Chobby's `GenerateScriptTxt` template (checked by hash). No lobby, no login. Needs 5120 MB of available memory. All children may open TCP connections to the bridge port only (Landlock, checked with a control); UDP is not restricted, and the client engine binds its UDP socket to 0.0.0.0 (see the open points below). Lines `RUN PASS|FAIL` and `KOPPLUNG PASS|FAIL`; exit 0 without FAIL.
 
-- `ok`: commander and start position chosen by mouse through the bridge, match, snapshots, move, end of the match, server demo.
-- `badpass`: the server rejects a wrong password; no bridge.
-- `nolocal` (`disable_local_widgets=1`): the engine joins, no bridge loads, the client keeps waiting for the bridge (it shows no reason).
+- `ok`: commander and start position chosen by mouse through the bridge, match, snapshots, move, end of the match, server demo. `match_ended` needs the game over in the engine log, an engine that quit on its own and exit code 0.
+- `badpass`: the server rejects a wrong password and the engine quits on its own with exit code 21 (observed with engine 2026.07.04); no bridge.
+- `nolocal` (`disable_local_widgets=1`): the engine joins, no bridge loads. Limit: the Godot client only keeps showing that it is waiting for the bridge; it does not report that or why the bridge cannot load.
 - `nohelper` (`NoHelperAIs=1`): the move is rejected and the rejection is displayed; commander and start position choice still work.
 - `diffgame` (game of the same name, different content; the stand-in contains only `modinfo.lua`): the engine does not refuse the join. Passes if the client engine log has the warning `Archive zk_other.sdd (checksum ...) differs from the host's copy (checksum ...)`, the server log reports the player ingame, the engine is still running and not reported as gone 45 s later, and the server reports `left the game: timeout` only after the runner has stopped the engine.
 
 Finding for a differing game archive (engine 2026.07.04, Linux): the client engine only warns and goes on loading, and the server accepts the player as ingame. **A launcher must therefore compare the checksums itself before it starts the engine; it must not rely on the engine to refuse.** The `timeout` is not caused by the difference: the server reports it about 30 s after the runner stops a client engine before the match has started, also with the matching game (`nolocal`). With the matching game, an `ok` run ends by itself and the server reports `normal quit`. Not covered: a differing map archive, and whether a match with a differing game of real content starts or desyncs.
 
-`python3 -B tests/join_run.py replay --demo <demo.sdfz> --engine <folder> --data <folder> --tmp <folder> --out <new folder>` replays a recorded demo; the engine compares its checksums with the recorded ones (`[DESYNC WARNING]`). With a single simulating client during the match, this replay is the sync evidence.
+`python3 -B tests/join_run.py replay --demo <demo.sdfz> --engine <folder> --data <folder> --tmp <folder> --out <new folder>` replays a recorded demo; the engine compares its checksums with the recorded ones (`[DESYNC WARNING]`). With a single simulating client during the match, this replay is the sync evidence. The runner reads the last game frame from the demo itself (`tests/demo_file.py`) and refuses a demo with an incomplete stream or without checksums. `replay_reached_end` needs the game over, a frame at the widget's shutdown that is at least that last recorded frame, an engine that quit on its own (Zero-K quits a replay some seconds after the game over) and exit code 0; a crash, the time limit (`--limit`), low memory or a stall fail it. At a low `--speed` the engine may quit before the recording ends, which fails too.
+
+Counter check of the replay (a copy of the demo with two changed checksums must end with `replay_in_sync` FAIL): `python3 -I tests/demo_file.py checksum <demo.sdfz> <new copy.sdfz> --at 600 900`, then `replay --demo <new copy.sdfz>`. `python3 -I tests/demo_file.py info <demo.sdfz>` prints the last frame and the checksum frames.
+
+`python3 -B tests/test_join_run.py` runs `join` and `replay` against stand-in programs for engine, server and client (no Godot, no game data; loopback ports 47933 and 47934, Linux): a crash after the game over, an early end and a stop by the runner must fail.
+
+Open points for a launcher:
+
+- Compare the checksums of game and map itself before starting the engine (see above).
+- The client engine binds its UDP socket to 0.0.0.0, so the socket is reachable from the network. All observed peers were 127.0.0.1; whether the engine drops packets from other senders is not checked.
 
 ## Behaviour checks
 
