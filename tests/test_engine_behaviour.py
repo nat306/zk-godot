@@ -319,6 +319,12 @@ class GadgetsProofTest(unittest.TestCase):
                 self.assertFalse(self.check.in_place(rows + [dict(rows[-1], frame="145", **{field: "6"})], 100))
         self.assertFalse(self.check.in_place(rows, 200))  # never seen
 
+    def test_gap_between_the_latest_samples(self):
+        rows = [{"x": "0", "z": "0"}, {"x": "10", "z": "20"}]
+        self.assertEqual(self.check.gap(rows, [{"x": "13", "z": "24"}]), 5)
+        self.assertIsNone(self.check.gap(rows, []))
+        self.assertIsNone(self.check.gap([], rows))
+
     def test_touchdown_is_the_first_sample_after_the_flight(self):
         rows = [{"jumping": j, "x": str(x), "z": "0"} for j, x in (("0", 0), ("1", 50), ("1", 90), ("0", 110),
                                                                   ("0", 300))]

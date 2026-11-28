@@ -15,9 +15,9 @@ lived and was set to act in every probe sample of the judged time, its target wa
 afterwards the hold is lifted (bait level lowered by one, firing at radar allowed, cloaker switched on) and the
 effect follows. Units whose reach matters (bait shooters, snipers, cloakers and the units beside them) also stand
 at the same spot from the start of the judged time to the end of the run, so the effect that follows needed no
-movement; the radar contact held back must be shown well inside the holding sniper's range throughout. Without that
-proof the result is "untestable". The run ends with game time still passing, so an engine that died on the way gives
-no results.
+movement; the radar contact held back must be shown well inside the holding sniper's range throughout, and each unit
+that may be cloaked stands well inside the radius of its cloaker. Without that proof the result is "untestable". The
+run ends with game time still passing, so an engine that died on the way gives no results.
 
   python3 -B tests/gadgets_check.py --infolog <engine infolog.txt> [--port 47800] [--without-gadgets]"""
 import argparse, math, os, re, socket, sys
@@ -61,6 +61,7 @@ TARGETS = {
 }
 RADAR_ONLY = ("dot", "dot_sight")
 RADAR_REACH = 600  # elmos: shown this close, a radar contact is within the range of 700 despite its position error
+COVER_REACH = 200  # elmos: standing this close to its cloaker, a unit is well inside the area cloak radius of 350
 IMMOBILE = {"factoryshield", "energysolar", "staticradar", "energypylon"}  # the other targets are mobile
 MEX_NEAR = (2800, 1700)  # the probe takes the metal spot nearest to this point
 MEX_OFFSET = 32  # elmos beside the spot; the gadget snaps up to 50
@@ -89,6 +90,13 @@ def in_place(rows, start):
     """Every probe sample of the unit from frame start on shows the same spot."""
     spots = {(s["x"], s["z"]) for s in rows if int(s["frame"]) >= start}
     return len(spots) == 1
+
+
+def gap(rows, others):
+    """Distance between the two units in the latest probe sample of each; None if one was never sampled."""
+    if not rows or not others:
+        return None
+    return math.dist(*((float(s["x"]), float(s["z"])) for s in (rows[-1], others[-1])))
 
 
 def touchdown(rows, spot):
@@ -416,9 +424,9 @@ def scenario(r, counter):
     r.judge("dont_fire_radar",
             not near and r.targets["dot"] in r.on_radar and sight and could and snipers and reach, radar_held,
             "mobile radar contacts %d and %d in range, mobile enemies seen near the holding sniper %s: the sniper that "
-            "fires at radar aims at %s, weapon reload frames %s; the one that does not aims at %s, reload frames %s; it "
-            "lived on fire at will %s, contact on radar to the end %s, once allowed it aimed and fired at it %s; the "
-            "firing sniper lived on fire at will to the end %s; neither sniper moved %s, contact shown at most %s "
+            "fires at radar aims at %s, weapon reload frames %s; the one that does not aims at %s, reload frames %s; "
+            "it lived on fire at will %s, contact on radar to the end %s, once allowed it aimed and fired at it %s; "
+            "the firing sniper lived on fire at will to the end %s; neither sniper moved %s, contact shown at most %s "
             "elmos from the holding one" % (
                 r.targets["dot_sight"], r.targets["dot"], near, sorted(sight_aims), fired[:6], sorted(held_aims),
                 held[:6], able("sniper_dots"), radar_there, "sniper_dots" in proven, able("sniper_sight"), snipers,
@@ -426,8 +434,8 @@ def scenario(r, counter):
     land = touchdown(rows("follower"), LANDING)
     # without a spread the unit lands on the point itself
     r.judge("jump_spread", land is not None and jumper_gap > 60, land is not None and 0.5 < land < 60,
-            "second unit jumps to the same point %.1f s after the first one (which left, %.0f away): at the first sample "
-            "after its flight it is %s elmos from the point; samples in the air %d" % (
+            "second unit jumps to the same point %.1f s after the first one (which left, %.0f away): at the first "
+            "sample after its flight it is %s elmos from the point; samples in the air %d" % (
                 (jump_frame - first_jump) / 30, jumper_gap, land if land is None else round(land, 1),
                 sum(s["jumping"] != "0" for s in rows("follower"))))
     states = {role: {s["autoland"] for s in r.history.get(made.get(role), [])[-5:]} for role in ("lander", "flier")}
@@ -452,22 +460,27 @@ def scenario(r, counter):
     others = any(s["aim"] == str(pid) for i, seen in r.history.items() if i != ids["capturer"] for s in seen)
     r.judge("capture", fired_at_it and able("capturer") and (present("prize") or not others),
             prize.get("visibility") == "own",
-            "enemy building in range of the capture unit (weapon fired at it %s, it lived on fire at will to the end %s, "
-            "another own unit aimed at it %s): now %s, team %s, hp %s" % (
+            "enemy building in range of the capture unit (weapon fired at it %s, it lived on fire at will to the end "
+            "%s, another own unit aimed at it %s): now %s, team %s, hp %s" % (
                 fired_at_it, able("capturer"), others, prize.get("visibility"), prize.get("team"), prize.get("hp")))
     held_back = near_on == "true" and near_off == "false"
     shield_placed = placed("jammer", "covered", "jammer_off", "uncovered")
-    r.judge("cloak_shield", cloakers and shield_placed and (not held_back or "jammer_off" in proven), held_back,
-            "unit 160 elmos from an active area cloaker cloaked %s, from a switched off one %s (before the tested "
-            "orders %s); cloakers and both units alive in their states to the end %s, none of them moved %s, the "
-            "second unit cloaked once its cloaker was switched on %s" % (
-                near_on, near_off, shield_before, cloakers, shield_placed, "jammer_off" in proven))
+    # "not cloaked" says nothing about a unit its cloaker does not reach
+    gaps = [gap(rows("jammer"), rows("covered")), gap(rows("jammer_off"), rows("uncovered"))]
+    covering = all(g is not None and g <= COVER_REACH for g in gaps)
+    r.judge("cloak_shield", cloakers and shield_placed and covering and (not held_back or "jammer_off" in proven),
+            held_back,
+            "unit beside an active area cloaker cloaked %s, beside a switched off one %s (before the tested orders "
+            "%s); distances %s elmos; cloakers and both units alive in their states to the end %s, none of them moved "
+            "%s, the second unit cloaked once its cloaker was switched on %s" % (
+                near_on, near_off, shield_before, [g and round(g) for g in gaps], cloakers, shield_placed,
+                "jammer_off" in proven))
     queued = [fmt(q) for _, q in r.queues.get(ids["bomber"], []) if any(c[0] == REARM for c in q)]
     ammo = [s["noammo"] for s in rows("bomber")]
     pad = OWN["airpad"][1:]
     # closest to the airpad while out of ammo or rearming
-    closest = min((math.hypot(float(s["x"]) - pad[0], float(s["z"]) - pad[1]) for s in rows("bomber") if s["noammo"] != "0"),
-               default=None)
+    closest = min((math.hypot(float(s["x"]) - pad[0], float(s["z"]) - pad[1])
+                   for s in rows("bomber") if s["noammo"] != "0"), default=None)
     dropped = r.hp.get("bombed")
     bomber_lived = lasted(rows("bomber"), since, end)  # "did not rearm" says nothing about a lost bomber
     pad_lived = lasted(rows("airpad"), since, end)  # nor without a place to rearm at
