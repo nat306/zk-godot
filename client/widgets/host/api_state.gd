@@ -121,6 +121,12 @@ func can_command() -> bool:
 func commanders() -> Dictionary:
 	return _world.commanders.copy()
 
+# ---- Retreat zones
+
+# Copy, per zone {"team", "pos", "radius", "visibility", "name"}; changes with game_changed.
+func havens() -> Array:
+	return _world.havens.duplicate(true)
+
 # ---- Startposition
 
 # Kopie: "open", "boxes" ([PackedVector2Array]), "points" ([Vector2]), "chosen" (Vector2 oder null).

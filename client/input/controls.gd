@@ -39,7 +39,8 @@ const ALT_LINES := ["attack", "manualfire", "airmanualfire", "unloadunits", "set
 # Movement orders: ranks, and type spreading with the setting "move".
 const MOVEMENT := ["move", "fight", "patrol", "unloadunits", "jump", "placebeacon"]
 # Map target commands of the catalog the client can aim (besides area commands).
-const TARGET_ORDERS := ["jump", "placebeacon", "manualfire", "airmanualfire", "settarget", "settargetcircle"]
+const TARGET_ORDERS := ["jump", "placebeacon", "manualfire", "airmanualfire", "settarget", "settargetcircle",
+	"sethaven"]  # retreat zone (ZK widget command of gui_havens.lua, widgets/retreat)
 # Keys shared by several commands (zk_keys.lua): the first one the selection offers starts.
 const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "placebeacon"],  # D
 	"settargetcircle": ["settargetcircle", "resurrect"]}  # T
@@ -60,6 +61,10 @@ const SETTINGS := [
 	{"schluessel": "dot_size", "typ": "zahl", "standard": 1.0, "bereich": [0.5, 2.0, 0.1]},
 	{"schluessel": "override_guard", "typ": "bool", "standard": true},
 	{"schluessel": "right_line", "typ": "bool", "standard": false},
+	# ZK "Double-Click Attack-Move" (off in Zero-K) and "Guard Remove"/"shiftRemovesGuard" (on), switched in
+	# widgets/behaviour.
+	{"schluessel": "double_click_fight", "typ": "bool", "standard": false},
+	{"schluessel": "shift_removes_guard", "typ": "bool", "standard": true}
 ]
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
 const WIDE_PX := 3000.0
@@ -104,6 +109,7 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 	state = world
 	view = world_view
 	commands = command_source
+	commands.setting = option
 	placement = Placement.new(state)
 	state.map_changed.connect(reset)
 	state.selection_changed.connect(_on_selection)

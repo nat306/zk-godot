@@ -26,6 +26,7 @@ const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
 const AllyStarts := preload("res://state/ally_starts.gd")
+const Havens := preload("res://state/havens.gd")
 const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
@@ -55,6 +56,10 @@ var paused := false
 var spectator := false
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
+var my_team := -1       # -1: none (spectator) or unknown
+var double_click_ms := -1  # hello.double_click_ms (engine setting DoubleClickTime), -1: not reported
+var teams := {}         # hello.teams: id -> {"ally_team", "name"}
+var havens: Array = []  # game.havens: retreat zones (havens.gd)
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
 var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
 var _sites := {}  # defid -> {grid cell: [[position in "units", id]]}, built on demand (unit_at_site)
@@ -95,6 +100,7 @@ func handle(msg: Dictionary) -> void:
 			paused = msg.get("paused") == true
 			result = _text(msg.get("result"))
 			start_phase = StartPhase.read(msg.get("start")) if phase == "pregame" else {}
+			havens = Havens.read(msg.get("havens"), teams, my_team, my_ally_team, map_size)
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
 			game_changed.emit()
@@ -155,6 +161,12 @@ func _hello(msg: Dictionary) -> void:
 	var ally = msg.get("my_ally_team")
 	my_ally_team = int(ally) if _is_integer(ally) and ally >= 0 else -1
 	ally_starts = AllyStarts.read(msg.get("ally_starts"), map_size)
+	var own = msg.get("my_team")
+	my_team = int(own) if _is_integer(own) and own >= 0 else -1
+	teams = Havens.teams(msg.get("teams"))
+	var click = msg.get("double_click_ms")
+	double_click_ms = int(click) if _is_integer(click) and click >= 0 else -1
+	havens = []
 	sight.hello(msg)
 	map_changed.emit()
 
@@ -319,6 +331,10 @@ func clear() -> void:
 	spectator = false
 	my_ally_team = -1
 	ally_starts = {}
+	my_team = -1
+	double_click_ms = -1
+	teams = {}
+	havens = []
 	snapshot_at = 0
 	snapshot_interval = 0.1
 	set_frame(0)

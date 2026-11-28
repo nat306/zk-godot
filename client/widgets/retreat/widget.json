@@ -1,0 +1,19 @@
+{
+	"id": "retreat",
+	"api": 1,
+	"platz": "retreat",
+	"ebene": 70,
+	"default": true,
+	"rechte": ["zustand", "absichten", "welt"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "zones", "typ": "auswahl", "standard": "own", "bereich": ["own", "allies"], "pfad": "Settings/Interface/Retreat Zones", "quelle": "godot"},
+		{"schluessel": "names", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Retreat Zones", "quelle": "godot"},
+		{"schluessel": "own_colour", "typ": "bool", "standard": true, "pfad": "Settings/Interface/Retreat Zones", "quelle": "godot"},
+		{"schluessel": "colour", "typ": "farbe", "standard": "ff1a1acc", "pfad": "Settings/Interface/Retreat Zones", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_havens.lua"],
+		"version": "v1.14.10.3"
+	}
+}

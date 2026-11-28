@@ -114,6 +114,13 @@ def apply_sight(cells, sight, size):
         cells[row] = values[:cols]
     return cells
 
+def check_havens(v):
+    number = lambda n: isinstance(n, NUM) and not isinstance(n, bool)
+    return (isinstance(v, dict) and set(v) == {"radius", "zones"} and number(v["radius"]) and v["radius"] > 0
+            and isinstance(v["zones"], list) and 0 < len(v["zones"]) <= 64
+            and all(isinstance(z, dict) and set(z) == {"team", "pos"} and number(z["team"]) and isinstance(z["pos"], list)
+                    and len(z["pos"]) == 2 and all(map(number, z["pos"])) for z in v["zones"]))
+
 def check_start(msg):
     """game.start: only before the match; countdown exactly with its stage; waiting never empty."""
     v = msg["start"]
@@ -140,6 +147,7 @@ def check(msg, name):
     if errs: return errs
     if kind == "hello":
         if "protocol" in msg or len(msg["map_size"]) != 2: errs.append("%s: hello" % name)
+        if "double_click_ms" in msg and not is_count(msg["double_click_ms"]): errs.append("%s: double_click_ms" % name)
         if any({"id", "ally_team", "color", "name", "ai"} - t.keys() for t in msg["teams"]):
             errs.append("%s: teams" % name)
         if "sight_grid" in msg and not check_sight_grid(msg["sight_grid"], msg["map_size"]):
@@ -164,6 +172,7 @@ def check(msg, name):
         if msg["phase"] not in ("pregame", "running", "over"): errs.append("%s: phase" % name)
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
         if "start" in msg and not check_start(msg): errs.append("%s: start" % name)
+        if "havens" in msg and not check_havens(msg["havens"]): errs.append("%s: havens" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)
@@ -328,6 +337,8 @@ def test_check_rejects():  # Negativ: die Pruefung greift wirklich
         {"rows": [[1, "AA"], [0, "AA"]], "full": False}, {"rows": [[0, "AA"], [0, "AA"]], "full": False},
         {"rows": [[1, "AA"]], "full": True}, {"rows": [[0, "AA"], [1, "A"]], "full": False},
         {"rows": [[128, "AA"]], "full": False})]
+    assert not check({**hello, "double_click_ms": 200}, "x")
+    bad += [{**hello, "double_click_ms": v} for v in (-1, 1.5, "200", True)]
     own = next(u for u in snap["units"] if u["visibility"] == "own")
     enemy = {**{k: v for k, v in own.items() if k not in ("queue", "group", "idle")}, "visibility": "enemy"}
     bad += [{**snap, "units": [u]} for u in (

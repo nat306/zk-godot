@@ -11,7 +11,7 @@ A behaviour passes when the run says "works" and its counter run (--no-commands,
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
 keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Ten engine runs, about
-14 minutes; with GODOT two more through the client.
+14 minutes; with GODOT four more through the client.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
@@ -208,6 +208,33 @@ class BehaviourTest(unittest.TestCase):
         self.gap("factory_exit")
 
 
+def client_run(mode, counter):
+    """One run of a couple mode through the real client: (exit code, {name: verdict}, result lines)."""
+    if (mode, counter) not in RUNS:
+        keep = os.environ.get("ZKG_BEHAVIOUR_LOGS")
+        if keep:
+            base = os.path.abspath(keep)
+        else:
+            FOLDERS.append(tempfile.TemporaryDirectory())
+            base = FOLDERS[-1].name
+        out = os.path.join(base, mode + counter)
+        done = subprocess.run(
+            [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), mode,
+             "--engine", os.environ["ZKG_ENGINE"], "--data", os.environ["ZKG_DATA"],
+             "--libs", os.environ.get("ZKG_LIBS", ""), "--godot", os.environ["GODOT"], "--out", out,
+             "--port", port(), "--timeout", "500"] + ([counter] if counter else []),
+            capture_output=True, text=True, timeout=600)
+        text = ""
+        log = os.path.join(out, "test.log")
+        if os.path.exists(log):
+            with open(log, errors="replace") as f:
+                text = "".join(line for line in f if line.startswith(("RESULT", "SUMMARY", "BROKEN")))
+        print("\n[%s %s] exit %d\n%s" % (mode, counter, done.returncode, text), flush=True)
+        results = dict(re.findall(r"^RESULT (\w+): (works|no effect|untestable) - ", text, re.M))
+        RUNS[mode, counter] = done.returncode, results, text or done.stdout + done.stderr
+    return RUNS[mode, counter]
+
+
 @unittest.skipUnless(all(os.environ.get(k) for k in ("ZKG_ENGINE", "ZKG_DATA", "GODOT")),
                      "real engine and client: set ZKG_ENGINE, ZKG_DATA and GODOT")
 class ClientGestureTest(unittest.TestCase):
@@ -215,28 +242,42 @@ class ClientGestureTest(unittest.TestCase):
     The client must be imported (godot --headless --path client --import)."""
 
     def gestures(self, counter, verdict):
-        keep = os.environ.get("ZKG_BEHAVIOUR_LOGS")
-        with tempfile.TemporaryDirectory() as base:
-            out = os.path.join(keep or base, "gestures" + counter)
-            done = subprocess.run(
-                [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "gestures",
-                 "--engine", os.environ["ZKG_ENGINE"], "--data", os.environ["ZKG_DATA"],
-                 "--libs", os.environ.get("ZKG_LIBS", ""), "--godot", os.environ["GODOT"], "--out", out,
-                 "--port", port(), "--timeout", "500"] + ([counter] if counter else []),
-                capture_output=True, text=True, timeout=600)
-            with open(os.path.join(out, "test.log"), errors="replace") as f:
-                text = "".join(line for line in f if line.startswith(("RESULT", "SUMMARY", "BROKEN")))
-        print("\n[gestures %s] exit %d\n%s" % (counter, done.returncode, text), flush=True)
-        self.assertEqual(done.returncode, 0, text or done.stdout + done.stderr)
-        self.assertEqual(dict(re.findall(r"^RESULT (\w+): (works|no effect|untestable) - ", text, re.M)),
-                         dict(dict.fromkeys(("ctrl_move", "guard_remove", "patrol_remove"), verdict),
-                              patrol_path="works"))  # keeps its waypoints with and without the Shift press
+        code, results, text = client_run("gestures", counter)
+        self.assertEqual(code, 0, text)
+        self.assertEqual(results, dict(dict.fromkeys(("ctrl_move", "guard_remove", "patrol_remove"), verdict),
+                                       patrol_path="works"))  # keeps its waypoints with and without Shift
 
     def test_gestures_act(self):
         self.gestures("", "works")
 
     def test_counter_run_shows_no_effect(self):
         self.gestures("--no-commands", "no effect")
+
+
+@unittest.skipUnless(all(os.environ.get(k) for k in ("ZKG_ENGINE", "ZKG_DATA", "GODOT")),
+                     "real engine and client: set ZKG_ENGINE, ZKG_DATA and GODOT")
+class ClientRetreatTest(unittest.TestCase):
+    """Retreat zones and order options through the widgets of the real client (couple_run.py retreat, two engine
+    runs). Each test needs "works" and "no effect" in the counter run without the tiles."""
+
+    def proven(self, name):
+        for counter, verdict in (("", "works"), ("--no-commands", "no effect")):
+            code, results, text = client_run("retreat", counter)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(results.get(name), verdict, "%s %s\n%s" % (name, counter, text))
+
+    def test_client_retreat_zone_placed_and_removed(self):
+        self.proven("zone_place")
+        self.proven("zone_remove")
+
+    def test_client_retreat_cancel_tile(self):
+        self.proven("retreat_cancel")
+
+    def test_client_double_click_attack_move(self):
+        self.proven("double_click_fight")
+
+    def test_client_guard_remove_switch(self):
+        self.proven("guard_kept")
 
 
 class ProvenRuleTest(unittest.TestCase):

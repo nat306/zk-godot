@@ -3,6 +3,7 @@ extends RefCounted
 
 var _state: RefCounted
 const OrderMarker := preload("res://view/order_marker.gd")
+const INPUT_OPTIONS := ["double_click_fight", "shift_removes_guard"]
 
 var _controls: Node
 var _commands: Object
@@ -38,6 +39,16 @@ func set_state(key, value: int) -> void:
 
 func cancel() -> void:
 	_controls.cancel_mode()
+
+# Switches of the core input that a widget may show (INPUT_OPTIONS); false for other keys.
+func input_option(key: String) -> bool:
+	return key in INPUT_OPTIONS and _controls.option(key) == true
+
+# Stores it with the core's settings; error text or "".
+func set_input_option(key: String, on: bool) -> String:
+	if not key in INPUT_OPTIONS or _controls.settings == null:
+		return "Unknown input option: %s" % key
+	return _controls.settings.set_value(_controls.SETTINGS_ID, key, on)
 
 # Discards only the running drag gesture (command line, circle, build row); target selection and placement
 # stay. false: none was running.

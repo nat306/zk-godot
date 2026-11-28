@@ -84,6 +84,8 @@ Required: `engine`, `game`, `map` (strings), `map_size`, `my_team` (-1 for spect
 
 Optional `sight_grid`: grid of the sight state (`snapshot.sight`). `cell` is the cell size in elmos, the smallest multiple of 32 from 64 on at which no axis has more than 128 cells; `size` is `[columns, rows]`, each `map_size` divided by `cell`, rounded up. If it is missing, the bridge delivers no sight grid.
 
+Optional `double_click_ms`: the engine setting `DoubleClickTime` of the player in milliseconds, a whole number from 0 on (200 if the player never set it). Zero-K "Double-Click Attack-Move" uses it as the time for the second click. If it is missing, the client takes 200.
+
 Optional `ally_starts`: where the alliances start, one entry for every alliance with a team besides Gaia (`examples/hello_starts.json`):
 
 ```json
@@ -145,6 +147,8 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 ```
 
 `phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
+
+`havens` (optional): the retreat zones, `{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}`. `radius` in elmos (Zero-K `retreatZoneRadius`), `pos` is `[x, z]` on the map, at most 64 zones: those of the own alliance, for a spectator those of all teams, as Zero-K keeps them in team rules params (`LuaRules/Gadgets/cmd_retreat.lua`, Zero-K v1.14.10.3). Missing: no zone. The bridge sends `game` again whenever the zones change. A zone is placed, and removed by placing inside it, with the widget command `sethaven` (ID 10001) of `command_descs` through `cmd`.
 
 Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
 

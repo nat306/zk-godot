@@ -16,6 +16,8 @@ const DEFAULT_RANK := 2
 const CMD_WANTED_SPEED := 38825  # ZK "Wanted Speed": caps the speed (group speed of a formation)
 const CMD_UNLOAD_UNIT := 81      # engine: one unload per unit, offered through "unloadunits"
 const MEX_REACH := 60.0  # Rechtsklick: groesster Abstand zum Metallpunkt (ZK)
+const DOUBLE_MS := 200  # engine default of DoubleClickTime, for a bridge that reports none
+const DOUBLE_SQ := 50.0  # ZK "toleranceDistSq"
 
 var state: WorldState
 var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
@@ -26,6 +28,9 @@ var burst_lines := 0
 var burst_bytes := 0
 var ranks := {}  # Einheit -> Formationsrang, wie ihn dieser Client zuletzt gesetzt hat
 var paced := {}  # units this client has capped to a group speed
+var _clicked := Vector3.INF  # point of the last movement order, for the double click
+var _clicked_at := 0
+var setting := Callable()  # (key) -> setting of input/controls.gd; unset: the ZK defaults
 var shift_pressed := false  # a Shift key press no command has reported yet (ZK "Guard Remove" KeyPress)
 
 func _init(world: WorldState) -> void:
@@ -90,6 +95,7 @@ func group(ids: Array, number: int, add := false) -> void:
 
 # Neue oder verlorene Verbindung.
 func reset() -> void:
+	_clicked = Vector3.INF
 	seq = 0
 	ranks.clear()
 	paced.clear()
@@ -221,6 +227,8 @@ func formation(type: String, pairs: Array, queue := false, right := false, meta 
 # Issue" turns into one target per unit that keeps the formation; units without that command move as without
 # Ctrl. meta: insert at the front.
 func move(point: Vector3, queue := false, meta := false, right := false, ctrl := false) -> String:
+	if _second_click(point) and _setting("double_click_fight", false) and not able("fight").is_empty():
+		return front("fight", point, queue, right) if meta else ground("fight", point, queue, right)
 	var entry := state.catalog.command(ACTIONS["move"])
 	if not ctrl or entry.is_empty() or entry["disabled"]:
 		return front("move", point, queue, right) if meta else ground("move", point, queue, right)
@@ -237,6 +245,20 @@ func move(point: Vector3, queue := false, meta := false, right := false, ctrl :=
 	shift_pressed = pressed
 	var other := _send("move", rest, _right({"target": _list(point)}, right), queue, {"target": point})
 	return other if id == "" else id
+
+# ZK "Double-Click Attack-Move" (cmd_doubleclick_attackmove.lua): a movement order within the engine's double click
+# time and less than DOUBLE_SQ (squared elmos) from the last one. Every movement order counts as the last one,
+# whatever the setting.
+func _second_click(point: Vector3, now := Time.get_ticks_msec()) -> bool:
+	var limit: int = state.double_click_ms if state.double_click_ms >= 0 else DOUBLE_MS
+	var second := now - _clicked_at <= limit \
+		and Vector2(point.x - _clicked.x, point.z - _clicked.z).length_squared() < DOUBLE_SQ
+	_clicked = point
+	_clicked_at = now
+	return second
+
+func _setting(key: String, fallback: Variant) -> Variant:
+	return setting.call(key) if setting.is_valid() else fallback
 
 # The same point for all selected units that take the order (path mode, ZK "Alt path").
 func waypoint(type: String, point: Vector3, queue := false, meta := false, right := false) -> bool:
@@ -463,8 +485,10 @@ func set_state(key, value: int) -> String:
 func _send(type: String, units: Array, extra: Dictionary, queue: bool, order: Dictionary) -> String:
 	var first := ""
 	# One CommandNotify covers the whole selection in ZK, so all messages of one order report the Shift press
-	# (move repeats it for its second message).
-	var fields := extra.merged({"shift_press": true}) if shift_pressed else extra
+	# (move repeats it for its second message). With ZK "shiftRemovesGuard" switched off the press is not
+	# reported, so the bridge's "Guard Remove" never arms.
+	var report: bool = shift_pressed and _setting("shift_removes_guard", true)
+	var fields := extra.merged({"shift_press": true}) if report else extra
 	for from in range(0, units.size(), MAX_UNITS):
 		var id := _message(type, units.slice(from, from + MAX_UNITS), fields, queue, order)
 		if first == "":
