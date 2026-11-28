@@ -44,7 +44,8 @@ func units(views: Dictionary, states: Dictionary, clock: float) -> void:
 			continue
 		if v.shield != null:
 			var size: float = v.shield.mesh.radius
-			request(at + Vector3(0, size * 0.22, 0), v.team.lerp(Color(0.45, 0.8, 1.0), 0.6), 1.3, size * 1.15, 0.8)
+			# Faint: a strong dome light washes out the ground and the units under the shield.
+			request(at + Vector3(0, size * 0.22, 0), v.team, 0.35, size * 0.9, 0.5)
 		var defid: String = str(u.get("defid", ""))
 		var e = EMITTERS.get(defid)
 		if e == null and defid.begins_with("dyn"):

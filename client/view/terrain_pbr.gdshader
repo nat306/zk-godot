@@ -178,9 +178,9 @@ void fragment() {
 	float rough = 0.0;
 	float sum = 0.0;
 	vec3 tint[4];
-	tint[0] = mix(base, vec3(lum) * vec3(1.95, 0.98, 0.5), 0.4) * 0.98;  // rust dust
-	tint[1] = mix(base, vec3(lum) * vec3(1.45, 0.86, 0.66), 0.4) * 0.80;  // gravel
-	tint[2] = mix(base, vec3(lum) * vec3(1.12, 0.78, 0.68), 0.6) * 0.66;  // bedrock plates
+	tint[0] = mix(base, vec3(lum) * vec3(1.45, 1.02, 0.8), 0.5) * 0.96;  // rust dust
+	tint[1] = mix(base, vec3(lum) * vec3(1.24, 0.95, 0.82), 0.5) * 0.80;  // gravel
+	tint[2] = mix(base, vec3(lum) * vec3(1.06, 0.92, 0.86), 0.6) * 0.66;  // bedrock plates
 	float soft[4] = {0.62, 0.95, 1.1, 1.0};
 	float strength[4] = {0.55, 1.05, 1.0, 1.25};
 	float gloss[4] = {0.95, 0.84, 0.72, 0.8};
@@ -225,7 +225,7 @@ void fragment() {
 		vec2 t2 = textureGrad(layer_normal, vec3(u2, 3.0), d2x, d2y).xy * 2.0 - 1.0;
 		float ch = textureGrad(layer_height, vec3(u1, 3.0), d1x, d1y).r * side_w.x
 			+ textureGrad(layer_height, vec3(u2, 3.0), d2x, d2y).r * side_w.y;
-		vec3 rock = mix(base, vec3(lum) * vec3(1.35, 0.96, 0.76), 0.7) * 2.0 + vec3(0.04, 0.024, 0.016);
+		vec3 rock = mix(base, vec3(lum) * vec3(1.22, 0.98, 0.86), 0.7) * 2.0 + vec3(0.034, 0.026, 0.022);
 		rock *= clamp(a / max(layer_mean[3], vec3(0.01)), vec3(0.2), vec3(2.2));
 		rock *= 1.0 + 0.45 * gnoise(vec2(dot(p, vec2(0.7, 0.7)) / 90.0, world.y / 9.0)).z;
 		col = mix(col, rock, cliff);

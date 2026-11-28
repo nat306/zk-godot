@@ -305,10 +305,10 @@ func _spots(v) -> PackedVector4Array:
 	return out
 
 # Licht und Himmel nach SMD; Karten mit VoidWater liegen im All.
-# Grading on top of it: a low warm key light, cool shadows, nebula coloured back light and haze.
+# Grading on top of it: a low, near-neutral key light, cool shadows, nebula coloured back light and haze.
 func _map_look(light: Dictionary) -> void:
-	set_sun(_sun_dir(light), _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lerp(Color(1.0, 0.76, 0.54), 0.65))
-	sun.light_energy = 2.1
+	set_sun(_sun_dir(light), _color(light.get("UnitSunColor"), Color(0.9, 0.8, 0.8)).lerp(Color(1.0, 0.95, 0.9), 0.85))
+	sun.light_energy = 2.0
 	sun.light_angular_distance = Graphics.pick(0.0, 0.0, 0.0, 0.8)  # soft penumbra for stills
 	var nebula := _color(light.get("SkyColor"), Color(0.45, 0.1, 0.6))
 	fill.light_color = nebula.lerp(Color(0.4, 0.62, 1.0), 0.65)
@@ -327,7 +327,7 @@ func _map_look(light: Dictionary) -> void:
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	# Aufhellung etwas neutraler als die SMD-Werte: Schattenseiten bleiben lesbar statt rotbraun zu versinken.
 	environment.ambient_light_color = _color(light.get("GroundAmbientColor"), Color(0.75, 0.75, 0.75)).lerp(
-		Color(0.62, 0.47, 0.6), 0.65)
+		Color(0.54, 0.57, 0.64), 0.85)
 	environment.ambient_light_energy = 0.55
 	environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	var fog := _color(light.get("FogColor"), Color(0.7, 0.6, 0.6))
@@ -402,7 +402,7 @@ func _post() -> void:
 	environment.ssr_max_steps = 96
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.07
-	environment.adjustment_saturation = 1.14
+	environment.adjustment_saturation = 1.02
 
 static func _vec(v, fallback: Vector3) -> Vector3:
 	if v is Array and v.size() >= 3 and v.all(func(c): return c is float or c is int):

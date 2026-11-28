@@ -69,8 +69,8 @@ func setup(unit: Dictionary, look: Dictionary, assets: RefCounted, start: Vector
 	team = color
 	# Schmaler, durchscheinender Teamring dicht am Modell; in der Ferne uebernehmen die Symbole (unit_icons.gd).
 	var ring := radius * (0.7 if building else 0.9)
-	base = Shapes.instance(Shapes.ring(ring, ring + clampf(ring * 0.055, 0.9, 2.4)),
-		Shapes.glow(color.lightened(0.15) * 1.25, 0.55))
+	base = Shapes.instance(Shapes.ring(ring, ring + clampf(ring * 0.085, 1.3, 3.4)),
+		Shapes.glow(color * 1.15, 0.8))
 	base.position.y = 1.5
 	add_child(base)
 	if float(look.get("shield", 0.0)) > 0.0:
@@ -93,7 +93,7 @@ func _add_shield(size: float, color: Color) -> void:
 	sphere.rings = 16
 	var m := ShaderMaterial.new()
 	m.shader = SHIELD_SHADER
-	m.set_shader_parameter("tint", color.lerp(Color(0.5, 0.85, 1.0), 0.5))
+	m.set_shader_parameter("tint", color.lerp(Color(0.45, 0.75, 1.0), 0.25))
 	shield = Shapes.instance(sphere, m)
 	# Flache Kuppel: Reichweite am Boden wie im Spiel, aber weniger Wand im Bild.
 	shield.scale = Vector3(1.0, 0.55, 1.0)

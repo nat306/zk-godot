@@ -43,9 +43,9 @@ const BATTLE := {
 }
 # Hero shots: name -> [direction towards the sun, sun colour, energy]
 const SUN := {
-	"showcase-front": [Vector3(-0.35, 0.34, -0.87), Color(1.0, 0.62, 0.38), 2.4],
-	"showcase-duell": [Vector3(0.9, 0.3, -0.3), Color(1.0, 0.66, 0.42), 2.3],
-	"showcase-basis": [Vector3(0.85, 0.28, -0.45), Color(1.0, 0.58, 0.36), 2.2],
+	"showcase-front": [Vector3(-0.35, 0.34, -0.87), Color(1.0, 0.9, 0.82), 2.2],
+	"showcase-duell": [Vector3(0.9, 0.3, -0.3), Color(1.0, 0.91, 0.84), 2.1],
+	"showcase-basis": [Vector3(0.85, 0.28, -0.45), Color(1.0, 0.89, 0.8), 2.0],
 }
 const DOF := ["showcase-front", "showcase-duell", "showcase-basis"]
 
