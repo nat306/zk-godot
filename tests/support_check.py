@@ -166,6 +166,17 @@ def scenario(r):
     def target(key):
         return latest(key).get("target"), latest(key).get("ttype")
 
+    # the bridge takes a unit as a target only while it is in sight or on radar
+    wanted = [r.targets[k] for k in ("cancel", "set_far", "area_near", "area_far", "towards")]
+
+    def seen():
+        return all(i in b.units for i in wanted)
+
+    if not b.wait(seen, 20):
+        raise AssertionError("targets out of sight before the set target orders: %s" % [
+            k for k, i in r.targets.items() if i not in b.units])
+    print("frame %s: all set target targets seen: %s" % (b.frame, {i: b.units[i]["visibility"] for i in wanted}),
+          flush=True)
     for key in snipers[:4]:
         r.order(key, FIRE_STATE, [FIRE_AT_WILL], setup=True)
     r.order("set", WAIT, [], setup=True)
