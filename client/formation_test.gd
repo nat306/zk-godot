@@ -16,6 +16,12 @@ var times := []  # Sendezeitpunkt (ms) je Eintrag in sent
 var slow := 0  # so viele folgende Befehle brauchen je 1 ms (Senden unter Last)
 
 func _run() -> void:
+	# Same view with and without display: headless the window is 64 x 64 (view 1280 x 1280), and points that are free
+	# there lie under the build menu in a real 1280 x 720 window.
+	get_window().size = Vector2i(1280, 720)
+	# Software rendering takes about a second per frame, longer than the mock bridge stays: 3D only for the pictures.
+	if DisplayServer.get_name() != "headless":
+		get_viewport().disable_3d = true
 	var inner: Callable = commands.send
 	commands.send = func(m):
 		if m["msg"] == "command":
@@ -464,7 +470,7 @@ func _build_row() -> void:
 	_check(sent.size() == before + 3 and sent.slice(before).all(func(m): return m.get("queue") == true) \
 		and controls.placement.active(), "Shift-Bauzeile haengt an und bleibt aktiv")
 	before = sent.size()
-	at = await _pull([Vector3(2000, 0, 2050), Vector3(2400, 0, 2050)], LEFT, {"shift": true})
+	at = await _pull([Vector3(2450, 0, 1900), Vector3(2850, 0, 1900)], LEFT, {"shift": true})
 	await _other(at, RIGHT)
 	_button(at, LEFT, false)
 	await _frames()
@@ -1178,10 +1184,15 @@ func _minimap() -> void:
 	_hold(KEY_SPACE, false)
 	_check(sent.size() == before and controls.placement.active(), "Minimap: Bauen vorn sendet nichts, Auftrag bleibt")
 	controls.cancel_mode()
-	await _minimap_catalog(at, spot)
+	await _minimap_catalog(Vector3(5000, 0, 3000))
 
 # Zurueckgewinnen und Metallbereich auf der Minimap: Ziel senden oder den Klick sichtbar frei lassen.
-func _minimap_catalog(at: Vector2, spot: Vector3) -> void:
+func _minimap_catalog(spot: Vector3) -> void:
+	# A point no unit was ordered to: how far the mock units have come depends on the speed of the run, and reclaim
+	# on a unit at the point sends a command.
+	var at := _minimap_at(spot)
+	_check(main.host.widget("minimap").unit_at(at - main.host.widget("minimap").panel.global_position) == -1,
+		"minimap: no unit at the free point")
 	state.select([CON])
 	await _descs([[90, "reclaim", "icon_unit_feature_or_area", [CON]], [30100, "areamex", "icon_area", [CON]]])
 	var first := sent.size()
