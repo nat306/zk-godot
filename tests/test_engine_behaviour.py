@@ -412,6 +412,37 @@ class GadgetsProofTest(unittest.TestCase):
         self.assertIsNone(self.check.touchdown(rows[:1], (100, 0)))  # never flew
 
 
+class SupportProofTest(unittest.TestCase):
+    """What tests/support_check.py takes as proof of the grid snap and of the choice in a circle, on made-up units."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import support_check
+        self.check = support_check
+
+    def placed(self, x, z):
+        bridge = mock.Mock()
+        bridge.of.return_value = [{"id": 7, "defid": "tele_beacon", "pos": [x, 100, z]}]
+        return self.check.placed_beacon(self.check.Units(bridge, "", send=True))
+
+    def test_only_a_beacon_on_the_grid_point_counts(self):
+        self.assertEqual(self.check.PLACED, (2000, 1888))  # ordered (2007, 1893), grid of 16 elmos
+        self.assertEqual(self.placed(2000, 1888), 7)
+        for spot in (self.check.SPOTS["place"], (2001, 1888), (2000, 1887)):
+            with self.subTest(spot):
+                self.assertIsNone(self.placed(*spot))
+
+    def test_circle_case_tells_unit_distance_from_centre_distance(self):
+        unit = self.check.OWN["area"][1:]
+        near, far = (self.check.TARGETS[k][1:] for k in ("area_near", "area_far"))
+        self.assertTrue(self.check.circle_separates(unit, near, far))
+        for name, case in (("swapped", (unit, far, near)), ("both rules agree", (unit, near, (4900, 2480))),
+                           ("outside the circle", (unit, near, (4900, 2600))),
+                           ("unit nearer to the far one", ((5200, 2600), near, far))):
+            with self.subTest(name):
+                self.assertFalse(self.check.circle_separates(*case))
+
+
 class HarnessTest(unittest.TestCase):
     def test_default_port_is_not_the_one_of_the_game(self):
         with mock.patch.dict(os.environ):

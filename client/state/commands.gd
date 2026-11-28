@@ -382,10 +382,10 @@ func context(target: int, point, queue := false, meta := false, ctrl := false) -
 		type = "repair"  # unfertiger Extraktor auf dem Punkt: weiterbauen
 		target = site["frame"]
 	if type != "move":
+		var action: String = GADGET_ACTIONS.get(type, type)
 		if meta:
-			return front(type, target, queue, true)
+			return front(action, target, queue, true)
 		if type in ["guard", "reclaim", "beacon", "rearm"]:
-			var action: String = GADGET_ACTIONS.get(type, type)
 			return _cmd(state.catalog.command(action)["id"], state.selected.filter(func(id): return id != target),
 				[target], queue, {"right": true})
 		return on_unit(type, target, queue, true)

@@ -42,7 +42,8 @@ TARGETS = {
     "bombed": ("factoryshield", 600, 1300),
 }
 GROUND = (3950, 1900)  # set target on the ground
-CIRCLE = (4900, 2280, 250)
+# the nearer of the two area targets to the unit is the farther one from the centre, so the two choice rules differ
+CIRCLE = (4900, 2300, 250)
 SPOTS = {"djinn": (2400, 3000), "move_first": (2000, 2300), "move_second": (2400, 2300), "place": (2007, 1893)}
 PLACED = (2000, 1888)  # "place" rounded to the 16 elmo grid
 AWAY = (3100, 3500)  # the order that aborts a teleport
@@ -58,6 +59,18 @@ def scene_lua():
     return ("return {\n  queues = true,\n  extra = true,\n  support = true,\n  own = {\n%s  },\n  targets = {\n%s"
             "  },\n  marks = {\n%s  },\n}\n") % (
         block(OWN.values()), block(TARGETS.values()), "".join("    { %d, %d },\n" % m for m in marks))
+
+
+def placed_beacon(r):
+    """Own beacon exactly on the grid point: the ordered point itself is less than a grid step away."""
+    return r.find(("tele_beacon",) + PLACED, "own", 1)
+
+
+def circle_separates(unit, near, far):
+    """Both targets (x, z) inside the circle; near is nearer to the unit, far is nearer to the circle's centre."""
+    centre = CIRCLE[:2]
+    return (all(math.dist(centre, t) < CIRCLE[2] for t in (near, far))
+            and math.dist(unit, near) < math.dist(unit, far) and math.dist(centre, far) < math.dist(centre, near))
 
 
 def scenario(r):
@@ -99,8 +112,8 @@ def scenario(r):
     def alive(key):
         return ids[key] in b.units
 
-    def beacon(spot, radius=16):
-        return r.find(("tele_beacon",) + spot, "own", radius)
+    def beacon(spot):
+        return r.find(("tele_beacon",) + spot, "own", 16)
 
     # --- cancel target, judged first: in some runs the engine's factory at this spot loses hit points from its spawn on
     # (cause unknown) and is gone about 28 s later
@@ -124,7 +137,7 @@ def scenario(r):
     b.wait(lambda: beacon(SPOTS["djinn"]) and beacon(SPOTS["move_first"]) and latest("djinn").get("deploy") == "1", 40)
     r.advance(3)
     lamp, first = beacon(SPOTS["djinn"]), beacon(SPOTS["move_first"])
-    placed = beacon(PLACED)
+    placed = placed_beacon(r)
     queue = r.ids_in_queue("djinn_place")
     r.judge("beacon_place", alive("djinn_place") and latest("djinn_place").get("alt") == "0" and lamp is not None,
             placed is not None and PLACE_BEACON not in queue,
@@ -210,10 +223,12 @@ def scenario(r):
             target("ground")[1] == "1" and spot == (str(GROUND[0]), str(GROUND[1])),
             "set target on the ground at %s: target type %s at %s" % (GROUND, target("ground")[1], spot))
     wanted = str(r.targets["area_near"])
-    r.judge("target_area", alive("area") and {r.targets["area_near"], r.targets["area_far"]} <= set(b.units),
+    spots = [r.xz(i) for i in ("area", r.targets["area_near"], r.targets["area_far"])]
+    r.judge("target_area", alive("area") and None not in spots and circle_separates(*spots),
             target("area") == (wanted, "2"),
-            "set target circle over two enemies %s and %s: target %s, the nearer is %s" % (
-                r.targets["area_near"], r.targets["area_far"], target("area"), wanted))
+            "set target circle over two enemies %s and %s: target %s, the nearer to the unit (farther from the centre) "
+            "is %s; unit, near, far at %s" % (
+                r.targets["area_near"], r.targets["area_far"], target("area"), wanted, spots))
 
     # --- fire towards: hold fire, enemy far outside the range
     def shots():
