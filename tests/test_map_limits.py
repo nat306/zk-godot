@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Limits of the client for textures: at the limit loads, over it is rejected, and of the DDS format only the
 file the converter writes passes (client/host_test/map_limits_run.gd, headless, no bridge). The files are
-generated here, without Zero-K; the largest case needs about 600 MB of memory and 900 MB of temporary disk
-space (less where files can be sparse). The rejected cases run under a memory cap.
+generated here, without Zero-K; the largest case needs about 600 MB of memory and 600 MB of temporary disk
+space (7 GB where files cannot be sparse). The rejected cases run under a memory cap.
 Godot: environment variable GODOT or `godot` in PATH. Run: python3 tests/test_map_limits.py"""
 import json, os, shutil, struct, subprocess, sys, tempfile, threading, unittest
 
