@@ -611,9 +611,25 @@ class Checker:
             p = re.match(r"(?:local\s+)?function\s+[\w.:]+\s*\(\s*(\w+)", code[a:b])
             if p and re.search(r"\bSpring\.SelectUnitArray\s*\(\s*%s\s*\)" % p.group(1), code[a:b]):
                 mirror.append(name)
+        # Who reaches the automatic orders: every mention of these names counts, also a string (Avoid.guarded).
+        for target, callers in AUTOMATIC_CALLERS.items():
+            for m in re.finditer(r"\b%s\b" % target, code):
+                inside = [(n, a) for n, a, b in blocks if a <= m.start() < b]
+                name, start = inside[0] if inside else (None, 0)
+                if name == "Avoid." + target and "\n" not in code[start:m.start()]:
+                    continue  # the head of its own definition
+                if name not in callers:
+                    self.add("W12", path, "only %s may use Avoid.%s, not %s" % (
+                        ", ".join(callers), target, name or "code outside a function"), line_of(code, m.start()))
         for m in re.finditer(r"\bGiveOrder\w*\s*\(", code):
-            block = next(((a, b) for _, a, b in blocks if a <= m.start() < b), None)
+            name, block = next(((n, (a, b)) for n, a, b in blocks if a <= m.start() < b), (None, None))
             line = line_of(code, m.start())
+            if name in AUTOMATIC:
+                # Automatic orders of a unit behaviour are no client commands: only the one pinned order.
+                pattern, order = AUTOMATIC[name]
+                if not re.match(r"GiveOrderToUnit\s*\(\s*\w+\s*,\s*" + pattern, code[m.start():]):
+                    self.add("W12", path, "automatic function %s may only give %s" % (name, order), line)
+                continue
             if not block:
                 self.add("W12", path, "Befehl ausserhalb einer Funktion", line)
                 continue
@@ -627,6 +643,18 @@ class Checker:
                     before.split("\n", 1)[-1]) for n in mirror):
                 self.add("W12", path, "Befehlsfunktion spiegelt die Auswahl nicht (Spring.SelectUnitArray, direkt "
                                       "oder ueber einen Helfer vor der Ausgabe)", line)
+
+
+# Unit behaviour in the bridge which gives orders on its own (ZKG-121, avoid anti air): function -> pattern of the
+# only order it may give (after the unit) and its description. They put a move in front of a unit's queue and take
+# it back; they are not orders of the player.
+AUTOMATIC = {
+    "Avoid.insertMove": (r"CMD\.INSERT\s*,\s*\{\s*0\s*,\s*CMD\.MOVE\s*,\s*CMD\.OPT_INTERNAL\s*,",
+                         "CMD.INSERT of an internal CMD.MOVE at the front"),
+    "Avoid.removeMove": (r"CMD\.REMOVE\s*,", "CMD.REMOVE"),
+}
+# Name of an automatic order function -> the only functions which may mention it.
+AUTOMATIC_CALLERS = {"insertMove": ("Avoid.steer",), "removeMove": ("Avoid.steer", "Avoid.takeBack")}
 
 
 def check(root):
@@ -687,6 +715,27 @@ MIRROR_CALL = "\tmirror(msg.units)\n"
 HELPER_BRIDGE = GOOD_BRIDGE.replace(
     "local function handle(msg)\n\tSpring.SelectUnitArray(msg.units)\n",
     "local function mirror(ids)\n\tSpring.SelectUnitArray(ids)\nend\nlocal function handle(msg)\n" + MIRROR_CALL)
+
+
+AUTO_BRIDGE = HELPER_BRIDGE + """function Avoid.insertMove(u, x)
+\tSpring.GiveOrderToUnit(u, CMD.INSERT, { 0, CMD.MOVE, CMD.OPT_INTERNAL, x }, CMD.OPT_ALT)
+end
+function Avoid.removeMove(u, tag)
+\tSpring.GiveOrderToUnit(u, CMD.REMOVE, { tag }, 0)
+end
+function Avoid.takeBack(u, tag)
+\tAvoid.removeMove(u, tag)
+end
+function Avoid.steer(u)
+\tAvoid.insertMove(u, 1)
+\tAvoid.removeMove(u, 2)
+end
+"""
+
+
+def automatic(old, new):
+    assert AUTO_BRIDGE.count(old) == 1, old
+    return {"bridge/recoil/zkg_bridge.lua": AUTO_BRIDGE.replace(old, new)}
 
 
 def helper(old, new):
@@ -822,6 +871,18 @@ BAD = [
              "\t-- CommandNotify\n\tSpring.GiveOrderToUnit(u, 1, {}, 0)\nend\n"}),
     # Helferweg: Helfer ohne Spiegelung, kein Aufruf, nur leer, nur Kommentar, fremde Methode, erst nach
     # der Ausgabe, nur ueber eine zweite Stufe.
+    ("W12", automatic("u, CMD.INSERT,", "u, CMD.STOP,")),
+    ("W12", automatic("u, CMD.REMOVE, { tag }", "u, cmd, { tag }")),
+    ("W12", automatic("function Avoid.removeMove(", "function Avoid.dropMove(")),
+    ("W12", automatic("\tSpring.GiveOrderToUnit(u, CMD.REMOVE,", "\tSpring.GiveOrderToUnitArray(u, CMD.REMOVE,")),
+    ("W12", automatic("0, CMD.MOVE, CMD.OPT_INTERNAL,", "0, CMD.SELFD, CMD.OPT_INTERNAL,")),
+    ("W12", automatic("CMD.MOVE, CMD.OPT_INTERNAL,", "CMD.MOVE, 0,")),
+    ("W12", automatic("{ 0, CMD.MOVE,", "{ -1, CMD.MOVE,")),
+    ("W12", automatic("\tlocal taken = ask(msg.id)\n", "\tlocal taken = ask(msg.id)\n\tAvoid.insertMove(msg.units[1], 0)\n")),
+    ("W12", automatic("\tlocal taken = ask(msg.id)\n", "\tlocal taken = ask(msg.id)\n\tlocal go = Avoid.removeMove\n")),
+    ("W12", automatic("\tlocal taken = ask(msg.id)\n", "\tlocal taken = ask(msg.id)\n\tAvoid.guarded(\"insertMove\", 1, 0)\n")),
+    ("W12", automatic("function Avoid.takeBack(u, tag)\n\tAvoid.removeMove(u, tag)",
+                      "function Avoid.takeBack(u, tag)\n\tAvoid.insertMove(u, tag)")),
     ("W12", helper("\tSpring.SelectUnitArray(ids)\n", "")),
     ("W12", helper("Spring.SelectUnitArray(ids)", "Spring.SelectUnitArray({})")),
     ("W12", helper(MIRROR_CALL, "")), ("W12", helper(MIRROR_CALL, "\tmirror({})\n")),
@@ -838,7 +899,7 @@ BAD = [
 
 # Erlaubte Faelle, die keinen Befund geben duerfen.
 ALLOWED = [
-    {}, {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE}, second(), key_clash(platz="economy"), manifest(default="an"),
+    {}, {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE}, {"bridge/recoil/zkg_bridge.lua": AUTO_BRIDGE}, second(), key_clash(platz="economy"), manifest(default="an"),
     manifest(tasten={"economy.toggle": {"taste": ["e", "r"], "kontext": "fokus"}}),
     {"client/widgets/host/host.gd": 'const SLOTS := {"economy": {"anker": "oben"}}\n'},
     {"client/widgets/host/host.gd": "extends Node\n", "client/widgets/host/plaetze.json": '["economy"]'},

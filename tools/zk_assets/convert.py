@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
 
 TOOL = "tools/zk_assets/convert.py"
+FOREIGN = ("original/ambientcg/",)  # added by hand (CC0, ambientCG), see assets-extern/README.md
 # defid -> Modell (Objektname aus der UnitDef), Art und Lizenzangabe laut Recherche ZKG-28 (Objects3d/origin.txt).
 # Autor und Lizenz nach objects3d/origin.txt (Zuordnung ueber alte Namen, teils unsicher: "?").
 MACKEY = ("maackey (Chris Mackey)", "CC-BY (Version ungeklaert)")
@@ -259,12 +260,29 @@ def main(argv=None):
     manifest["icons"] = icons.add(out.put, pkg, version)
     out.put("manifest.json", json.dumps(manifest, indent=1, sort_keys=True).encode(), quelle="eigen",
             autor="zk-godot", lizenz="wie Repo", art="eigen", werkzeug=TOOL)
+    out.files["HERKUNFT.csv"] = manifest_csv(out.rows + kept_rows(a.out))
+    out.write()
+
+
+def kept_rows(root):
+    """Rows of the existing HERKUNFT.csv for files this converter does not produce (FOREIGN)."""
+    path = os.path.join(root, "HERKUNFT.csv")
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = [r for r in csv.DictReader(f) if r["pfad"].startswith(FOREIGN)]
+    for r in rows:
+        if not os.path.isfile(os.path.join(root, r["pfad"])):
+            print("warning: %s is listed in HERKUNFT.csv but missing" % r["pfad"], file=sys.stderr)
+    return rows
+
+
+def manifest_csv(rows):
     text = io.StringIO()
     w = csv.DictWriter(text, FIELDS, lineterminator="\n")
     w.writeheader()
-    w.writerows(sorted(out.rows, key=lambda r: r["pfad"]))
-    out.files["HERKUNFT.csv"] = text.getvalue().encode()
-    out.write()
+    w.writerows(sorted(rows, key=lambda r: r["pfad"]))
+    return text.getvalue().encode()
 
 
 def _modinfo_version(text):

@@ -2,6 +2,10 @@ extends Node3D
 # Combat and construction effects, purely visual: muzzle flashes, beams and tracers, explosions with fire,
 # sparks, smoke, shock wave and scorch marks, destruction with debris, nano streams. Every effect is a function
 # of its age, so a still picture can hold it at any moment. Light comes from lights.gd (capped).
+#
+# Cost is bounded for weak machines: all running effects together use at most budget() mesh nodes (the graphics
+# tier decides), new effects get thinner when the budget fills up and then replace the oldest ones, mesh nodes and
+# materials are reused, and effects outside the view are hidden and not animated.
 
 const Graphics := preload("res://view/graphics.gd")
 const Shapes := preload("res://view/shapes.gd")
@@ -11,10 +15,19 @@ const FIRE := preload("res://view/fx/fire.gdshader")
 const SMOKE := preload("res://view/fx/smoke.gdshader")
 const RING := preload("res://view/fx/ring.gdshader")
 const MAX_ACTIVE := 160   # effect groups
+const PARTS := [240, 480, 720, 2400]  # mesh nodes of all effects per tier; hero is for still pictures only
+const THIN_AT := 0.7      # above this share of the budget new effects use fewer puffs, sparks and debris
+const THIN := 0.4
+const UNIT_LAYER := 2     # render layer of the units (unit_model.gd), which scorch decals leave out
+# Bounds of a unit sized billboard or displaced sphere in every orientation.
+const BILLBOARD := AABB(Vector3(-1.5, -1.5, -1.5), Vector3(3, 3, 3))
 const MAX_SCORCH := 24
 const SCORCH_LIFE := 40.0
 
-var items := []  # {"node", "age", "life", "pose": Callable(age)}
+# {"parts", "age", "life", "pose": Callable(age), "keep", "center", "reach", "hidden"}
+var items := []
+var used := 0    # mesh nodes of the running effects
+var free := {}   # kind (shader or "debris") -> idle mesh nodes
 var spawned := {"muzzle": 0, "impact": 0, "destroyed": 0}  # counters (tests)
 var lights: Node3D = null
 var terrain: Node3D = null
@@ -43,29 +56,32 @@ func _init() -> void:
 func muzzle(at: Vector3, color: Color, scale_far: float, to = null, kind := "beam") -> Dictionary:
 	spawned["muzzle"] += 1
 	var rng := _rng()
-	var group := _group()
 	var s := scale_far
-	var core := _glow(group, color, 11.0 * s, 2.6, 0.8)
+	var spark_count := int(9 * _thinning()) if to != null else 0
+	var need := 2 if to == null else 3 + spark_count + (2 if kind == "beam" else 3)
+	if not _reserve(need, 0):
+		return {}
+	var parts := []
+	var core := _glow(parts, color, 11.0 * s, 2.6, 0.8)
 	core.position = at
-	var wide := _glow(group, color, 26.0 * s, 0.45, 0.0)
+	var wide := _glow(parts, color, 26.0 * s, 0.45, 0.0)
 	wide.position = at
 	var streaks := []
+	var hit: MeshInstance3D = null
+	var sparks := []
 	if to != null:
 		var aim: Vector3 = to
 		if kind == "beam":
-			streaks.append([_beam(group, color, 4.6 * s, 2.8), 0.0])
-			streaks.append([_beam(group, color, 13.0 * s, 0.4), 0.0])
+			streaks.append([_beam(parts, color, 4.6 * s, 2.8), 0.0])
+			streaks.append([_beam(parts, color, 13.0 * s, 0.4), 0.0])
 		else:
 			for k in 3:
-				streaks.append([_beam(group, color, (4.2 if k == 0 else 3.0) * s, 3.2, 1.0), k * 0.22])
-		var hit := _glow(group, color, 15.0 * s, 2.2, 0.6)
+				streaks.append([_beam(parts, color, (4.2 if k == 0 else 3.0) * s, 3.2, 1.0), k * 0.22])
+		hit = _glow(parts, color, 15.0 * s, 2.2, 0.6)
 		hit.position = aim
-		group.set_meta("hit", hit)
-		var sparks := []
-		for k in 9:
+		for k in spark_count:
 			var v := Vector3(rng.randf_range(-1, 1), rng.randf_range(0.2, 1.2), rng.randf_range(-1, 1)) * 95.0
-			sparks.append([_beam(group, color.lerp(Color(1.0, 0.8, 0.45), 0.55), 1.5 * s, 5.0, 1.0), v])
-		group.set_meta("sparks", sparks)
+			sparks.append([_beam(parts, color.lerp(Color(1.0, 0.8, 0.45), 0.55), 1.5 * s, 5.0, 1.0), v])
 	var life := 0.32 if to != null else 0.14
 	var pose := func(age: float) -> void:
 		var t := clampf(age / life, 0.0, 1.0)
@@ -89,58 +105,70 @@ func muzzle(at: Vector3, color: Color, scale_far: float, to = null, kind := "bea
 				node.visible = head > 0.02 and head < 0.999
 				var tip := at.lerp(aim, head)
 				_stretch(node, tip - (aim - at).normalized() * minf(52.0, head * length), tip)
-		var hit: MeshInstance3D = group.get_meta("hit")
 		_param(hit, "intensity", 2.2 * (1.0 - t))
 		_light(aim + Vector3(0, 6, 0), color, 0.9 * (1.0 - t), 90.0 * s, 1.2)
-		for pair in group.get_meta("sparks"):
+		for pair in sparks:
 			_spark(pair[0], aim, pair[1], age + 0.015, 0.05)
 			_param(pair[0], "intensity", 3.0 * (1.0 - t))
-	return _add(group, life, pose)
+	var far: Vector3 = at if to == null else to
+	return _add(parts, life, pose, 0, (at + far) * 0.5, at.distance_to(far) * 0.5 + 160.0 * s)
 
 func impact(at: Vector3, color: Color, aoe: float, scale_far: float) -> Dictionary:
 	spawned["impact"] += 1
 	var size := clampf(aoe * 0.55, 13.0, 90.0) * scale_far
 	_scorch(at, size * 1.25, false)
-	return _explosion(at, color, size, 0.9, 5, 16, 3, 0)
+	return _explosion(at, color, size, 0.9, 5, 16, 3, 0, 0)
 
 func destroyed(at: Vector3, scale_far: float) -> Dictionary:
 	spawned["destroyed"] += 1
 	_scorch(at, 58.0 * scale_far, true)
-	return _explosion(at, Color(1.0, 0.55, 0.15), 44.0 * scale_far, 2.4, 11, 30, 9, 12)
+	return _explosion(at, Color(1.0, 0.55, 0.15), 44.0 * scale_far, 2.4, 11, 30, 9, 12, 1)
 
 # Stream of nano particles from a builder to its construction site (lasts "life" seconds).
 func nano(from: Vector3, to: Vector3, life := 1.0) -> Dictionary:
 	var color := Color(0.28, 1.0, 0.68)
-	var group := _group()
+	if not _reserve(5, 0):
+		return {}
+	var parts := []
 	var streams := []
 	for k in 3:
-		var node := _beam(group, color, 7.0 - k * 1.4, 2.4)
+		var node := _beam(parts, color, 7.0 - k * 1.4, 2.4)
 		_param(node, "flow", 1.0)
 		streams.append(node)
-	var source := _glow(group, color, 8.0, 2.4, 0.5)
+	var source := _glow(parts, color, 8.0, 2.4, 0.5)
 	source.position = from
-	var site := _glow(group, color, 26.0, 1.4, 0.3)
+	var site := _glow(parts, color, 26.0, 1.4, 0.3)
 	site.position = to
-	var seed := float(serial)
+	var wobble := float(serial)
 	var pose := func(age: float) -> void:
 		for k in streams.size():
-			var spread := Vector3(sin(age * 3.0 + k * 2.1 + seed), sin(age * 2.3 + k) * 0.4, cos(age * 2.7 + k * 1.7)) * 9.0
+			var spread := Vector3(sin(age * 3.0 + k * 2.1 + wobble), sin(age * 2.3 + k) * 0.4, cos(age * 2.7 + k * 1.7)) * 9.0
 			_stretch(streams[k], from, to + spread)
 			_param(streams[k], "clock", age + k * 0.37)
 		_light(to + Vector3(0, 8, 0), color, 2.2 + 0.5 * sin(age * 23.0), 95.0, 0.9)
 		_light(from, color, 1.0, 60.0, 0.5)
-	return _add(group, life, pose)
+	return _add(parts, life, pose, 0, (from + to) * 0.5, from.distance_to(to) * 0.5 + 120.0)
 
 func animate(delta: float) -> void:
 	delta = minf(delta, 0.05)  # a few frames stay visible even after a stall
+	var camera: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	var planes: Array[Plane] = []
+	if camera != null:
+		planes = camera.get_frustum()
 	for i in range(items.size() - 1, -1, -1):
 		var e: Dictionary = items[i]
 		e["age"] += delta
 		if e["age"] >= e["life"]:
-			e["node"].queue_free()
 			items.remove_at(i)
+			drop(e)
 			continue
-		e["pose"].call(e["age"])
+		var outside := _outside(planes, e["center"], e["reach"])
+		if outside != e["hidden"]:
+			e["hidden"] = outside
+			for node in e["parts"]:
+				node.visible = not outside
+		if not outside:
+			e["pose"].call(e["age"])
 	for i in range(scorches.size() - 1, -1, -1):
 		var s: Dictionary = scorches[i]
 		s["age"] += delta
@@ -151,6 +179,53 @@ func animate(delta: float) -> void:
 		var d: Decal = s["node"]
 		d.emission_energy = s["heat"] * maxf(0.0, 1.0 - s["age"] / 7.0)
 		d.modulate.a = 1.0 - smoothstep(SCORCH_LIFE * 0.7, SCORCH_LIFE, s["age"])
+
+func budget() -> int:
+	return PARTS[Graphics.tier()]
+
+# Returns the mesh nodes of an effect taken from "items" to the pool.
+func drop(item: Dictionary) -> void:
+	if item.is_empty():
+		return
+	for node in item["parts"]:
+		node.visible = false
+		free.get_or_add(node.get_meta("kind"), []).append(node)
+	used -= item["parts"].size()
+	item["parts"] = []
+
+# Removes every effect and scorch mark (new map).
+func clear() -> void:
+	for item in items:
+		drop(item)
+	items.clear()
+	for s in scorches:
+		s["node"].queue_free()
+	scorches.clear()
+
+# Makes room for an effect of "need" mesh nodes: replaces the oldest effects, those worth keeping least first.
+# False when only effects worth more than "keep" are left.
+func _reserve(need: int, keep: int) -> bool:
+	while used + need > budget() or items.size() >= MAX_ACTIVE:
+		var victim := -1
+		for i in items.size():
+			if items[i]["keep"] <= keep and (victim < 0 or items[i]["keep"] < items[victim]["keep"]):
+				victim = i
+		if victim < 0:
+			return false
+		var item: Dictionary = items[victim]
+		items.remove_at(victim)
+		drop(item)
+	return true
+
+func _thinning() -> float:
+	return THIN if used > budget() * THIN_AT else 1.0
+
+# True when a sphere lies completely outside the view (frustum planes point outwards).
+static func _outside(planes: Array[Plane], center: Vector3, radius: float) -> bool:
+	for plane in planes:
+		if plane.distance_to(center) > radius:
+			return true
+	return false
 
 # A lopsided octahedron with flat faces, about one unit across.
 static func _shard() -> ArrayMesh:
@@ -172,49 +247,51 @@ static func _shard() -> ArrayMesh:
 	return st.commit()
 
 func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int, spark_count: int,
-		smokes: int, debris_count: int) -> Dictionary:
+		smokes: int, debris_count: int, keep: int) -> Dictionary:
 	var rng := _rng()
-	var group := _group()
 	var warm := color.lerp(Color(1.0, 0.62, 0.22), 0.6)
-	var detail: float = Graphics.pick(0.35, 0.65, 1.0, 1.0)
-	var flash := _glow(group, Color(1.0, 0.62, 0.24), size * 2.2, 1.3, 0.5)
+	var detail: float = Graphics.pick(0.35, 0.65, 1.0, 1.0) * _thinning()
+	var fire_count := maxi(2, int(puffs * detail))
+	var smoke_count := maxi(1, int(smokes * detail))
+	spark_count = int(spark_count * detail)
+	debris_count = int(debris_count * detail)
+	if not _reserve(2 + fire_count + smoke_count + spark_count + debris_count, keep):
+		return {}
+	var parts := []
+	# Large explosions burn less bright, so the units around them stay readable.
+	var dim := clampf(1.0 - (size - 30.0) / 90.0, 0.6, 1.0)
+	var flash := _glow(parts, Color(1.0, 0.62, 0.24), size * 2.2, 1.3 * dim, 0.5)
 	flash.position = at + Vector3(0, size * 0.35, 0)
-	var ring := _part(group, flat, RING)
+	var ring := _part(parts, flat, RING)
 	_param(ring, "tint", warm)
 	ring.position = at + Vector3(0, 3.0, 0)
 	var fire := []
-	for k in maxi(2, int(puffs * detail)):
-		var node := _part(group, ball, FIRE)
+	for k in fire_count:
+		var node := _part(parts, ball, FIRE)
+		node.custom_aabb = BILLBOARD  # the shader pushes the surface out beyond the sphere
 		_param(node, "seed", rng.randf_range(0.0, 40.0))
 		_param(node, "hot", warm.lightened(0.15))
+		_param(node, "intensity", 3.2 * dim)
 		var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.05, 1.0), rng.randf_range(-1, 1))
 		var reach := 0.0 if k == 0 else rng.randf_range(0.45, 0.95)
 		fire.append([node, dir.normalized() * reach * size, size * (0.8 if k == 0 else rng.randf_range(0.3, 0.55)),
 			0.0 if k == 0 else rng.randf_range(0.0, 0.14)])
 	var smoke := []
-	for k in maxi(1, int(smokes * detail)):
-		var node := _part(group, quad, SMOKE)
+	for k in smoke_count:
+		var node := _part(parts, quad, SMOKE)
+		node.custom_aabb = BILLBOARD
 		_param(node, "seed", rng.randf_range(0.0, 40.0))
 		var offset := Vector3(rng.randf_range(-0.6, 0.6), 0.5 + k * 0.28, rng.randf_range(-0.6, 0.6)) * size
 		smoke.append([node, offset, size * rng.randf_range(0.75, 1.15), 0.05 + 0.07 * k])
 	var sparks := []
-	for k in int(spark_count * detail):
+	for k in spark_count:
 		var a := rng.randf() * TAU
 		var up := rng.randf_range(0.15, 1.25)
 		var v := Vector3(cos(a), up, sin(a)) * size * rng.randf_range(2.2, 5.6)
-		sparks.append([_beam(group, Color(1.0, 0.55, 0.16), maxf(0.9, size * 0.04), 4.0, 1.0), v])
+		sparks.append([_beam(parts, Color(1.0, 0.55, 0.16), maxf(0.9, size * 0.04), 4.0, 1.0), v])
 	var debris := []
-	for k in int(debris_count * detail):
-		var node := MeshInstance3D.new()
-		node.mesh = chunk
-		var m := StandardMaterial3D.new()
-		m.albedo_color = Color(0.07, 0.065, 0.065)
-		m.metallic = 0.6
-		m.roughness = 0.5
-		m.emission_enabled = true
-		m.emission = Color(1.0, 0.42, 0.08)
-		node.material_override = m
-		group.add_child(node)
+	for k in debris_count:
+		var node := _shard_part(parts)
 		var a := rng.randf() * TAU
 		var v := Vector3(cos(a), rng.randf_range(0.5, 1.6), sin(a)) * size * rng.randf_range(1.1, 2.6)
 		var dims := Vector3(rng.randf_range(0.5, 1.6), rng.randf_range(0.2, 0.6), rng.randf_range(0.4, 1.1)) * size * 0.13
@@ -222,7 +299,7 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 		debris.append([node, v, dims, spin])
 	var pose := func(age: float) -> void:
 		var early := clampf(age / 0.22, 0.0, 1.0)
-		_param(flash, "intensity", 1.3 * pow(1.0 - clampf(age / (life * 0.4), 0.0, 1.0), 2.0))
+		_param(flash, "intensity", 1.3 * dim * pow(1.0 - clampf(age / (life * 0.4), 0.0, 1.0), 2.0))
 		var spread := 1.0 - pow(1.0 - early, 3.0)
 		for f in fire:
 			var t := clampf((age - f[3]) / (life * 0.75), 0.0, 1.0)
@@ -256,13 +333,15 @@ func _explosion(at: Vector3, color: Color, size: float, life: float, puffs: int,
 			(node.material_override as StandardMaterial3D).emission_energy_multiplier = 0.45 * pow(maxf(0.0, 1.0 - age / life), 2.0)
 		var burn := 1.0 - clampf(age / life, 0.0, 1.0)
 		_light(at + Vector3(0, size * 0.8, 0), Color(1.0, 0.55, 0.2).lerp(color, 0.25),
-			2.2 * pow(burn, 2.0), size * 5.5, 2.5)
-	return _add(group, life, pose)
+			2.2 * dim * pow(burn, 2.0), size * 5.5, 2.5)
+	return _add(parts, life, pose, keep, at + Vector3(0, size, 0), size * 7.0)
 
-func _add(group: Node3D, life: float, pose: Callable) -> Dictionary:
-	if items.size() >= MAX_ACTIVE:
-		items.pop_front()["node"].queue_free()
-	var item := {"node": group, "age": 0.0, "life": life, "pose": pose}
+# "keep": how much the effect is worth when the budget is full; "center" and "reach" bound everything it shows
+# and lights.
+func _add(parts: Array, life: float, pose: Callable, keep: int, center: Vector3, reach: float) -> Dictionary:
+	var item := {"parts": parts, "age": 0.0, "life": life, "pose": pose, "keep": keep, "center": center,
+		"reach": reach, "hidden": false}
+	used += parts.size()
 	items.append(item)
 	pose.call(0.0)
 	return item
@@ -273,40 +352,63 @@ func _rng() -> RandomNumberGenerator:
 	rng.seed = 7919 * serial + 17
 	return rng
 
-func _group() -> Node3D:
-	var group := Node3D.new()
-	add_child(group)
-	return group
-
-func _part(group: Node3D, mesh: Mesh, shader: Shader) -> MeshInstance3D:
-	var m := ShaderMaterial.new()
-	m.shader = shader
-	var node := Shapes.instance(mesh, m)
-	group.add_child(node)
+# An idle mesh node of this kind, or a new one from "make".
+func _take(parts: Array, kind, make: Callable) -> MeshInstance3D:
+	var idle: Array = free.get(kind, [])
+	var node: MeshInstance3D
+	if idle.is_empty():
+		node = make.call()
+		node.set_meta("kind", kind)
+		add_child(node)
+	else:
+		node = idle.pop_back()
+	node.transform = Transform3D.IDENTITY
+	node.visible = true
+	parts.append(node)
 	return node
 
-func _glow(group: Node3D, color: Color, size: float, intensity: float, rays: float) -> MeshInstance3D:
-	var node := _part(group, quad, GLOW)
+# One shader per mesh: a reused node keeps mesh, material and bounds, the caller sets what differs.
+func _part(parts: Array, mesh: Mesh, shader: Shader) -> MeshInstance3D:
+	return _take(parts, shader, func() -> MeshInstance3D:
+		var m := ShaderMaterial.new()
+		m.shader = shader
+		return Shapes.instance(mesh, m))
+
+func _shard_part(parts: Array) -> MeshInstance3D:
+	return _take(parts, "debris", func() -> MeshInstance3D:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.07, 0.065, 0.065)
+		m.metallic = 0.6
+		m.roughness = 0.5
+		m.emission_enabled = true
+		m.emission = Color(1.0, 0.42, 0.08)
+		return Shapes.instance(chunk, m, true))
+
+func _glow(parts: Array, color: Color, size: float, intensity: float, rays: float) -> MeshInstance3D:
+	var node := _part(parts, quad, GLOW)
 	_param(node, "tint", color)
 	_param(node, "intensity", intensity)
 	_param(node, "rays", rays)
 	_param(node, "turn", float(serial) * 0.7)
 	_param(node, "soft", maxf(8.0, size * 0.5))
 	node.scale = Vector3.ONE * size
-	node.extra_cull_margin = size
+	node.custom_aabb = BILLBOARD
 	return node
 
-func _beam(group: Node3D, color: Color, width: float, intensity: float, taper := 0.0) -> MeshInstance3D:
-	var node := _part(group, strip, BEAM)
+func _beam(parts: Array, color: Color, width: float, intensity: float, taper := 0.0) -> MeshInstance3D:
+	var node := _part(parts, strip, BEAM)
 	_param(node, "tint", color)
 	_param(node, "width", width)
 	_param(node, "intensity", intensity)
 	_param(node, "taper", taper)
-	node.extra_cull_margin = 4000.0
+	_param(node, "flow", 0.0)
+	_param(node, "clock", 0.0)
+	# The shader spans the streak from the origin along z (the length) and widens it towards the camera.
+	node.custom_aabb = AABB(Vector3(-0.5 * width, -0.5 * width, 0.0), Vector3(width, width, 1.0))
 	return node
 
-static func _param(node: MeshInstance3D, name: String, value) -> void:
-	(node.material_override as ShaderMaterial).set_shader_parameter(name, value)
+static func _param(node: MeshInstance3D, uniform_name: String, value) -> void:
+	(node.material_override as ShaderMaterial).set_shader_parameter(uniform_name, value)
 
 # Places a streak from a to b: the beam shader reads the origin and the z column.
 static func _stretch(node: MeshInstance3D, a: Vector3, b: Vector3) -> void:
@@ -350,8 +452,14 @@ func _scorch(at: Vector3, radius: float, hot: bool) -> void:
 	d.upper_fade = 1.2
 	d.lower_fade = 0.6
 	d.emission_energy = 2.4 if hot else 1.1
+	d.cull_mask = 0xfffff & ~UNIT_LAYER
 	add_child(d)
 	scorches.append({"node": d, "age": 0.0, "heat": d.emission_energy})
+
+# Generates the scorch textures ahead of the first hit (a visible stall otherwise).
+static func prepare() -> void:
+	if Graphics.tier() > 0:
+		_mark_textures()
 
 # [soot with ragged edge and streaks, glowing embers]; generated once.
 static func _mark_textures() -> Array:

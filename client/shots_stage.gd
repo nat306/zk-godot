@@ -35,7 +35,10 @@ static func run(view: Node3D) -> void:
 		if full:
 			fx.impact(_ground(view, s[0], s[1], 4.0), ORANGE, s[2], 1.0)
 			var item: Dictionary = fx.items.pop_back()
-			item["node"].queue_free()
+			if fx.has_method("drop"):
+				fx.drop(item)
+			else:
+				item["node"].queue_free()
 	for s in SHOTS:
 		if not view.views.has(s[0]) or not view.views.has(s[1]):
 			continue

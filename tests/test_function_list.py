@@ -144,11 +144,12 @@ for _evidence, _rows in {
         "G2-015",
     "Code: bridge/recoil/zkg_bridge.lua::buildMexSpots":
         "G9-012",
+    "Test: tests/test_avoid.py::test_engine": "NUT-005 NUT-006 NUT-007 NUT-008",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
-# Complete and proven rows. Empty: no function is done yet.
-DONE = set()
+# Complete and proven rows.
+DONE = {"NUT-006", "NUT-007"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"
