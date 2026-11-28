@@ -9,7 +9,7 @@ behaviour that does not happen yet.
 
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
-keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about 13 minutes.
+keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about 11 minutes.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
