@@ -370,23 +370,26 @@ def scenario(r, counter):
                 r.targets["factory_enemy"], sorted(marked)))
     bait1 = auto["solar1"] or "bait1" in proven
     bait2 = auto["radar2"] or (able("bait2") and "bait2" in proven)
-    r.judge("bait", auto["solar0"] and auto["radar1r"] and bait1 and bait2,
+    # the units whose fire is the comparison have to live to the end like the holding ones
+    all_able = all(able(k) for k in ("bait0", "bait1", "bait1r", "bait2"))
+    r.judge("bait", all_able and auto["solar0"] and auto["radar1r"] and bait1 and bait2,
             not auto["solar1"] and not auto["radar2"],
             "cheap targets in range, damaged by the unit aiming at them under automatic fire: solar collector at level "
             "0 %s, at level 1 %s; radar at level 1 %s, at level 2 %s. Level 1 unit alive on fire at will to the end %s, "
             "damaged its solar collector once set to level 0 %s; level 2 unit alive on fire at will %s, damaged its "
-            "radar on an attack order %s" % (
+            "radar on an attack order %s; all four units alive on fire at will to the end %s" % (
                 auto["solar0"], auto["solar1"], auto["radar1r"], auto["radar2"], able("bait1"), "bait1" in proven,
-                able("bait2"), "bait2" in proven))
+                able("bait2"), "bait2" in proven, all_able))
 
-    sight = len(fired) > 1 and r.targets["dot_sight"] in sight_aims
+    sight = able("sniper_sight") and len(fired) > 1 and r.targets["dot_sight"] in sight_aims
     could = not radar_held or "sniper_dots" in proven
     r.judge("dont_fire_radar", not near and r.targets["dot"] in r.on_radar and sight and could, radar_held,
             "mobile radar contacts %d and %d in range, mobile enemies seen near the holding sniper %s: the sniper that "
             "fires at radar aims at %s, weapon reload frames %s; the one that does not aims at %s, reload frames %s; it "
-            "lived on fire at will %s, contact on radar to the end %s, once allowed it aimed and fired at it %s" % (
+            "lived on fire at will %s, contact on radar to the end %s, once allowed it aimed and fired at it %s; the "
+            "firing sniper lived on fire at will to the end %s" % (
                 r.targets["dot_sight"], r.targets["dot"], near, sorted(sight_aims), fired[:6], sorted(held_aims),
-                held[:6], able("sniper_dots"), radar_there, "sniper_dots" in proven))
+                held[:6], able("sniper_dots"), radar_there, "sniper_dots" in proven, able("sniper_sight")))
     land = touchdown(rows("follower"), LANDING)
     # without a spread the unit lands on the point itself
     r.judge("jump_spread", land is not None and jumper_gap > 60, land is not None and 0.5 < land < 60,
