@@ -186,6 +186,7 @@ for _evidence, _rows in {
         "G0-122-1",
     "Test: tests/test_engine_behaviour.py::test_area_cloak":
         "G0-123-2",
+    "Test: tests/test_selfd.py::test_stop_cancels_self_destruct": "G1-072-1",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
