@@ -102,6 +102,21 @@ def scenario(r):
     def beacon(spot, radius=16):
         return r.find(("tele_beacon",) + spot, "own", radius)
 
+    # --- cancel target, judged first: in some runs the engine's factory at this spot loses hit points from its spawn on
+    # (cause unknown) and is gone about 28 s later
+    def target(key):
+        return latest(key).get("target"), latest(key).get("ttype")
+
+    foe = r.targets["cancel"]
+    r.order("cancel", SET_TARGET, [foe], setup=True)
+    r.advance(2)
+    had = target("cancel")
+    r.order("cancel", CANCEL_TARGET, [])
+    r.advance(3)
+    r.judge("target_cancel", alive("cancel") and had == (str(foe), "2") and foe in b.units,
+            target("cancel")[1] == "0",
+            "target before %s, after cancel %s" % (had, target("cancel")))
+
     # --- teleport beacons: one set up for the riders, one to be replaced, one to be placed
     r.order("djinn", PLACE_BEACON, ground(SPOTS["djinn"]), setup=True)
     r.order("djinn_move", PLACE_BEACON, ground(SPOTS["move_first"]), setup=True)
@@ -163,11 +178,8 @@ def scenario(r):
             "teleported %s" % (started, gap, mine in taken))
 
     # --- set target
-    def target(key):
-        return latest(key).get("target"), latest(key).get("ttype")
-
     # the bridge takes a unit as a target only while it is in sight or on radar
-    wanted = [r.targets[k] for k in ("cancel", "set_far", "area_near", "area_far", "towards")]
+    wanted = [r.targets[k] for k in ("set_far", "area_near", "area_far", "towards")]
 
     def seen():
         return all(i in b.units for i in wanted)
@@ -177,10 +189,9 @@ def scenario(r):
             k for k, i in r.targets.items() if i not in b.units])
     print("frame %s: all set target targets seen: %s" % (b.frame, {i: b.units[i]["visibility"] for i in wanted}),
           flush=True)
-    for key in snipers[:4]:
+    for key in ("set", "ground", "area"):
         r.order(key, FIRE_STATE, [FIRE_AT_WILL], setup=True)
     r.order("set", WAIT, [], setup=True)
-    r.order("cancel", SET_TARGET, [r.targets["cancel"]], setup=True)
     r.advance(2)
     before = {k: target(k) for k in snipers}
     far = str(r.targets["set_far"])
@@ -203,11 +214,6 @@ def scenario(r):
             target("area") == (wanted, "2"),
             "set target circle over two enemies %s and %s: target %s, the nearer is %s" % (
                 r.targets["area_near"], r.targets["area_far"], target("area"), wanted))
-    r.order("cancel", CANCEL_TARGET, [])
-    r.advance(3)
-    r.judge("target_cancel", alive("cancel") and before["cancel"] == (str(r.targets["cancel"]), "2"),
-            target("cancel")[1] == "0",
-            "target before %s, after cancel %s" % (before["cancel"], target("cancel")))
 
     # --- fire towards: hold fire, enemy far outside the range
     def shots():
