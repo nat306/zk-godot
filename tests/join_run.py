@@ -7,6 +7,7 @@ headless Godot client attached. Loopback only, no lobby, no login. Linux only.
   python3 -B tests/join_run.py replay --demo FILE --engine DIR --data DIR --tmp DIR --out DIR [--speed N]
 
 Run through tools/zkg_run.py --long; the client must be imported (godot --headless --path client --import).
+Every join case judges how the client engine and the server ended (client_engine_end, server_end).
 Every child may open TCP connections to the bridge port only (Landlock); sockets of the own processes are
 sampled with ss. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
 import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket, subprocess, sys, time
@@ -28,10 +29,26 @@ OTHER_GAME_WARNING = (r"Warning: \[PreGame::GameDataReceived\] Archive zk_other\
 REJECTED_EXIT = 21
 # longer than the 30 s after which the server dropped a stopped client before the match started
 OTHER_GAME_STAY = 45
+# how long a case without a bridge stays after the state it waits for
+HOLD = 30
+ENGINE_QUIT_WAIT = 90  # case ok: for the client engine to quit after the client test
+SERVER_WAIT = 40  # for the server to end on its own after the client engine
+# Expected end of the client engine: the exit code with which it quits on its own. In every other case the runner
+# stops it (SIGTERM), and it must have been running until then.
+ENGINE_QUITS = {"ok": 0, "badpass": REJECTED_EXIT}
+# Expected end of the server: it shuts down on its own with exit code 0 once no client is left, after the server
+# log line about the player given here. Except for nohelper: there it is still running when the runner interrupts
+# it (SIGINT), and exits with INTERRUPTED_EXIT (observed with engine 2026.07.04, Linux).
+NORMAL_QUIT = r"\[GameServer\] (?:Player|Spectator) %s left the game:\s+normal quit" % PLAYER
+PLAYER_END = {"ok": NORMAL_QUIT, "badpass": r"Incorrect password", "nolocal": TIMED_OUT, "diffgame": TIMED_OUT}
+SHUTDOWN = r"\[GameServer\] No clients connected, shutting down server"
+INTERRUPTED = r"\[CrashHandler\] \[HandleSignal\] caught SIGINT"
+INTERRUPTED_EXIT = 235
 results = []
 
 
 def verdict(name, ok, detail=""):
+    ok = bool(ok)  # a failed re.search is None, which the exit code would not count as a failure
     results.append(ok)
     print("RUN %s %s: %s" % ("PASS" if ok else "FAIL", name, detail), flush=True)
     return ok
@@ -299,13 +316,28 @@ def ended_cleanly(ended_itself, exit_code):
     return ended_itself and exit_code == 0
 
 
-def match_ended(ended_itself, exit_code, engine_log):
-    return ended_cleanly(ended_itself, exit_code) and "ZKG join gameover" in engine_log
+def engine_end(case, ended_itself, exit_code, left_before_stop):
+    """The client engine ended as the case expects. left_before_stop: the server had reported the player gone."""
+    if case in ENGINE_QUITS:
+        return ended_itself and exit_code == ENGINE_QUITS[case]
+    return not ended_itself and exit_code == -signal.SIGTERM and not left_before_stop
 
 
-def password_rejected(ended_itself, exit_code, server_log):
-    return "Incorrect password" in server_log and "Connection established" not in server_log \
-        and ended_itself and exit_code == REJECTED_EXIT
+def server_end(case, ended_first, ended_itself, exit_code, server_log):
+    """The server ended as the case expects. ended_first: it was gone while the client engine was still running."""
+    if case == "nohelper":
+        wanted = not ended_itself and exit_code == INTERRUPTED_EXIT and re.search(INTERRUPTED, server_log)
+    else:
+        wanted = ended_itself and exit_code == 0 and re.search(PLAYER_END[case], server_log) \
+            and re.search(SHUTDOWN, server_log)
+    return bool(wanted) and not ended_first
+
+
+def client_passed(ended_itself, exit_code, godot_log):
+    """The client test ran to its result line and quit on its own, with at least one PASS and nothing else."""
+    return ended_cleanly(ended_itself, exit_code) and "KOPPLUNG ERGEBNIS" in godot_log \
+        and "KOPPLUNG PASS" in godot_log \
+        and not re.search(r"KOPPLUNG (FAIL|UNGEPRUEFT)|SCRIPT ERROR", godot_log)
 
 
 def replay_end(ended_itself, exit_code, engine_log, recorded_last):
@@ -349,6 +381,13 @@ def join(a, out):
     godot_log = lambda: read(out + "/godot.log")
     godot = engine = server = None
     start, low = time.monotonic(), [meminfo("MemAvailable")]
+    server_first = []
+
+    def server_gone_first():
+        # the server is asked first: an engine that is running afterwards outlived it
+        if server.poll() is not None and engine.poll() is None:
+            server_first.append(True)
+
     try:
         server = p.start("dedicated", [a.engine + "/spring-dedicated", "--config", srv + "/springsettings.cfg",
                          "--nocolor", srv + "/script.txt"], out + "/server.log", environment(a, srv, a.data), srv)
@@ -370,6 +409,7 @@ def join(a, out):
         def watch(condition, seconds):
             def step():
                 low[0] = min(low[0], meminfo("MemAvailable"))
+                server_gone_first()
                 return condition()
             return p.wait(step, seconds)
 
@@ -379,17 +419,19 @@ def join(a, out):
                        "badpass": lambda: "Connection rejected" in engine_log(),
                        "diffgame": lambda: re.search(INGAME, server_log())}[a.case]
             got = watch(lambda: reached() or engine.poll() is not None, 150)
-            watch(lambda: False, OTHER_GAME_STAY if a.case == "diffgame" else 30)
+            watch(lambda: False, OTHER_GAME_STAY if a.case == "diffgame" else HOLD)
             verdict("engine_reached_state", got and reached(), "after %d s" % (time.monotonic() - start))
             write(flag, "")
             watch(lambda: godot.poll() is not None, 60)
         else:
             watch(lambda: godot.poll() is not None or engine.poll() is not None, 420)
             if a.case == "ok":
-                watch(lambda: engine.poll() is not None, 90)
+                watch(lambda: engine.poll() is not None, ENGINE_QUIT_WAIT)
             else:
                 watch(lambda: godot.poll() is not None, 5)
     finally:
+        if engine and server:
+            server_gone_first()
         ended_itself = engine is not None and engine.poll() is not None
         left_before_stop = re.search(LEFT, server_log())
         stopped_at, left_after = time.monotonic(), []
@@ -400,16 +442,19 @@ def join(a, out):
                     left_after.append(time.monotonic() - stopped_at)
                 return server.poll() is not None
 
-            p.wait(server_gone, 40)
+            p.wait(server_gone, SERVER_WAIT)
+        server_ended_itself = server is not None and server.poll() is not None
         server_exit = p.stop(server, 40, signal.SIGINT) if server else None
+        godot_ended_itself = godot is not None and godot.poll() is not None
         godot_exit = p.stop(godot) if godot else None
         p.stop_all()
         for name in ("srv", "cli"):  # remove the throwaway password from the start scripts
             text = read(out + "/%s/script.txt" % name)
             if text:
                 write(out + "/%s/script.txt" % name, text.replace(password, "<redacted>").replace(joining, "<redacted>"))
-    print("engine exit %s (%s), server exit %s, godot exit %s" % (
-        engine_exit, "ended itself" if ended_itself else "stopped by runner", server_exit, godot_exit))
+    how = lambda itself: "ended itself" if itself else "stopped by runner"
+    print("engine exit %s (%s), server exit %s (%s), godot exit %s (%s)" % (engine_exit, how(ended_itself),
+          server_exit, how(server_ended_itself), godot_exit, how(godot_ended_itself)))
     print("duration %d s, lowest MemAvailable %d MB" % (time.monotonic() - start, low[0]))
     for line in godot_log().splitlines():
         if "KOPPLUNG" in line or "SCRIPT ERROR" in line:
@@ -426,8 +471,14 @@ def join(a, out):
     show("engine", engine_text, r"Spring 20|using (map|game) \"|checksum|Incorrect password|rejected|content_error|"
          r"differ|mismatch|ZKG Bridge: (verbunden|connected)|ZKG join gameover|server=|client=", 16)
     show("engine-bridge", engine_text, r"ZKG Bridge", 6)
-    verdict("client_test", godot_exit == 0 and "KOPPLUNG FAIL" not in godot_log() \
-            and "KOPPLUNG PASS" in godot_log() and "SCRIPT ERROR" not in godot_log(), "godot exit %s" % godot_exit)
+    verdict("client_test", client_passed(godot_ended_itself, godot_exit, godot_log()),
+            "godot exit %s (%s)" % (godot_exit, how(godot_ended_itself)))
+    verdict("client_engine_end", engine_end(a.case, ended_itself, engine_exit, left_before_stop),
+            "exit %s (%s), reported gone by the server before that=%s" % (engine_exit, how(ended_itself),
+                                                                          bool(left_before_stop)))
+    verdict("server_end", server_end(a.case, bool(server_first), server_ended_itself, server_exit, server_text),
+            "exit %s (%s), gone while the client engine ran=%s" % (server_exit, how(server_ended_itself),
+                                                                   bool(server_first)))
     services = [s for s in p.sockets if s[0] == "dedicated" or s[2] == "LISTEN"]
     verdict("services_on_loopback", any(s[0] == "dedicated" for s in services) \
             and any(s[0] == "godot" for s in services) and all(s[3].startswith("127.0.0.1:") for s in services),
@@ -451,29 +502,21 @@ def join(a, out):
         demos = [os.path.join(d, f) for d, _, files in os.walk(srv) for f in files if f.endswith(".sdfz")]
         verdict("server_demo", len(demos) == 1 and "writing server-demo" in server_text and demo_header(demos[0]),
                 " ".join("%s %d bytes sha256 %s" % (d, os.path.getsize(d), sha256(d)) for d in demos))
-        verdict("match_ended", match_ended(ended_itself, engine_exit, engine_text),
-                "game over seen=%s, engine exit %s, ended itself=%s" % ("ZKG join gameover" in engine_text,
-                                                                        engine_exit, ended_itself))
+        verdict("match_ended", "ZKG join gameover" in engine_text, "game over in the client engine log")
     if a.case == "nohelper":
         verdict("server_refuses_helper", "using a helper AI illegally" in server_text)
     if a.case == "nolocal":
         verdict("no_local_widget", bridge_lines == 0 and "disable_local_widgets" in read(srv + "/script.txt"),
                 "%d bridge lines" % bridge_lines)
     if a.case == "badpass":
-        verdict("password_rejected", password_rejected(ended_itself, engine_exit, server_text) and bridge_lines == 0,
-                "engine exit %s, ended itself=%s" % (engine_exit, ended_itself))
+        verdict("password_rejected", "Incorrect password" in server_text and not joined and bridge_lines == 0,
+                "connection established=%s, %d bridge lines" % (joined, bridge_lines))
     if a.case == "diffgame":
         # The engine does not refuse a differing game archive: it warns and goes on (see tests/README.md).
         warned = show("mismatch", engine_text, OTHER_GAME_WARNING, 1)
         verdict("other_game_warned", bool(warned), "%d warning lines in the client engine log" % len(warned))
-        entered = bool(re.search(INGAME, server_text))
-        stayed = engine is not None and not ended_itself and not left_before_stop
-        verdict("other_game_not_refused", entered and stayed, "server saw the player ingame=%s, %d s later still "
-                "running and not reported as gone=%s" % (entered, OTHER_GAME_STAY, stayed))
-        # Caused by the runner stopping the engine, not by the difference: nolocal (matching game) ends the same way.
-        timed_out = bool(re.search(TIMED_OUT, server_text))
-        verdict("timeout_after_runner_stop", stayed and timed_out,
-                "server reported a timeout=%s, only after the stop=%s" % (timed_out, stayed))
+        # still running OTHER_GAME_STAY later and not reported as gone: client_engine_end
+        verdict("other_game_not_refused", bool(re.search(INGAME, server_text)), "server saw the player ingame")
 
 
 def replay(a, out):
@@ -533,7 +576,9 @@ def replay(a, out):
     passed, last = replay_end(ended_itself, engine_exit, log, recorded_last)
     verdict("replay_reached_end", passed, "frame %s at shutdown, recording ends at %d, engine exit %s (%s)" % (
         last, recorded_last, engine_exit, how))
-    verdict("replay_in_sync", desync == 0, "%d DESYNC WARNING lines" % desync)
+    # without the whole recording there is no statement about sync: later checksums were not compared
+    verdict("replay_in_sync", passed and desync == 0, "%d DESYNC WARNING lines%s" % (
+        desync, "" if passed else ", replay incomplete"))
 
 
 def main():
