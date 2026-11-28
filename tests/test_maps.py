@@ -579,7 +579,7 @@ def test_too_many_metal_areas():
 def test_manifest_stays_readable_for_the_client():
     gd = open(os.path.join(ROOT, "client", "view", "external_assets.gd")).read()
     for name, value in (("MAX_MANIFEST", maps.MAX_MANIFEST), ("MAX_DDS", maps.MAX_DDS),
-                        ("MAX_DDS_SIDE", maps.MAX_TEXTURE_SIDE)):
+                        ("MAX_DDS_SIDE", maps.MAX_TEXTURE_SIDE), ("MAX_PNG_SIDE", maps.images.MAX_SIDE)):
         factors = re.search(r"const %s := ([0-9 *]+)" % name, gd).group(1).split("*")
         product = 1
         for f in factors:
@@ -677,7 +677,10 @@ def test_a_map_too_large_for_the_client():
     # The limit is the colour texture of a 32x32 map (2048 SMF squares per side), all mip levels, to the byte.
     assert maps.MAX_DDS == maps.dds_size(16384, 16384) == 178957112 and maps.MAX_TEXTURE_SIDE == 32 * 64 * 8
     assert maps.dds_size(12288, 12288) <= maps.MAX_DDS < maps.dds_size(16416, 16384)
-    assert maps.MAP_ESTIMATE > maps.MAX_DDS + 2 * 2049 * 2049 + 5 * 2048 * 2048  # texture, heights, pictures
+    # The files of a 32x32 map, pictures as if they did not compress (one filter byte per PNG row).
+    png = lambda side, channels: (side * channels + 1) * side
+    heights, normal, occlusion, preview = 2 * 2049 * 2049, png(2049, 3), png(2049, 1), png(2048, 3)
+    assert maps.MAP_ESTIMATE > maps.MAX_DDS + heights + normal + occlusion + preview
     # Byte limit: exactly at it converts, one byte over fails.
     size, old = maps.dds_size(64, 32), maps.MAX_DDS
     try:

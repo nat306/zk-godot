@@ -9,6 +9,9 @@ const MAX_HEIGHTS_SIDE := 4097
 # the target GPUs and of a square Godot image; MAX_DDS is that DXT1 texture with all mip levels.
 const MAX_DDS_SIDE := 16384
 const MAX_DDS := 178957112
+# Other textures are PNG: the side as images.MAX_SIDE of the converter, the bytes hold such an RGBA image unpacked.
+const MAX_PNG_SIDE := 8192
+const MAX_PNG := 257 * 1024 * 1024
 const MAX_GLTF := 4 * 1024 * 1024
 const MAX_ICON := 512 * 1024  # same limit as tools/zk_assets/icons.py
 const MAX_ICON_SIDE := 512
@@ -95,16 +98,17 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 	if textures.has(path):
 		return textures[path]
 	var image: Image = null
-	if path.get_extension().to_lower() == "dds":
-		var bytes := _read_bytes(path, MAX_DDS)
-		if bytes.size() > 128 and _dds_fits(bytes):
-			image = Image.new()
-			if image.load_dds_from_buffer(bytes) != OK:
-				image = null
-	else:
-		image = Image.load_from_file(path)
+	match path.get_extension().to_lower():
+		"dds":
+			var bytes := _read_bytes(path, MAX_DDS)
+			if _dds_fits(bytes):
+				image = Image.new()
+				if image.load_dds_from_buffer(bytes) != OK:
+					image = null
+		"png":
+			image = _load_png(path, MAX_PNG, MAX_PNG_SIDE)
 	if image == null or image.is_empty():
-		push_warning("Assets: Bild fehlt oder kaputt: " + path)
+		push_warning("Assets: image missing or rejected: " + path)
 		return null
 	if mipmaps and not image.has_mipmaps() and not image.is_compressed():
 		image.generate_mipmaps()
@@ -112,12 +116,40 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 	textures[path] = tex
 	return tex
 
-# Height and width in the DDS header: checked before decoding, which allocates what the header claims.
+# Checked before decoding, which allocates what the header claims: only the file the converter writes passes
+# (images.dds_dxt1: DXT1 without the DX10 extension, no depth, cube faces or layers, all mip levels). The whole
+# header is compared with the one for these sides, and the length must be the one these sides need.
 static func _dds_fits(bytes: PackedByteArray) -> bool:
-	for at in [12, 16]:
-		if bytes.decode_u32(at) > MAX_DDS_SIDE:
-			return false
-	return true
+	if bytes.size() < 128:
+		return false
+	var height := bytes.decode_u32(12)
+	var width := bytes.decode_u32(16)
+	if mini(width, height) < 1 or maxi(width, height) > MAX_DDS_SIDE:
+		return false
+	var w := width
+	var h := height
+	var length := 128
+	var levels := 0
+	while true:
+		length += maxi(1, (w + 3) >> 2) * maxi(1, (h + 3) >> 2) * 8
+		levels += 1
+		if w <= 1 and h <= 1:
+			break
+		w = maxi(1, w >> 1)
+		h = maxi(1, h >> 1)
+	if bytes.size() != length:
+		return false
+	var head := PackedByteArray()
+	head.resize(128)
+	head.fill(0)
+	var fields := {4: 124, 8: 0xA1007, 12: height, 16: width, 20: ((width + 3) >> 2) * ((height + 3) >> 2) * 8,
+		28: levels, 76: 32, 80: 4, 108: 0x401008}  # 80: the format is given as FourCC
+	for at in fields:
+		head.encode_u32(at, fields[at])
+	for i in 4:
+		head[i] = "DDS ".unicode_at(i)
+		head[84 + i] = "DXT1".unicode_at(i)
+	return bytes.slice(0, 128) == head
 
 # Build picture (group "builds", name = defid) or command icon ("commands", path without suffix); else null.
 func icon(group: String, name: String) -> Texture2D:
@@ -136,20 +168,27 @@ func _load_icon(group: String, name: String) -> Texture2D:
 	var path := _path(m, file)
 	if path == "":
 		return null
-	# Dimensions are in the header: check before decoding, else a small PNG can claim any amount of memory.
-	var bytes := _read_bytes(path, MAX_ICON)
-	var image := Image.new()
-	if bytes.size() < 33 or bytes.slice(0, 8) != PNG_MAGIC or bytes.slice(12, 16).get_string_from_ascii() != "IHDR" \
-			or not _side(bytes, 16) or not _side(bytes, 20) or image.load_png_from_buffer(bytes) != OK or image.is_empty():
+	var image := _load_png(path, MAX_ICON, MAX_ICON_SIDE)
+	if image == null:
 		push_warning("Assets: icon missing or rejected: " + path)
 		return null
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
 
+# The sides are in the header: checked before decoding, else a small PNG can claim any amount of memory.
+static func _load_png(path: String, limit: int, max_side: int) -> Image:
+	var bytes := _read_bytes(path, limit)
+	var image := Image.new()
+	if bytes.size() < 33 or bytes.slice(0, 8) != PNG_MAGIC or bytes.slice(12, 16).get_string_from_ascii() != "IHDR" \
+			or not _side(bytes, 16, max_side) or not _side(bytes, 20, max_side) \
+			or image.load_png_from_buffer(bytes) != OK or image.is_empty():
+		return null
+	return image
+
 # Side length in the PNG header (32 bit, big endian).
-static func _side(bytes: PackedByteArray, at: int) -> bool:
+static func _side(bytes: PackedByteArray, at: int, max_side: int) -> bool:
 	var v := bytes[at] << 24 | bytes[at + 1] << 16 | bytes[at + 2] << 8 | bytes[at + 3]
-	return v >= 1 and v <= MAX_ICON_SIDE
+	return v >= 1 and v <= max_side
 
 func model_info(defid: String) -> Dictionary:
 	var m = models().get(defid)
