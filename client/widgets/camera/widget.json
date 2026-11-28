@@ -1,0 +1,16 @@
+{
+	"id": "camera",
+	"api": 1,
+	"platz": "camera",
+	"ebene": 70,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "flip_on_start", "typ": "bool", "standard": true, "pfad": "Settings/Camera", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["gui_team_south.lua (community widget supplied by the user, not part of Zero-K)"],
+		"version": "v1.14.10.3"
+	}
+}

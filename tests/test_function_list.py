@@ -145,11 +145,12 @@ for _evidence, _rows in {
     "Code: bridge/recoil/zkg_bridge.lua::buildMexSpots":
         "G9-012",
     "Test: tests/test_avoid.py::test_engine": "NUT-005 NUT-006 NUT-007 NUT-008",
+    "Test: tests/test_camera.py::test_widget": "NUT-001 NUT-002 NUT-003 NUT-004",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
 # Complete and proven rows.
-DONE = {"NUT-006", "NUT-007"}
+DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

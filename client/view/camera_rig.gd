@@ -3,6 +3,9 @@ extends Camera3D
 
 const ZOOM_MIN := 90.0
 const ZOOM_CLOSE := 420.0
+const START_BELOW := 0.52  # align(): screen position of the origin below the centre
+const AHEAD_MAX := 0.66    # align(): largest part of the reach to look ahead
+const START_LOWEST := 0.8   # align(): lowest screen position of the origin
 
 var terrain: Node3D = null  # height_at, ray_hit; ohne: Ebene y = 0
 var map_size := Vector2(8192, 8192)
@@ -35,9 +38,12 @@ func zoom_max() -> float:
 
 # Nah flacher, weit oben steiler.
 func pitch_deg() -> float:
+	return pitch_deg_at(distance)
+
+func pitch_deg_at(at: float) -> float:
 	if pitch_fixed >= 0.0:
 		return pitch_fixed
-	return lerpf(24.0, 66.0, clampf(inverse_lerp(ZOOM_MIN, 4000.0, distance), 0.0, 1.0))
+	return lerpf(24.0, 66.0, clampf(inverse_lerp(ZOOM_MIN, 4000.0, at), 0.0, 1.0))
 
 func update(delta: float) -> void:
 	if fixed:
@@ -97,6 +103,29 @@ func pan(offset: Vector2) -> void:
 
 func turn(radians: float) -> void:
 	yaw_goal += radians
+
+# Heading along direction (unit vector on the ground), looking ahead of origin so that origin appears
+# START_BELOW of the half screen height below the centre, at most AHEAD_MAX of reach ahead. Where the camera
+# limits hold the view near the map centre, it zooms out as far as needed (up to zoom_max) to keep origin
+# within START_LOWEST. Applies at once.
+func align(origin: Vector2, direction: Vector2, reach: float) -> void:
+	if fixed or direction.is_zero_approx():
+		return
+	yaw_goal = atan2(-direction.x, -direction.y)
+	var down := deg_to_rad(pitch_deg_at(distance_goal))
+	var slope := START_BELOW * tan(deg_to_rad(fov) / 2.0)
+	var ahead := minf(distance_goal * slope / (sin(down) + slope * cos(down)), maxf(reach, 0.0) * AHEAD_MAX)
+	var look := origin + direction.normalized() * ahead
+	focus_goal = _clamp_focus(Vector3(look.x, 0, look.y))
+	var behind := (Vector2(focus_goal.x, focus_goal.z) - origin).dot(direction.normalized())
+	var needed := behind * (sin(down) / (START_LOWEST * tan(deg_to_rad(fov) / 2.0)) + cos(down))
+	if needed > distance_goal:
+		distance_goal = minf(needed, zoom_max())
+		distance = distance_goal
+		focus_goal = _clamp_focus(Vector3(look.x, 0, look.y))
+	yaw = yaw_goal
+	focus = Vector3(focus_goal.x, _height(focus_goal.x, focus_goal.z) + lift, focus_goal.z)
+	update(0.0)
 
 # Verschiebt so, dass der Bodenpunkt unter "from" nach "to" wandert (Ziehen, ohne Nachlauf).
 func drag(from: Vector2, to: Vector2) -> void:

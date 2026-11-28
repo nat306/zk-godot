@@ -246,6 +246,9 @@ def test_examples_match_mock():
     b = mb.create("skirmish").pregame()
     assert all_["commanders"] == json.loads(mb.line(b.commanders()))
     assert b.handle(mb.line(all_["commander"])) is None and b.chosen == all_["commander"]["commander"]
+    b = mb.create("skirmish")
+    b.ally_starts = mb.ALLY_STARTS
+    assert all_["hello_starts"] == json.loads(mb.line(b.hello()))
     b = mb.create("sight")
     assert all_["hello_sight"] == json.loads(mb.line(b.hello()))
     assert sight_diff(b) == all_["snapshot_sight"]

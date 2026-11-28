@@ -431,6 +431,65 @@ local function teamJson(teamID, allyTeam, isAI)
 end
 
 local function sendHello()
+  -- Where the alliances start (hello.ally_starts). The helpers are nested here because the main chunk of this
+  -- widget is at Lua's limit of 200 local variables.
+  local function inMap(x, z)
+    return type(x) == "number" and type(z) == "number" and x >= 0 and z >= 0
+      and x <= Game.mapSizeX and z <= Game.mapSizeZ
+  end
+
+  local function rect(x0, z0, x1, z1)
+    return jsonList({ jsonNum(x0), jsonNum(z0), jsonNum(x1), jsonNum(z1) })
+  end
+
+  -- Bounds of the polygons of a Zero-K start box (GameRulesParams of start_boxes.lua), nil if unknown.
+  local function boxBounds(box)
+    local get = Spring.GetGameRulesParam
+    local x0, z0, x1, z1 = math.huge, math.huge, -math.huge, -math.huge
+    for i = 1, get("startbox_n_" .. box) or 0 do
+      local suffix = box .. "_" .. i
+      for j = 1, get("startbox_polygon_" .. suffix) or 0 do
+        local x = get("startbox_polygon_x_" .. suffix .. "_" .. j)
+        local z = get("startbox_polygon_z_" .. suffix .. "_" .. j)
+        if inMap(x, z) then x0, z0, x1, z1 = math.min(x0, x), math.min(z0, z), math.max(x1, x), math.max(z1, z) end
+      end
+    end
+    if x0 < x1 and z0 < z1 then return rect(x0, z0, x1, z1) end
+  end
+
+  -- One entry per alliance with a team besides Gaia: "origin" (Zero-K: mean of the recommended start points),
+  -- "area" (bounds of that team's start box) and "start_box" (engine); each only if known.
+  local function allyStarts(gaia)
+    local list = {}
+    for _, allyTeam in ipairs(Spring.GetAllyTeamList()) do
+      local present, origin, area = false, nil, nil
+      for _, teamID in ipairs(Spring.GetTeamList(allyTeam) or {}) do
+        if teamID ~= gaia then
+          present = true
+          local x = Spring.GetTeamRulesParam(teamID, "allyteam_origin_x")
+          local z = Spring.GetTeamRulesParam(teamID, "allyteam_origin_z")
+          if inMap(x, z) and not (x == 0 and z == 0) then
+            origin = jsonList({ jsonNum(x), jsonNum(z) })
+            local box = Spring.GetTeamRulesParam(teamID, "start_box_id")
+            if box then area = boxBounds(box) end
+            break
+          end
+        end
+      end
+      if present then
+        local fields = { field("ally_team", jsonNum(allyTeam)) }
+        if origin then fields[#fields + 1] = field("origin", origin) end
+        if area then fields[#fields + 1] = field("area", area) end
+        local x0, z0, x1, z1 = Spring.GetAllyTeamStartBox(allyTeam)
+        if inMap(x0, z0) and inMap(x1, z1) and x0 < x1 and z0 < z1 then
+          fields[#fields + 1] = field("start_box", rect(x0, z0, x1, z1))
+        end
+        list[#list + 1] = jsonObj(fields)
+      end
+    end
+    return jsonList(list)
+  end
+
   local game = tostring(Game.gameName or "unknown")
   local version = Game.gameVersion
   if version and version ~= "" and not game:find(version, 1, true) then game = game .. " " .. version end
@@ -452,6 +511,7 @@ local function sendHello()
     field("my_ally_team", jsonNum(Spring.GetMyAllyTeamID())),
     field("spectator", jsonBool(isSpectator())),
     field("teams", jsonList(teams)),
+    field("ally_starts", allyStarts(gaia)),
     field("sight_grid", jsonObj({
       field("cell", jsonNum(cell)), field("size", jsonList({ jsonNum(cols), jsonNum(rows) })),
     })),

@@ -36,6 +36,11 @@ DEFAULT_COMMANDER = "dyntrainer_strike"
 # Startflaeche (zwei Dreiecke) und empfohlener Punkt des eigenen Teams, wie protocol/examples/startbox.json.
 START_BOXES = (((0.0, 0.0), (2048.0, 0.0), (2048.0, 4096.0)), ((0.0, 0.0), (2048.0, 4096.0), (0.0, 4096.0)))
 START_POINTS = ((900.0, 3300.0),)
+# hello.ally_starts (option --ally-starts): own alliance in the southwest, the opponent in the northeast.
+ALLY_STARTS = ({"ally_team": 0, "origin": [900.0, 3300.0], "area": [0.0, 2600.0, 2048.0, 4096.0],
+                "start_box": [0.0, 2048.0, 2048.0, 4096.0]},
+               # As in Zero-K, a player gets no recommended start of the opponent.
+               {"ally_team": 1, "start_box": [4096.0, 0.0, 6144.0, 2048.0]})
 
 def command_desc(cid, name, action, kind, fits, states=None, value=0, hidden=False, tooltip=""):
     return {"id": cid, "name": name, "action": action, "type": kind, "fits": fits, "states": states,
@@ -157,6 +162,7 @@ class Bridge:
         self.choose_start, self.start_at, self.sent_startbox = False, None, None
         self.paused, self.sent_paused = False, False
         self.start_info = None  # game.start before the match, None: not reported
+        self.ally_starts = None  # hello.ally_starts, None: not reported
 
     def scene(self):
         return [unit(OWN, "dyntrainer_strike_base", "own", 512, 640),
@@ -233,7 +239,8 @@ class Bridge:
     # ---- Nachrichten Bridge -> Client
 
     def hello(self):
-        return msg("hello", engine="Recoil-mock", game="Zero-K", map=self.NAME, map_size=list(self.MAP),
+        starts = {} if self.ally_starts is None else {"ally_starts": copy.deepcopy(list(self.ally_starts))}
+        return msg("hello", **starts, engine="Recoil-mock", game="Zero-K", map=self.NAME, map_size=list(self.MAP),
                    my_team=-1 if self.spectator else 0, my_ally_team=0, spectator=self.spectator,
                    teams=[{"id": 0, "ally_team": 0, "color": [0.1, 0.4, 1.0], "name": "tbtest", "ai": False},
                           {"id": 1, "ally_team": 1, "color": [1.0, 0.2, 0.1], "name": "CAI", "ai": True}])
@@ -987,13 +994,14 @@ def connect(port, wait):
             time.sleep(0.1)
 
 def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, end_after=None,
-        result="won", spectator=False, pregame=None, startpos=False, countdown=None):
+        result="won", spectator=False, pregame=None, startpos=False, countdown=None, ally_starts=False):
     """Sends `frames` snapshots, one per interval; ends earlier when the client disconnects. pregame: this many
     snapshots before the match starts, with the commander choice open; with startpos the match then starts only
     once a start position is accepted. countdown: the start phase is reported, and this many seconds are counted
     down before the match starts."""
     bridge, buf, due = create(scene, assets, spectator), b"", None
     if pregame is not None: bridge.pregame(startpos)
+    if ally_starts: bridge.ally_starts = ALLY_STARTS
     with connect(port, wait) as s:
         try:
             for m in (bridge.hello(), bridge.catalog(), *bridge.commanders_change(), *bridge.startbox_change(),
@@ -1056,8 +1064,10 @@ if __name__ == "__main__":
                     help="mit --pregame: die Partie verlangt eine Startposition, Spielbeginn erst nach der Wahl")
     ap.add_argument("--countdown", type=int,
                     help="with --pregame: report the start phase and count down this many seconds before the start")
+    ap.add_argument("--ally-starts", action="store_true",
+                    help="hello reports where the alliances start (ally_starts)")
     a = ap.parse_args()
     if a.countdown is not None and a.pregame is None: ap.error("--countdown needs --pregame")
     if a.startpos and a.pregame is None: ap.error("--startpos braucht --pregame")
     run(a.port, a.frames, a.interval, a.speed, a.scene, a.assets, a.wait, a.end_after, a.result, a.spectator,
-        a.pregame, a.startpos, a.countdown)
+        a.pregame, a.startpos, a.countdown, a.ally_starts)

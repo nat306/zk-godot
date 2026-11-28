@@ -83,6 +83,13 @@ func camera_to(at: Vector2) -> void:
 	_controls.follow_start = false
 	camera.pan((at - Vector2(camera.focus_goal.x, camera.focus_goal.z)).rotated(camera.yaw))
 
+# Turn the camera so that direction (map coordinates, x and z) points up the screen and aim ahead of origin,
+# which then lies below the screen centre; reach limits how far ahead. Distance and pitch stay. The camera
+# no longer jumps to the first own unit afterwards.
+func align_camera(origin: Vector2, direction: Vector2, reach: float) -> void:
+	_controls.follow_start = false
+	_controls.view.camera.align(origin, direction, reach)
+
 # Rechtsklick: Zielwahl oder Platzierung abbrechen, sonst wie in der Welt (angreifen, reparieren, fahren;
 # mit Leertaste bzw. Meta vorn einreihen).
 func map_command(at: Vector2, target: int, queue := false) -> void:

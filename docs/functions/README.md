@@ -64,6 +64,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
 
 - Rows `NUT-005` to `NUT-008` (ZKG-121) take their status from `tests/couple_run.py avoid` (headless real engine, run by `tests/test_avoid.py` when the engine is given).
+- Rows `NUT-001` to `NUT-004` (ZKG-122) take their status from `tests/test_camera.py` (headless client with mock start data). The start data itself (`hello.ally_starts`) was checked with `tests/couple_run.py startpos` and `pause` (headless real engine); the client was not run against the real engine.
 
 How the rows were checked:
 
@@ -86,8 +87,8 @@ How the rows were checked:
 | G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
-| User widgets (ZKG-121/122) | 8 | 2 | 2 | 4 | 0 |
-| **Total** | **575** | **2** | **166** | **388** | **19** |
+| User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
+| **Total** | **575** | **6** | **166** | **384** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

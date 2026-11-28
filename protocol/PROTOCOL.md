@@ -84,6 +84,21 @@ Required: `engine`, `game`, `map` (strings), `map_size`, `my_team` (-1 for spect
 
 Optional `sight_grid`: grid of the sight state (`snapshot.sight`). `cell` is the cell size in elmos, the smallest multiple of 32 from 64 on at which no axis has more than 128 cells; `size` is `[columns, rows]`, each `map_size` divided by `cell`, rounded up. If it is missing, the bridge delivers no sight grid.
 
+Optional `ally_starts`: where the alliances start, one entry for every alliance with a team besides Gaia (`examples/hello_starts.json`):
+
+```json
+{"protocol_version":6,"msg":"hello","ally_starts":[{"ally_team":0,"origin":[900.0,3300.0],"area":[0.0,2600.0,2048.0,4096.0],"start_box":[0.0,2048.0,2048.0,4096.0]},{"ally_team":1,"start_box":[4096.0,0.0,6144.0,2048.0]}],"engine":"Recoil-mock","game":"Zero-K","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}]}
+```
+
+| Field | Content |
+| --- | --- |
+| `ally_team` | required |
+| `origin` | optional; `[x, z]`, mean of the recommended start points of the alliance's Zero-K start box (TeamRulesParams `allyteam_origin_x`, `allyteam_origin_z` of its first team that has them) |
+| `area` | optional, only with `origin`; `[x0, z0, x1, z1]`, bounds of the polygons of that team's start box (`start_box_id`) |
+| `start_box` | optional; `[x0, z0, x1, z1]`, start box of the engine (`GetAllyTeamStartBox`); the whole map means none was assigned |
+
+The bridge leaves out what it does not know, including values it may not read for other alliances (Zero-K: a player gets `origin` and `area` of the own alliance only). If `ally_starts` is missing, the client knows no starts.
+
 ### `catalog`
 
 Static data on unit and weapon types. Expected size 50 to 150 KB [open]; it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.

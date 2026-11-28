@@ -25,6 +25,21 @@ def error(b, kind, code, **fields):
     return verdict("%s abgelehnt %s: %s" % (kind, code, json.dumps(fields)), bool(r) and r.get("code") == code,
                    json.dumps(r))
 
+def ally_starts(b):
+    """hello.ally_starts against the Zero-K start boxes of the engine (one own and one AI alliance)."""
+    starts = b.hello.get("ally_starts")
+    print("ally_starts: %s" % json.dumps(starts), flush=True)
+    entries = {e["ally_team"]: e for e in starts or []}
+    own = entries.get(b.hello["my_ally_team"], {})
+    verdict("ally_starts: one entry per alliance", sorted(entries) == [0, 1], json.dumps(starts))
+    others = [e for ally, e in entries.items() if ally != b.hello["my_ally_team"]]
+    # The origin is a team-private rules param: a player reads the own one, not the opponent's.
+    verdict("ally_starts: own recommended start, none of the opponent", "origin" in own and len(others) == 1
+            and "origin" not in others[0] and "area" not in others[0], json.dumps(starts))
+    area, at = own.get("area"), own.get("origin")
+    verdict("ally_starts: own area contains the own start", bool(area and at)
+            and area[0] <= at[0] <= area[2] and area[1] <= at[1] <= area[3], json.dumps(own))
+
 def commander(b):
     return next((u for u in b.units.values() if u["visibility"] == "own" and u["defid"].startswith("dyn")), None)
 
@@ -170,6 +185,8 @@ def run(port, mode):
 
     b.read = reading
     want = chosen_at = None
+    if verdict("hello", bool(b.hello or b.until(lambda m: m["msg"] == "hello", 120)), "no hello"):
+        ally_starts(b)
     if mode == "startpos":
         got = start_position(b, boxes)
         if got is None:
