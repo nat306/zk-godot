@@ -24,6 +24,7 @@ const SLOTS := {
 	"start_position": Control.PRESET_CENTER_TOP,
 	"start_countdown": Control.PRESET_CENTER_TOP,
 	"menu": Control.PRESET_TOP_RIGHT,
+	"camera": Control.PRESET_TOP_RIGHT,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

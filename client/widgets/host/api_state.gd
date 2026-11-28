@@ -37,6 +37,10 @@ var paused: bool:
 	get: return _world.paused
 var spectator: bool:
 	get: return _world.spectator
+var my_ally_team: int:
+	get: return _world.my_ally_team
+var ally_starts: Dictionary:  # copy: ally_team -> opt. "origin", "area", "start_box" (state/ally_starts.gd)
+	get: return _world.ally_starts.duplicate(true)
 var start_phase: Dictionary:  # copy: "stage", "countdown", "waiting" (state/start_phase.gd); empty: nothing
 	get: return _world.start_phase.duplicate(true)
 var snapshot_at: int:  # Ankunft des letzten Snapshots (Millisekunden seit Start), 0: keiner

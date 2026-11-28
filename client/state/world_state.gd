@@ -25,6 +25,7 @@ const Sight := preload("res://state/sight.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
+const AllyStarts := preload("res://state/ally_starts.gd")
 const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
@@ -52,6 +53,8 @@ var result := ""     # won, lost, draw (nur bei over, opt.)
 var start_phase := {}  # game.start before the match (start_phase.gd), empty: nothing reported
 var paused := false
 var spectator := false
+var my_ally_team := -1  # -1: unknown
+var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
 var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
 var _sites := {}  # defid -> {grid cell: [[position in "units", id]]}, built on demand (unit_at_site)
@@ -149,6 +152,9 @@ func _hello(msg: Dictionary) -> void:
 	if size is Array and size.size() == 2 and _is_number(size[0]) and _is_number(size[1]) \
 			and size[0] > 0 and size[1] > 0 and size[0] <= MAX_COORD and size[1] <= MAX_COORD:
 		map_size = Vector2(size[0], size[1])
+	var ally = msg.get("my_ally_team")
+	my_ally_team = int(ally) if _is_integer(ally) and ally >= 0 else -1
+	ally_starts = AllyStarts.read(msg.get("ally_starts"), map_size)
 	sight.hello(msg)
 	map_changed.emit()
 
@@ -311,6 +317,8 @@ func clear() -> void:
 	start_phase = {}
 	paused = false
 	spectator = false
+	my_ally_team = -1
+	ally_starts = {}
 	snapshot_at = 0
 	snapshot_interval = 0.1
 	set_frame(0)
