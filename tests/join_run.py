@@ -2,12 +2,16 @@
 """ZKG-156: a headless engine joins a local dedicated server the way Chobby starts it, with the bridge and the
 headless Godot client attached. Loopback only, no lobby, no login. Linux only.
 
-  python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame --engine DIR --data DIR
-      --chobby lobby.lua --godot BIN [--libs DIR] --tmp DIR --out DIR
+  python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame|diffmap --engine DIR --data DIR
+      --chobby lobby.lua --godot BIN [--libs DIR] [--content FILE] --tmp DIR --out DIR
   python3 -B tests/join_run.py replay --demo FILE --engine DIR --data DIR --tmp DIR --out DIR [--speed N]
 
 Run through tools/zkg_run.py --long; the client must be imported (godot --headless --path client --import).
-Every join case judges how the client engine and the server ended (client_engine_end, server_end).
+Before anything is started, the launcher's content check (launcher/content_check.py, --content) must accept the
+game and map archives (content_accepted); otherwise no process is started. Two exceptions: diffgame skips the check
+to show what the engine does without it, and diffmap gives the check an altered copy of the map and passes only if
+it is refused (nothing is started).
+Every other join case judges how the client engine and the server ended (client_engine_end, server_end).
 Every child may open TCP connections to the bridge port only (Landlock); sockets of the own processes are
 sampled with ss. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
 import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket, subprocess, sys, time
@@ -15,6 +19,8 @@ import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket,
 import demo_file
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.join(ROOT, "launcher"))
+import content_check
 GAME, MAP = "Zero-K v1.14.10.3", "Red Comet"
 CHOBBY_SHA256 = "5f8f05f3d5cdadf93fbb98048f3c69e88e47d63af3ef514c45f432b576bf5409"  # Chobby dedee7b
 PLAYER = "Dev"
@@ -288,6 +294,29 @@ def other_game(path, data):
     return path
 
 
+def other_map(path, data, archive):
+    """A data folder with the real game and a copy of the map archive with one more byte at its end."""
+    os.makedirs(path + "/maps")
+    for name in ("packages", "pool"):
+        os.symlink(os.path.realpath(data + "/" + name), path + "/" + name)
+    shutil.copyfile(data + "/" + archive, path + "/" + archive)
+    with open(path + "/" + archive, "ab") as f:
+        f.write(b"\0")
+    return path
+
+
+def content_accepted(expected, a, folders):
+    """The launcher's check of the archives the client engine would read; prints its lines."""
+    try:
+        for line in content_check.check(expected, a.engine, folders, GAME, MAP):
+            print("CONTENT OK: " + line)
+    except content_check.Refused as refused:
+        for reason in refused.reasons:
+            print("CONTENT REFUSED: " + reason)
+        return refused.reasons
+    return []
+
+
 def check_start(a, ports):
     free = meminfo("MemAvailable")
     if free < 5120:
@@ -353,9 +382,26 @@ def join(a, out):
     check_start(a, [(socket.SOCK_DGRAM, a.host_port), (socket.SOCK_STREAM, a.bridge_port)])
     if sha256(a.chobby) != CHOBBY_SHA256:
         sys.exit("the Chobby template is not the checked revision")
+    try:
+        expected = content_check.load_expected(a.content)
+    except content_check.Refused as refused:
+        sys.exit("CONTENT REFUSED: %s" % refused)
+    srv, cli = out + "/srv", out + "/cli"
+    os.makedirs(cli)
+    if a.case == "diffmap":
+        altered = other_map(out + "/data-other", a.data, expected["map"]["archive"])
+        reasons = content_accepted(expected, a, [cli, altered])
+        # the one reason must be the map: a refusal for another cause shows nothing about it
+        verdict("other_map_refused", len(reasons) == 1 and reasons[0].startswith("map %r: checksum of " % MAP),
+                "%d reasons; no process started" % len(reasons))
+        return
+    if a.case != "diffgame":
+        reasons = content_accepted(expected, a, [cli, a.data])
+        if not verdict("content_accepted", not reasons, "%d reasons%s" % (
+                len(reasons), "; no process started" if reasons else "")):
+            return
     p = Processes(a.bridge_port)
     guard_control(a.bridge_port)
-    srv, cli = out + "/srv", out + "/cli"
     os.makedirs(srv)
     with open(a.bridge) as f:
         bridge = f.read()
@@ -585,10 +631,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="mode", required=True)
     j = sub.add_parser("join")
-    j.add_argument("--case", choices=("ok", "badpass", "nolocal", "nohelper", "diffgame"), default="ok")
+    j.add_argument("--case", choices=("ok", "badpass", "nolocal", "nohelper", "diffgame", "diffmap"),
+                   default="ok")
     j.add_argument("--chobby", required=True)
     j.add_argument("--godot", required=True)
     j.add_argument("--libs")
+    j.add_argument("--content", default=ROOT + "/launcher/content.json")
     j.add_argument("--client", default=ROOT + "/client")
     j.add_argument("--bridge", default=ROOT + "/bridge/recoil/zkg_bridge.lua")
     j.add_argument("--host-port", type=int, default=47933)
@@ -601,7 +649,7 @@ def main():
         for name in ("--engine", "--data", "--tmp", "--out"):
             s.add_argument(name, required=True)
     a = parser.parse_args()
-    for name in ("engine", "data", "tmp", "out", "chobby", "godot", "libs", "client", "bridge", "demo"):
+    for name in ("engine", "data", "tmp", "out", "chobby", "godot", "libs", "content", "client", "bridge", "demo"):
         if getattr(a, name, None):
             setattr(a, name, os.path.abspath(getattr(a, name)))
     if a.mode == "join" and 47800 in (a.host_port, a.bridge_port):

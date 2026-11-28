@@ -3,11 +3,12 @@
 
 The stand-ins only write the log lines the runner looks for and end as each fault says; they prove nothing about
 the engine. Linux only (Landlock, ss); uses the loopback ports of join_run.py. Takes some minutes."""
-import contextlib, gzip, io, os, re, struct, sys, tempfile, unittest
+import contextlib, gzip, io, json, os, re, struct, sys, tempfile, unittest
 from unittest import mock
 
 import demo_file
 import join_run
+from test_content_check import content
 
 RECORDED_LAST = 40
 CASES = ("ok", "badpass", "nolocal", "nohelper", "diffgame")
@@ -186,6 +187,9 @@ class Runs(unittest.TestCase):
             with open(self.root + "/" + name, "w") as f:
                 f.write(source % values)
             os.chmod(self.root + "/" + name, 0o755)
+        self.expected = content(self.root, join_run.GAME, join_run.MAP)
+        with open(self.root + "/content.json", "w") as f:
+            json.dump(self.expected, f)
         with open(self.root + "/lobby.lua", "w") as f:
             f.write("local function GenerateScriptTxt()\n return [[\n__IP__ __PORT__ __CLIENT_PORT__ "
                     "__MY_PLAYER_NAME__ __MY_PASSWD__\n]]\nend\n")
@@ -240,7 +244,35 @@ class Runs(unittest.TestCase):
     def join(self, case, fault):
         return self.run_main({"ZKG_CASE": case, "ZKG_FAULT": fault},
                              ["join", "--case", case, "--chobby", self.root + "/lobby.lua",
-                              "--godot", self.root + "/godot", "--client", self.root])
+                              "--godot", self.root + "/godot", "--client", self.root,
+                              "--content", self.root + "/content.json"])
+
+    def test_differing_archive_starts_nothing(self):
+        for kind in ("game", "map"):
+            for case in ("ok", "badpass", "nolocal", "nohelper"):
+                with self.subTest(kind=kind, case=case):
+                    archive = self.root + "/" + self.expected[kind]["archive"]
+                    with open(archive, "rb") as f:
+                        original = f.read()
+                    with open(archive, "ab") as f:
+                        f.write(b"x")
+                    code, verdicts, text = self.join(case, "none")
+                    with open(archive, "wb") as f:
+                        f.write(original)
+                    self.assertEqual((code, verdicts), (1, {"content_accepted": False}), text)
+                    self.assertIn("CONTENT REFUSED: %s %r: checksum of " % (kind, self.expected[kind]["name"]), text)
+                    self.assertNotIn("\n$ ", "\n" + text)  # no command line of a started process
+
+    def test_differing_map_case(self):
+        code, verdicts, text = self.join("diffmap", "none")
+        self.assertEqual((code, verdicts), (0, {"other_map_refused": True}), text)
+        self.assertNotIn("\n$ ", "\n" + text)
+
+    def test_differing_map_case_needs_the_map_as_only_reason(self):
+        with open(self.root + "/" + self.expected["game"]["archive"], "ab") as f:
+            f.write(b"x")
+        code, verdicts, text = self.join("diffmap", "none")
+        self.assertEqual((code, verdicts), (1, {"other_map_refused": False}), text)
 
     def matrix(self, case):
         """Every fault must fail the verdict about the process that has it, and only that one."""
