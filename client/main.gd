@@ -25,6 +25,7 @@ const TargetsTest := preload("res://targets_test.gd")
 const CommanderTest := preload("res://commander_test.gd")
 const StartTest := preload("res://start_test.gd")
 const CoupleTest := preload("res://couple_test.gd")
+const JoinCoupleTest := preload("res://join_couple_test.gd")
 const Commands := preload("res://state/commands.gd")
 const Portraits := preload("res://widgets/shared/portraits.gd")
 const Host := preload("res://widgets/host/host.gd")
@@ -100,6 +101,13 @@ func _ready() -> void:
 		test = CoupleTest.new()
 		add_child(test)
 		test.setup(self, couple)
+	var join_couple := _arg(args, "--join-couple-test=", "")
+	if join_couple != "":
+		var join := JoinCoupleTest.new()
+		join.case = _arg(args, "--join-case=", "ok")
+		test = join
+		add_child(test)
+		test.setup(self, join_couple)
 	var jump_couple := _arg(args, "--jump-couple-test=", "")
 	if jump_couple != "":
 		test = JumpCoupleTest.new()

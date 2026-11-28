@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""ZKG-156: a headless engine joins a local dedicated server the way Chobby starts it, with the bridge and the
+headless Godot client attached. Loopback only, no lobby, no login. Linux only.
+
+  python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame --engine DIR --data DIR
+      --chobby lobby.lua --godot BIN [--libs DIR] --tmp DIR --out DIR
+  python3 -B tests/join_run.py replay --demo FILE --engine DIR --data DIR --tmp DIR --out DIR [--speed N]
+
+Run through tools/zkg_run.py --long; the client must be imported (godot --headless --path client --import).
+Every child may open TCP connections to the bridge port only (Landlock); sockets of the own processes are
+sampled with ss. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
+import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket, subprocess, sys, time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GAME, MAP = "Zero-K v1.14.10.3", "Red Comet"
+CHOBBY_SHA256 = "5f8f05f3d5cdadf93fbb98048f3c69e88e47d63af3ef514c45f432b576bf5409"  # Chobby dedee7b
+PLAYER = "Dev"
+results = []
+
+
+def verdict(name, ok, detail=""):
+    results.append(ok)
+    print("RUN %s %s: %s" % ("PASS" if ok else "FAIL", name, detail), flush=True)
+    return ok
+
+
+def meminfo(key):
+    with open("/proc/meminfo") as f:
+        return next(int(line.split()[1]) // 1024 for line in f if line.startswith(key + ":"))
+
+
+def read(path):
+    try:
+        with open(path, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", newline="") as f:
+        f.write(text)
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+# --- network guard -----------------------------------------------------------------------------------------
+
+class Ruleset(ctypes.Structure):
+    _fields_ = [("fs", ctypes.c_uint64), ("net", ctypes.c_uint64)]
+
+
+class NetPort(ctypes.Structure):
+    _fields_ = [("access", ctypes.c_uint64), ("port", ctypes.c_uint64)]
+
+
+def restrict(port):
+    """Landlock for this process and its children: TCP connect only to the given port. UDP is not covered."""
+    libc = ctypes.CDLL(None, use_errno=True)
+
+    def call(*args):
+        result = libc.syscall(*args)
+        if result < 0:
+            raise OSError(ctypes.get_errno(), os.strerror(ctypes.get_errno()))
+        return result
+
+    attr = Ruleset(0, 1 << 1)  # LANDLOCK_ACCESS_NET_CONNECT_TCP
+    fd = call(444, ctypes.byref(attr), ctypes.c_size_t(ctypes.sizeof(attr)), 0)
+    rule = NetPort(1 << 1, port)
+    call(445, fd, 2, ctypes.byref(rule), 0)  # LANDLOCK_RULE_NET_PORT
+    if libc.prctl(38, 1, 0, 0, 0):  # PR_SET_NO_NEW_PRIVS
+        raise OSError(ctypes.get_errno(), "prctl failed")
+    call(446, fd, 0)
+    os.close(fd)
+
+
+def guard_control(port):
+    """A restricted child must reach the allowed port and must be refused on another listening loopback port."""
+    with socket.socket() as allowed, socket.socket() as other:
+        allowed.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        allowed.bind(("127.0.0.1", port))
+        other.bind(("127.0.0.1", 0))
+        allowed.listen()
+        other.listen()
+        code = ("import socket,sys\n"
+                "for p in map(int, sys.argv[1:]):\n"
+                " try:\n"
+                "  socket.create_connection(('127.0.0.1', p), 1).close(); print('connected')\n"
+                " except OSError as e: print(type(e).__name__)\n")
+        command = [sys.executable, "-I", "-c", code, str(port), str(other.getsockname()[1])]
+        free = subprocess.run(command, capture_output=True, text=True).stdout.split()
+        guarded = subprocess.run(command, capture_output=True, text=True,
+                                 preexec_fn=lambda: restrict(port)).stdout.split()
+    verdict("network_guard", free == ["connected", "connected"] and guarded == ["connected", "PermissionError"],
+            "[bridge port, other port] unrestricted %s, restricted %s" % (free, guarded))
+
+
+# --- processes ---------------------------------------------------------------------------------------------
+
+class Processes:
+    def __init__(self, port):
+        self.list, self.names, self.sockets, self.port = [], {}, set(), port
+
+    def start(self, name, command, log, env, cwd):
+        print("$ " + " ".join(command), flush=True)
+
+        def prepare():
+            ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+            if self.port:
+                restrict(self.port)
+
+        with open(log, "w") as f:
+            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=f, stderr=subprocess.STDOUT,
+                                       preexec_fn=prepare)
+        self.list.append(process)
+        self.names[process.pid] = name
+        return process
+
+    def sample(self):
+        """Remembers (process, protocol, state, local, peer) of every socket of the own running processes."""
+        text = subprocess.run(["ss", "-H", "-tuanp"], capture_output=True, text=True).stdout
+        running = {p.pid: self.names[p.pid] for p in self.list if p.poll() is None}
+        for line in text.splitlines():
+            for pid, name in running.items():
+                if "pid=%d," % pid in line:
+                    field = line.split()
+                    self.sockets.add((name, field[0], field[1], field[4], field[5]))
+
+    def wait(self, condition, seconds):
+        end = time.monotonic() + seconds
+        while True:
+            self.sample()
+            if condition():
+                return True
+            if time.monotonic() > end:
+                return False
+            time.sleep(1)
+
+    def stop(self, process, wait=30, how=signal.SIGTERM):
+        if process.poll() is None:
+            process.send_signal(how)
+            try:
+                process.wait(wait)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        return process.returncode
+
+    def stop_all(self):
+        for process in reversed(self.list):
+            self.stop(process)
+
+
+def environment(a, write_path, data):
+    return dict(os.environ, HOME=a.tmp + "/home", TMPDIR=a.tmp, XDG_DATA_HOME=a.tmp + "/home/.local/share",
+                SPRING_WRITEDIR=write_path, SPRING_DATADIR=data + ":" + a.engine)
+
+
+# --- start scripts and widgets -----------------------------------------------------------------------------
+
+def client_script(chobby, host_port, password):
+    """The template of Chobby's GenerateScriptTxt (liblobby/lobby/lobby.lua), filled the same way."""
+    with open(chobby, newline="") as f:
+        source = f.read()
+    body = source.split("local function GenerateScriptTxt", 1)[1].split("[[", 1)[1].split("]]", 1)[0]
+    if body.startswith("\n"):  # Lua drops a newline directly after [[
+        body = body[1:]
+    for key, value in (("__IP__", "127.0.0.1"), ("__PORT__", str(host_port)), ("__CLIENT_PORT__", "0"),
+                       ("__MY_PLAYER_NAME__", PLAYER), ("__MY_PASSWD__", password)):
+        if body.count(key) != 1:
+            sys.exit("placeholder %s not found once in the Chobby template" % key)
+        body = body.replace(key, value)
+    return body
+
+
+def server_script(host_port, password, case):
+    options = {"nolocal": "disable_local_widgets=1;", "nohelper": "NoHelperAIs=1;"}.get(case, "")
+    return """[GAME]
+{
+ MapName=%s; GameType=%s; StartPosType=2; GameStartDelay=15; IsHost=1;
+ HostIP=127.0.0.1; HostPort=%d; NumPlayers=1; NumTeams=2; NumAllyTeams=2;
+ [PLAYER0] { Name=%s; Password=%s; Spectator=0; Team=0; }
+ [TEAM0] { TeamLeader=0; AllyTeam=0; RgbColor=0 0 1; Side=Cybernetic; }
+ [TEAM1] { TeamLeader=0; AllyTeam=1; RgbColor=1 0 0; Side=Cybernetic; }
+ [AI0] { Name=Opponent; ShortName=CircuitAI; Version=stable; Team=1; Host=0; }
+ [ALLYTEAM0] { NumAllies=0; }
+ [ALLYTEAM1] { NumAllies=0; }
+ [MODOPTIONS] { %s }
+}
+""" % (MAP, GAME, host_port, PLAYER, password, options)
+
+
+QUIT_WIDGET = """function widget:GetInfo()
+  return { name = "ZKG Join Quit", desc = "only for tests/join_run.py: ends the engine after game over",
+    layer = 0, enabled = true }
+end
+local over, t = false, 0
+function widget:GameOver(winners)
+  over = true
+  Spring.Echo("ZKG join gameover frame=" .. Spring.GetGameFrame() .. " winners=" .. table.concat(winners, ","))
+end
+function widget:Update(dt)
+  if over then t = t + dt; if t > 8 then over = false; Spring.SendCommands("quitforce") end end
+end
+"""
+
+REPLAY_WIDGET = """function widget:GetInfo()
+  return { name = "ZKG Join Replay", desc = "only for tests/join_run.py: speeds up a replay", layer = 0,
+    enabled = true }
+end
+local set = false
+function widget:Initialize()
+  Spring.Echo("ZKG join replay=" .. tostring(Spring.IsReplay()))
+end
+function widget:GameFrame(f)
+  if not set and f >= 1 then set = true; Spring.SendCommands("setmaxspeed %SPEED%", "setminspeed %SPEED%") end
+  if f % 900 == 0 then Spring.Echo("ZKG join frame=" .. f .. " units=" .. #Spring.GetAllUnits()) end
+end
+function widget:GameOver(winners)
+  Spring.Echo("ZKG join gameover frame=" .. Spring.GetGameFrame() .. " winners=" .. table.concat(winners, ","))
+end
+function widget:Shutdown()
+  Spring.Echo("ZKG join lastframe=" .. Spring.GetGameFrame())
+end
+"""
+
+
+def write_dir(path, widgets):
+    write(path + "/LuaUI/Config/ZK_data.lua",
+          'return { ["Local Widgets Config"] = { useLocalWidgets = true, useLocalWidgetsFirst = true } }\n')
+    for name, source in widgets:
+        write(path + "/LuaUI/Widgets/" + name, source)
+    write(path + "/springsettings.cfg", "LogFlushLevel = 0\n")
+
+
+def demo_header(path):
+    try:
+        with gzip.open(path) as f:
+            return f.read(15) == b"spring demofile"
+    except (OSError, EOFError):
+        return False
+
+
+def other_game(path, data):
+    """A data folder with the real maps and a game of the same name but different content."""
+    os.makedirs(path + "/games/zk_other.sdd")
+    os.symlink(os.path.realpath(data + "/maps"), path + "/maps")
+    name, version = GAME.split(" ", 1)
+    write(path + "/games/zk_other.sdd/modinfo.lua",
+          "return { name = '%s', version = '%s', shortname = 'ZK', modtype = 1 }\n" % (name, version))
+    return path
+
+
+def check_start(a, ports):
+    free = meminfo("MemAvailable")
+    if free < 5120:
+        sys.exit("not enough RAM: %d MB available" % free)
+    if shutil.disk_usage(a.out).free < 5 * 2**30:
+        sys.exit("less than 5 GB disk free")
+    for kind, port in ports:
+        with socket.socket(socket.AF_INET, kind) as s:
+            if kind == socket.SOCK_STREAM:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            s.bind(("127.0.0.1", port))  # taken: abort before anything starts
+    print("MemAvailable %d MB" % free)
+    for name in ("spring-headless", "spring-dedicated"):
+        print("%s sha256 %s" % (name, sha256(os.path.join(a.engine, name))))
+
+
+def show(label, text, pattern, limit=6):
+    found = [line for line in text.splitlines() if re.search(pattern, line, re.I)]
+    for line in found[:limit]:
+        print("LOG %s: %s" % (label, line.strip()[:400]))
+    return found
+
+
+def join(a, out):
+    check_start(a, [(socket.SOCK_DGRAM, a.host_port), (socket.SOCK_STREAM, a.bridge_port)])
+    if sha256(a.chobby) != CHOBBY_SHA256:
+        sys.exit("the Chobby template is not the checked revision")
+    p = Processes(a.bridge_port)
+    guard_control(a.bridge_port)
+    srv, cli = out + "/srv", out + "/cli"
+    os.makedirs(srv)
+    with open(a.bridge) as f:
+        bridge = f.read()
+    if bridge.count("local PORT = 47800") != 1:
+        sys.exit("port line not found in the bridge")
+    bridge = bridge.replace("local PORT = 47800", "local PORT = %d" % a.bridge_port)
+    print("bridge sha256 %s (before the port line), chobby lobby.lua sha256 %s" % (sha256(a.bridge), CHOBBY_SHA256))
+    with open(ROOT + "/tests/zkg_testende.lua") as f:
+        end_widget = f.read()
+    write_dir(cli, [("zkg_bridge.lua", bridge), ("zkg_testende.lua", end_widget), ("zkg_join_quit.lua", QUIT_WIDGET)])
+    write(srv + "/springsettings.cfg", "LogFlushLevel = 0\n")
+    password = secrets.token_hex(8)  # throwaway value for this local match only
+    joining = secrets.token_hex(8) if a.case == "badpass" else password
+    write(srv + "/script.txt", server_script(a.host_port, password, a.case))
+    script = client_script(a.chobby, a.host_port, joining)
+    write(cli + "/script.txt", script)
+    print("client script: " + repr(script.replace(joining, "<redacted>")))
+    client_data = other_game(out + "/data-other", a.data) if a.case == "diffgame" else a.data
+    flag = cli + "/zkg_ende.flag"
+    godot_case = a.case if a.case in ("ok", "nohelper") else "nobridge"
+    server_log = lambda: read(srv + "/infolog.txt")
+    engine_log = lambda: read(out + "/engine.log")
+    godot_log = lambda: read(out + "/godot.log")
+    godot = engine = server = None
+    start, low = time.monotonic(), [meminfo("MemAvailable")]
+    try:
+        server = p.start("dedicated", [a.engine + "/spring-dedicated", "--config", srv + "/springsettings.cfg",
+                         "--nocolor", srv + "/script.txt"], out + "/server.log", environment(a, srv, a.data), srv)
+        if not p.wait(lambda: "recording demo" in server_log() or server.poll() is not None, 90) \
+                or server.poll() is not None:
+            sys.exit("server did not start")
+        env = environment(a, cli, a.data)
+        if a.libs:
+            env["LD_LIBRARY_PATH"] = a.libs
+        godot = p.start("godot", [a.godot, "--headless", "--path", a.client, "--", "--port=%d" % a.bridge_port,
+                        "--join-couple-test=" + flag, "--join-case=" + godot_case], out + "/godot.log", env, out)
+        listening = lambda: any(s[0] == "godot" and s[2] == "LISTEN" for s in p.sockets)
+        if not p.wait(lambda: listening() or godot.poll() is not None, 60) or godot.poll() is not None:
+            sys.exit("the client does not listen")
+        engine = p.start("headless", ["nice", "-n", "5", a.engine + "/spring-headless", "--write-dir", cli,
+                         "--config", cli + "/springsettings.cfg", cli + "/script.txt"],
+                         out + "/engine.log", environment(a, cli, client_data), cli)
+
+        def watch(condition, seconds):
+            def step():
+                low[0] = min(low[0], meminfo("MemAvailable"))
+                return condition()
+            return p.wait(step, seconds)
+
+        if godot_case == "nobridge":
+            # the moment after which a bridge would have connected: the match is loaded, or the join has failed
+            reached = {"nolocal": lambda: "took over control" in engine_log(),
+                       "badpass": lambda: "Connection rejected" in engine_log(),
+                       "diffgame": lambda: engine.poll() is not None or "differs from the host" in engine_log()
+                       and "finished loading" in server_log()}[a.case]
+            got = watch(lambda: reached() or engine.poll() is not None, 150)
+            watch(lambda: False, 30)
+            verdict("engine_reached_state", got and reached(), "after %d s" % (time.monotonic() - start))
+            write(flag, "")
+            watch(lambda: godot.poll() is not None, 60)
+        else:
+            watch(lambda: godot.poll() is not None or engine.poll() is not None, 420)
+            if a.case == "ok":
+                watch(lambda: engine.poll() is not None, 90)
+            else:
+                watch(lambda: godot.poll() is not None, 5)
+    finally:
+        ended_itself = engine is not None and engine.poll() is not None
+        engine_exit = p.stop(engine, 40) if engine else None
+        if server:
+            p.wait(lambda: server.poll() is not None, 40)
+        server_exit = p.stop(server, 40, signal.SIGINT) if server else None
+        godot_exit = p.stop(godot) if godot else None
+        p.stop_all()
+        for name in ("srv", "cli"):  # remove the throwaway password from the start scripts
+            text = read(out + "/%s/script.txt" % name)
+            if text:
+                write(out + "/%s/script.txt" % name, text.replace(password, "<redacted>").replace(joining, "<redacted>"))
+    print("engine exit %s (%s), server exit %s, godot exit %s" % (
+        engine_exit, "ended itself" if ended_itself else "stopped by runner", server_exit, godot_exit))
+    print("duration %d s, lowest MemAvailable %d MB" % (time.monotonic() - start, low[0]))
+    for line in godot_log().splitlines():
+        if "KOPPLUNG" in line or "SCRIPT ERROR" in line:
+            print("GODOT " + line)
+    for s in sorted(p.sockets):
+        print("SOCKET %s %s %s local=%s peer=%s" % s)
+    server_text, engine_text = server_log(), engine_log()
+    show("server", server_text, r"Spring 20|engine version|Connection (attempt|established)|Incorrect password|"
+         r"helper AI|Sync error|writing server-demo|loopback|GameID|ingame|left the game", 14)
+    show("engine", engine_text, r"Spring 20|using (map|game) \"|checksum|Incorrect password|rejected|content_error|"
+         r"differ|mismatch|ZKG Bridge: (verbunden|connected)|ZKG join gameover|server=|client=", 16)
+    show("engine-bridge", engine_text, r"ZKG Bridge", 6)
+    verdict("client_test", godot_exit == 0 and "KOPPLUNG FAIL" not in godot_log() \
+            and "KOPPLUNG PASS" in godot_log() and "SCRIPT ERROR" not in godot_log(), "godot exit %s" % godot_exit)
+    services = [s for s in p.sockets if s[0] == "dedicated" or s[2] == "LISTEN"]
+    verdict("services_on_loopback", any(s[0] == "dedicated" for s in services) \
+            and any(s[0] == "godot" for s in services) and all(s[3].startswith("127.0.0.1:") for s in services),
+            str(sorted({(s[0], s[1], s[3]) for s in services})))
+    verdict("tcp_peers_on_loopback", all(s[4].startswith("127.0.0.1:") for s in p.sockets
+            if s[1] == "tcp" and s[2] != "LISTEN"), "client engine UDP: %s" % sorted(
+            {s[3] for s in p.sockets if s[0] == "headless" and s[1] == "udp"}))
+    sync = [l for l in (server_text + read(out + "/server.log") + engine_text).splitlines()
+            if re.search(r"sync error|desync", l, re.I)]
+    verdict("no_sync_error", bool(server_text) and not sync, "%d lines %s" % (len(sync), sync[:3]))
+    logs = "".join(read(os.path.join(out, f)) for f in ("server.log", "engine.log", "godot.log")) + server_text \
+        + read(cli + "/infolog.txt")
+    verdict("password_not_in_logs", password not in logs and joining not in logs)
+    joined = "Connection established" in server_text
+    bridge_lines = engine_text.count("ZKG Bridge")
+    if a.case in ("ok", "nohelper", "nolocal"):
+        verdict("joined", joined and "took over control" in engine_text, "server: connection established")
+    if a.case in ("ok", "nohelper"):
+        verdict("bridge_loaded", bridge_lines > 0, "%d log lines" % bridge_lines)
+    if a.case == "ok":
+        demos = [os.path.join(d, f) for d, _, files in os.walk(srv) for f in files if f.endswith(".sdfz")]
+        verdict("server_demo", len(demos) == 1 and "writing server-demo" in server_text and demo_header(demos[0]),
+                " ".join("%s %d bytes sha256 %s" % (d, os.path.getsize(d), sha256(d)) for d in demos))
+        verdict("match_ended", ended_itself and "ZKG join gameover" in engine_text, "game over seen by the engine")
+    if a.case == "nohelper":
+        verdict("server_refuses_helper", "using a helper AI illegally" in server_text)
+    if a.case == "nolocal":
+        verdict("no_local_widget", bridge_lines == 0 and "disable_local_widgets" in read(srv + "/script.txt"),
+                "%d bridge lines" % bridge_lines)
+    if a.case == "badpass":
+        verdict("password_rejected", "Incorrect password" in server_text and not joined and engine_exit not in (0, None)
+                and bridge_lines == 0, "engine exit %s" % engine_exit)
+    if a.case == "diffgame":
+        warned = show("mismatch", engine_text, r"differs from the host", 1)
+        verdict("other_game_noticed", bool(warned), "%d engine log lines" % len(warned))
+        entered = "finished loading and is now ingame" in server_text
+        verdict("other_game_rejected", ended_itself and engine_exit != 0 and not entered,
+                "engine ended itself=%s exit=%s, server saw the player ingame=%s" % (ended_itself, engine_exit, entered))
+
+
+def replay(a, out):
+    """Replays a demo; the engine compares its checksums with the recorded ones."""
+    check_start(a, [])
+    p = Processes(1)  # no TCP connections but to port 1: none in practice
+    w = out + "/wd"
+    write_dir(w, [("zkg_join_replay.lua", REPLAY_WIDGET.replace("%SPEED%", str(a.speed)))])
+    # OnlyLocal: no network listener. A viewer name no player has: the engine skips records of its own number.
+    write(w + "/script.txt", "[GAME]\n{\n DemoFile=%s;\n IsHost=1; OnlyLocal=1; HostIP=127.0.0.1; HostPort=0;\n"
+          " MyPlayerName=ZKGReplayCheck;\n}\n" % os.path.abspath(a.demo))
+    print("demo sha256 %s" % sha256(a.demo))
+    start, seen = time.monotonic(), [None, time.monotonic()]
+    try:
+        engine = p.start("replay", ["nice", "-n", "5", a.engine + "/spring-headless", "--write-dir", w, "--config",
+                         w + "/springsettings.cfg", w + "/script.txt"], out + "/engine.log",
+                         environment(a, w, a.data), w)
+
+        def done():
+            log = read(out + "/engine.log")
+            found = re.findall(r"\[f=(\d+)\]", log[-20000:])
+            now = found[-1] if found else None
+            if now != seen[0]:
+                seen[:] = [now, time.monotonic()]
+            ended = "End of demo" in log or "ZKG join gameover" in log
+            return engine.poll() is not None or meminfo("MemAvailable") < 300 \
+                or ended and time.monotonic() - seen[1] > 20
+
+        p.wait(done, a.limit)
+    finally:
+        p.stop_all()
+    log = read(out + "/engine.log")
+    desync = log.count("[DESYNC WARNING]")
+    show("replay", log, r"DESYNC WARNING|End of demo|ZKG join", 10)
+    for s in sorted(p.sockets):
+        print("SOCKET %s %s %s local=%s peer=%s" % s)
+    print("duration %d s, last frame %s" % (time.monotonic() - start, seen[0]))
+    verdict("replay_reached_end", "ZKG join replay=true" in log and "ZKG join gameover" in log, "frame %s" % seen[0])
+    verdict("replay_in_sync", desync == 0, "%d DESYNC WARNING lines" % desync)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="mode", required=True)
+    j = sub.add_parser("join")
+    j.add_argument("--case", choices=("ok", "badpass", "nolocal", "nohelper", "diffgame"), default="ok")
+    j.add_argument("--chobby", required=True)
+    j.add_argument("--godot", required=True)
+    j.add_argument("--libs")
+    j.add_argument("--client", default=ROOT + "/client")
+    j.add_argument("--bridge", default=ROOT + "/bridge/recoil/zkg_bridge.lua")
+    j.add_argument("--host-port", type=int, default=47933)
+    j.add_argument("--bridge-port", type=int, default=47934)
+    r = sub.add_parser("replay")
+    r.add_argument("--demo", required=True)
+    r.add_argument("--speed", type=int, default=8)
+    r.add_argument("--limit", type=int, default=600)
+    for s in (j, r):
+        for name in ("--engine", "--data", "--tmp", "--out"):
+            s.add_argument(name, required=True)
+    a = parser.parse_args()
+    for name in ("engine", "data", "tmp", "out", "chobby", "godot", "libs", "client", "bridge", "demo"):
+        if getattr(a, name, None):
+            setattr(a, name, os.path.abspath(getattr(a, name)))
+    if a.mode == "join" and 47800 in (a.host_port, a.bridge_port):
+        sys.exit("port 47800 is reserved")
+    os.makedirs(a.out)
+    os.makedirs(a.tmp + "/home", exist_ok=True)
+
+    def stopped(number, frame):
+        sys.exit("terminated by signal %d" % number)
+
+    signal.signal(signal.SIGTERM, stopped)
+    (join if a.mode == "join" else replay)(a, a.out)
+    print("RUN RESULT %d PASS, %d FAIL" % (results.count(True), results.count(False)))
+    return 1 if False in results or not results else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

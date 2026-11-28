@@ -108,6 +108,18 @@ The end of the match is triggered from outside: the test program or starter crea
 - `zk-widgets/constructor_rescue` (LuaUI widget for the normal Zero-K client) has its own probes and runner, see
   [`zk-widgets/constructor_rescue/tests/README.md`](../zk-widgets/constructor_rescue/tests/README.md).
 
+### Join through a local dedicated server
+
+`python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame --engine <folder> --data <folder> --chobby <Chobby liblobby/lobby/lobby.lua> --godot <path> --libs <folder> --tmp <folder> --out <new folder>` (Linux, run through `tools/zkg_run.py --long`, client imported before) starts `spring-dedicated` with `StartPosType=2`, one human slot and CircuitAI on 127.0.0.1 (`--host-port` 47933), the headless Godot client with `client/join_couple_test.gd` (`--bridge-port` 47934) and `spring-headless` with a client script filled into Chobby's `GenerateScriptTxt` template (checked by hash). No lobby, no login. Needs 5120 MB of available memory. All children may open TCP connections to the bridge port only (Landlock, checked with a control); UDP is not restricted, and the client engine binds its UDP socket to 0.0.0.0. Lines `RUN PASS|FAIL` and `KOPPLUNG PASS|FAIL`; exit 0 without FAIL.
+
+- `ok`: commander and start position chosen by mouse through the bridge, match, snapshots, move, end of the match, server demo.
+- `badpass`: the server rejects a wrong password; no bridge.
+- `nolocal` (`disable_local_widgets=1`): the engine joins, no bridge loads, the client keeps waiting for the bridge (it shows no reason).
+- `nohelper` (`NoHelperAIs=1`): the move is rejected and the rejection is displayed; commander and start position choice still work.
+- `diffgame` (game of the same name, different content): expects the join to be refused. With engine 2026.07.04 it is not: the engine only warns about the differing archive and the server reports the player ingame, so this case fails. A launcher has to compare checksums itself.
+
+`python3 -B tests/join_run.py replay --demo <demo.sdfz> --engine <folder> --data <folder> --tmp <folder> --out <new folder>` replays a recorded demo; the engine compares its checksums with the recorded ones (`[DESYNC WARNING]`). With a single simulating client during the match, this replay is the sync evidence.
+
 ## Behaviour checks
 
 `status accepted` only says that the bridge passed a command on. `behaviour` therefore judges the effect: most functions compare a commanded unit with a unit (or moment) that differs only in the command; `move_state_roam` and `fire_state_return` have no such partner within the run, they read back the engine state and check the behaviour, and their comparison is the `--no-commands` run. Every function ends in one line `RESULT <function>: works | no effect | untestable - <measurement>`; `untestable` means that the baseline needed for a judgement did not happen. Test-Exit 0 only if every function works and no message violates the protocol.
