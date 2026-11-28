@@ -1,0 +1,267 @@
+#!/usr/bin/env python3
+"""Unit behaviour of Zero-K on the real engine, one test per behaviour: tests/couple_run.py behaviour with the scenes
+basic, orders (tests/behaviour_check.py) and units (tests/units_check.py), each also as counter run. The commands
+come from the test through the bridge, in the form the client sends them; the Godot client is not in the loop.
+
+A behaviour passes when the run says "works" and its counter run (--no-commands, --no-zone for the retreat zone,
+--without-widgets for what a Zero-K widget does) says "no effect"; "untestable" fails. The test_gap_* tests pin
+behaviour that does not happen yet.
+
+Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
+ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
+keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Eight engine runs, about 11 minutes.
+The classes below BehaviourTest check the harness itself and need no engine."""
+import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RUNS = {}  # (scene, counter option) -> (exit code, {name: verdict}, result lines)
+FOLDERS = []
+
+
+def port():
+    """ZKG_TEST_PORT or a free port of this host other than the bridge default 47800."""
+    given = os.environ.get("ZKG_TEST_PORT")
+    if given:
+        return given
+    while True:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            number = s.getsockname()[1]
+        if number != 47800:
+            return str(number)
+
+
+def run(scene, counter=None):
+    if (scene, counter) not in RUNS:
+        keep = os.environ.get("ZKG_BEHAVIOUR_LOGS")
+        if keep:
+            os.makedirs(keep, exist_ok=True)
+            base = os.path.abspath(keep)
+        else:
+            FOLDERS.append(tempfile.TemporaryDirectory())
+            base = FOLDERS[-1].name
+        out = os.path.join(base, scene + (counter or ""))
+        done = subprocess.run(
+            [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "behaviour", "--scene", scene,
+             "--engine", os.environ["ZKG_ENGINE"], "--data", os.environ["ZKG_DATA"],
+             "--libs", os.environ.get("ZKG_LIBS", ""), "--out", out,
+             "--port", port(), "--timeout", "400"] + ([counter] if counter else []),
+            capture_output=True, text=True, timeout=500)
+        lines = []
+        log = os.path.join(out, "test.log")
+        if os.path.exists(log):
+            with open(log, errors="replace") as f:
+                lines = [line.rstrip() for line in f if line.startswith(("RESULT", "SUMMARY", "BROKEN"))]
+        results = dict(re.findall(r"^RESULT (\w+): (works|no effect|untestable) - ", "\n".join(lines), re.M))
+        print("\n[%s %s] exit %d\n%s" % (scene, counter or "", done.returncode, "\n".join(lines)), flush=True)
+        RUNS[scene, counter] = done.returncode, results, "\n".join(lines) or done.stdout + done.stderr
+    return RUNS[scene, counter]
+
+
+@unittest.skipUnless(os.environ.get("ZKG_ENGINE") and os.environ.get("ZKG_DATA"),
+                     "real engine: set ZKG_ENGINE and ZKG_DATA")
+class BehaviourTest(unittest.TestCase):
+    def verdict(self, scene, name, counter=None):
+        code, results, text = run(scene, counter)
+        self.assertEqual(code, 0, text)
+        self.assertIn(name, results, text)
+        return results[name]
+
+    def proven(self, scene, name, counter="--no-commands"):
+        self.assertEqual(self.verdict(scene, name), "works")
+        self.assertEqual(self.verdict(scene, name, counter), "no effect",
+                         "%s %s: the counter run must reach the situation and show no effect" % (name, counter))
+
+    def gap(self, name):
+        self.assertEqual(self.verdict("units", name), "no effect")
+
+    # scene orders
+    def test_stop(self):
+        self.proven("orders", "stop_move")
+        self.proven("orders", "stop_attack")
+
+    def test_patrol(self):
+        self.proven("orders", "patrol")
+
+    def test_air_strafe(self):
+        self.proven("orders", "air_strafe")
+
+    def test_jump(self):
+        self.proven("orders", "jump")
+        self.proven("orders", "jump_reload")
+
+    # scene basic
+    def test_repeat(self):
+        self.proven("basic", "repeat")
+
+    def test_fire_state(self):
+        self.proven("basic", "fire_state_hold")
+        self.proven("basic", "fire_state_return")
+
+    def test_move_state(self):
+        self.proven("basic", "move_state_hold")
+        self.proven("basic", "move_state_roam")
+
+    # scene units
+    def test_wait(self):
+        self.proven("units", "wait")
+
+    def test_guard(self):
+        self.proven("units", "guard")
+
+    def test_keep_target_on_attack(self):
+        self.proven("units", "keep_target_attack", "--without-widgets")
+        self.proven("units", "keep_target_ctrl")
+
+    def test_keep_target_on_move(self):
+        self.proven("units", "keep_target_move", "--without-widgets")
+
+    def test_keep_target_cleared_by_stop(self):
+        self.proven("units", "keep_target_clear")
+
+    def test_retreat_zone_and_retreat(self):
+        self.proven("units", "retreat_zone", "--no-zone")
+        self.proven("units", "retreat_move", "--no-zone")
+        self.proven("units", "retreat_done")
+
+    def test_retreat_off(self):
+        self.proven("units", "retreat_off")
+
+    def test_retreat_interrupted_by_order(self):
+        self.proven("units", "retreat_interrupt")
+
+    def test_retreat_switched_off(self):
+        self.proven("units", "retreat_cancel")
+
+    def test_repeated_right_click_attack(self):
+        self.proven("units", "duplicate_attack", "--without-widgets")
+
+    def test_meta_inserts_at_front(self):
+        self.proven("units", "insert_front")
+
+    def test_meta_shift_inserts_at_smallest_detour(self):
+        self.proven("units", "insert_shortest", "--without-widgets")
+
+    def test_ctrl_move_keeps_formation(self):
+        self.proven("units", "ctrl_move")
+
+    def test_caretaker_patrols_by_itself(self):
+        self.proven("units", "nano_patrol", "--without-widgets")
+
+    def test_caretaker_stop_suspends_patrol(self):
+        self.proven("units", "nano_stop")
+
+    def test_smart_bomber_fire_state(self):
+        self.proven("units", "bomber_fire_state", "--without-widgets")
+
+    def test_smart_bomber_keeps_player_choice(self):
+        self.proven("units", "bomber_user_state")
+
+    def test_repair_in_factory_adds_guard(self):
+        self.proven("units", "repair_adds_guard", "--without-widgets")
+
+    def test_gap_queued_order_keeps_guard_and_patrol(self):
+        self.gap("guard_remove")
+        self.gap("patrol_remove")
+
+    def test_gap_factory_exit(self):
+        self.gap("factory_exit")
+
+
+class ProvenRuleTest(unittest.TestCase):
+    """The rule of proven() on made-up verdicts."""
+
+    def check(self, positive, counter):
+        runs = {("units", None): (0, {"x": positive}, ""), ("units", "--no-commands"): (0, {"x": counter}, "")}
+        with mock.patch.dict(RUNS, runs, clear=True):
+            BehaviourTest("test_wait").proven("units", "x")
+
+    def test_works_against_no_effect_passes(self):
+        self.check("works", "no effect")
+
+    def test_everything_else_fails(self):
+        for positive, counter in (("works", "untestable"), ("works", "works"), ("no effect", "no effect"),
+                                  ("untestable", "no effect")):
+            with self.subTest(positive=positive, counter=counter), self.assertRaises(AssertionError):
+                self.check(positive, counter)
+
+    def test_every_proven_function_of_basic_needs_no_effect_in_the_counter_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import behaviour_check
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            names = set(re.findall(r'self\.proven\("basic", "(\w+)"\)', f.read()))
+        self.assertEqual(names, behaviour_check.CONTROLLED)
+
+    def test_every_result_is_proven_against_its_own_counter_run(self):
+        sys.path.insert(0, os.path.join(ROOT, "tests"))
+        import units_check
+        with open(os.path.abspath(__file__), encoding="utf-8") as f:
+            calls = re.findall(r'self\.proven\("units", "(\w+)"(?:, "(--[a-z-]+)")?\)', f.read())
+        used = {}
+        for name, counter in calls:
+            used.setdefault(counter or "--no-commands", set()).add(name)
+        self.assertEqual(used, units_check.COUNTERS)
+        judged = [name for names in units_check.COUNTERS.values() for name in names]
+        self.assertEqual(sorted(judged), sorted(set(units_check.RESULTS) - units_check.GAPS))
+
+
+class HarnessTest(unittest.TestCase):
+    def test_default_port_is_not_the_one_of_the_game(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("ZKG_TEST_PORT", None)
+            self.assertNotEqual(port(), "47800")
+            os.environ["ZKG_TEST_PORT"] = "47931"
+            self.assertEqual(port(), "47931")
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "couple_run.py needs Linux")
+    def test_no_engine_left_when_the_starter_is_killed(self):
+        """couple_run.py with a stand-in for spring-headless, killed like by the timeout of run()."""
+        with tempfile.TemporaryDirectory() as base:
+            pid_file = os.path.join(base, "engine.pid")
+            engine = os.path.join(base, "spring-headless")
+            with open(engine, "w") as f:
+                f.write("#!/bin/sh\necho $$ > '%s.new'\nmv '%s.new' '%s'\nexec sleep 60\n" % ((pid_file,) * 3))
+            os.chmod(engine, 0o755)
+            with mock.patch.dict(os.environ):
+                os.environ.pop("ZKG_TEST_PORT", None)
+                number = port()
+            starter = subprocess.Popen(
+                [sys.executable, "-B", os.path.join(ROOT, "tests", "couple_run.py"), "behaviour", "--engine", base,
+                 "--data", base, "--out", os.path.join(base, "out"), "--port", number],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            pid = None
+            try:
+                end = time.monotonic() + 30
+                while not os.path.exists(pid_file) and starter.poll() is None and time.monotonic() < end:
+                    time.sleep(0.1)
+                if not os.path.exists(pid_file):
+                    starter.kill()
+                    self.fail("stand-in engine not started: %s" % starter.communicate()[0].decode(errors="replace"))
+                with open(pid_file) as f:
+                    pid = int(f.read())
+                self.assertTrue(alive(pid))
+                starter.kill()
+                starter.wait()
+                end = time.monotonic() + 10
+                while alive(pid) and time.monotonic() < end:
+                    time.sleep(0.05)
+                self.assertFalse(alive(pid), "the engine survived its starter")
+            finally:
+                starter.kill()
+                starter.communicate()
+                if pid and alive(pid):
+                    os.kill(pid, signal.SIGKILL)
+
+
+def alive(pid):
+    """True while the process runs (a zombie has ended)."""
+    try:
+        with open("/proc/%d/stat" % pid, "rb") as f:
+            return f.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+    except OSError:
+        return False
+
+
+if __name__ == "__main__":
+    unittest.main()

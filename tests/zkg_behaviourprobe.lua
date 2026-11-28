@@ -92,6 +92,13 @@ end
 
 function widget:GameFrame(frame)
   if frame % 15 ~= 0 then return end
+  if scene.disable then -- counter run: Zero-K widgets switched off, as "/luaui disablewidget <name>" does
+    for _, name in ipairs(scene.disable) do
+      Spring.SendCommands("luaui disablewidget " .. name)
+      Spring.Echo("ZKGB disabled " .. name)
+    end
+    scene.disable = nil
+  end
   if not cheated then
     if frame >= 90 and commanderThere() then
       cheated = true
@@ -156,11 +163,15 @@ function widget:GameFrame(frame)
       if scene.queues then queue(frame, id) end
       local x, y, z = Spring.GetUnitPosition(id)
       local s = Spring.GetUnitStates(id) or {}
+      local hp, maxhp = Spring.GetUnitHealth(id)
+      local aim = Spring.GetUnitRulesParam(id, "target_type") == 2 and Spring.GetUnitRulesParam(id, "target_id")
+      local _, _, tag = Spring.GetUnitCurrentCommand(id)
       Spring.Echo(string.format(
-        "ZKGB s frame=%d id=%d def=%s x=%.0f z=%.0f alt=%.0f cloaked=%s active=%s firestate=%s movestate=%s repeat=%s jumping=%s reload=%s",
+        "ZKGB s frame=%d id=%d def=%s x=%.0f z=%.0f alt=%.0f cloaked=%s active=%s firestate=%s movestate=%s repeat=%s jumping=%s hp=%.3f target=%s tag=%s retreat=%s reload=%s",
         frame, id, name, x, z, y - Spring.GetGroundHeight(x, z), tostring(Spring.GetUnitIsCloaked(id)),
         tostring(s.active), tostring(s.firestate), tostring(s.movestate), tostring(s["repeat"]),
         tostring(Spring.GetUnitRulesParam(id, "is_jumping") or 0),
+        (hp or 0) / (maxhp or 1), tostring(aim or nil), tostring(tag), tostring((Spring.GetUnitRulesParam(id, "retreat"))),
         tostring((Spring.GetUnitRulesParam(id, "jumpReload"))))) -- no value if unset
     end
   end

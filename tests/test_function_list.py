@@ -86,11 +86,11 @@ EXPECTED = {
 EVIDENCE = {}
 for _evidence, _rows in {
     "Test: tests/test_client.py::test_formation":
-        "G0-A-021 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-031 G1-075 G3-008 "
+        "G0-A-021 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-075 G3-008 "
         "G1-005 G0-A-055 G0-A-077 G1-003 G1-004 G1-007 G1-008 G1-009 G1-010 G1-012 "
         "G1-013 G1-014 G1-015",
     "Test: tests/test_client.py::test_play":
-        "G0-001 G0-009 G0-A-044 G0-A-046 G1-018 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001 "
+        "G0-001 G0-009 G0-A-044 G0-A-046 G1-068 G3-001 G3-009 G4-003 G5-002 G5-008 G7-001 "
         "G0-113-2 G1-069",
     "Test: tests/test_client.py::test_targets":
         "G0-A-014 G0-A-025 G0-A-052 G0-A-074 G0-A-079 G0-027 G0-028 G6-017",
@@ -104,7 +104,7 @@ for _evidence, _rows in {
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
     "Code: client/widgets/orders/state_tile.gd::_draw":
-        "G0-A-062 G0-A-069 G0-Z-001 G0-Z-002 G0-Z-003 G0-Z-004 G0-Z-005",
+        "G0-A-062 G0-A-069 G0-Z-004 G0-Z-005",
     "Code: client/state/commands.gd::_mirror_selection": "G2-002",
     "Code: client/state/catalog.gd::load_command_descs": "G4-004",
     "Code: client/widgets/host/manifest.gd::SLOTS": "G4-007",
@@ -117,25 +117,23 @@ for _evidence, _rows in {
     "Code: client/view/terrain.gd::_spots": "G6-021",
     "Code: client/view/unit_model.gd::team_color": "G6-026",
     "Code: client/widgets/orders/widget.gd::_state":
-        "G0-010 G0-030 G0-044-3 G0-045-3 G0-048 G0-076-1 G0-093 G0-122-2 G0-123-1 G0-124-1 G0-127-1 "
-        "G0-128-1 G0-135-2 G0-138-2 G0-139 G0-A-013 G0-A-028 G0-A-042 G0-A-045 G0-A-048 G0-A-059 G0-A-060 "
+        "G0-010 G0-030 G0-044-3 G0-045-3 G0-076-1 G0-093 G0-122-2 G0-123-1 G0-124-1 G0-127-1 "
+        "G0-135-2 G0-138-2 G0-139 G0-A-013 G0-A-028 G0-A-042 G0-A-045 G0-A-048 G0-A-059 G0-A-060 "
         "G0-A-061 G0-A-063 G0-A-064 G0-A-066 G0-A-068 G0-A-072 G0-A-073 G0-A-078 G0-Z-006 G0-Z-007",
     "Code: client/widgets/orders/widget.gd::_refresh":
         "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-009 G0-A-011 G0-A-019 "
         "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-053 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 G1-054 "
         "G1-089 G0-019 G0-072 G0-075 G0-130-2 G0-A-017 G1-083-1",
     "Code: bridge/recoil/zkg_bridge.lua::handleCommand":
-        "G0-002 G1-060 G1-061 G1-062 G1-070",
+        "G1-060 G1-062 G1-070",
     "Code: client/widgets/orders/widget.gd::_on_state":
         "G0-011",
     "Code: client/widgets/build_menu/widget.gd::_show_tab":
         "G0-A-007",
     "Code: client/widgets/orders/widget.gd::_cycle":
-        "G1-021 G1-071",
+        "G1-071",
     "Code: client/state/commands.gd::area":
         "G1-025 G1-027 G1-029 G1-033 G1-091-1 G1-092-1",
-    "Code: client/state/commands.gd::context_type":
-        "G1-038",
     "Code: client/input/controls.gd::_right":
         "G1-074",
     "Code: client/input/group_marks.gd::_collect":
@@ -146,11 +144,31 @@ for _evidence, _rows in {
         "G9-012",
     "Test: tests/test_avoid.py::test_engine": "NUT-005 NUT-006 NUT-007 NUT-008",
     "Test: tests/test_camera.py::test_widget": "NUT-001 NUT-002 NUT-003 NUT-004",
+    "Test: tests/test_engine_behaviour.py::test_fire_state": "G0-Z-001",
+    "Test: tests/test_engine_behaviour.py::test_move_state": "G0-Z-002 G0-048",
+    "Test: tests/test_engine_behaviour.py::test_repeat": "G0-Z-003",
+    "Test: tests/test_engine_behaviour.py::test_jump": "G0-053 G0-054 G0-055 G0-056",
+    "Test: tests/test_engine_behaviour.py::test_air_strafe": "G0-128-1 G0-128-2",
+    "Test: tests/test_engine_behaviour.py::test_retreat_switched_off": "G0-002 G1-021",
+    "Test: tests/test_engine_behaviour.py::test_retreat_zone_and_retreat":
+        "G0-003 G0-004 G0-005 G1-018 G1-019",
+    "Test: tests/test_engine_behaviour.py::test_retreat_interrupted_by_order": "G0-007 G1-020",
+    "Test: tests/test_engine_behaviour.py::test_meta_shift_inserts_at_smallest_detour": "G1-031",
+    "Test: tests/test_engine_behaviour.py::test_repair_in_factory_adds_guard": "G1-038",
+    "Test: tests/test_engine_behaviour.py::test_keep_target_on_move": "G1-040",
+    "Test: tests/test_engine_behaviour.py::test_keep_target_on_attack": "G1-041",
+    "Test: tests/test_engine_behaviour.py::test_keep_target_cleared_by_stop": "G1-042",
+    "Test: tests/test_engine_behaviour.py::test_repeated_right_click_attack": "G1-061",
+    "Test: tests/test_engine_behaviour.py::test_caretaker_patrols_by_itself": "G1-077-1",
+    "Test: tests/test_engine_behaviour.py::test_caretaker_stop_suspends_patrol": "G1-077-2",
+    "Test: tests/test_engine_behaviour.py::test_smart_bomber_fire_state": "G1-084-1",
+    "Test: tests/test_engine_behaviour.py::test_smart_bomber_keeps_player_choice": "G1-084-2",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
 # Complete and proven rows.
-DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007"}
+DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
+        "G1-077-2", "G1-084-1", "G1-084-2"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

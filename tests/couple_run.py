@@ -9,7 +9,8 @@ sight: tests/sight_check.py mit dem Test-Widget zkg_sichtprobe.lua (Sichtraster,
 afk: tests/afk_check.py mit dem Test-Widget zkg_afkprobe.lua und Modoption enablelagmonitor=on (Lebenszeichen).
 behaviour: tests/behaviour_check.py with the test widget zkg_behaviourprobe.lua against NullAI (do state and
 movement commands change what Zero-K does); --scene basic (default) or orders (stop, patrol, strafe switch, jump),
---no-commands is its negative control.
+--no-commands is its negative control. --scene units (tests/units_check.py): wait, guard, retreat, keep target and
+other unit automations, further counter runs --no-zone and --without-widgets.
 jump: Godot client headless with client/jump_couple_test.gd, units from zkg_behaviourprobe.lua (scene orders),
 against NullAI.
 targets: Godot client headless with client/targets_couple_test.gd against NullAI, scene targets of the same probe:
@@ -19,8 +20,9 @@ probe with its own scene; --expect none|original for the counter runs with anoth
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
-Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM)."""
-import argparse, os, shutil, socket, subprocess, sys, time
+Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM).
+Test program and engine are killed by the kernel if this starter dies, also by SIGKILL."""
+import argparse, ctypes, os, shutil, signal, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;",
@@ -39,6 +41,10 @@ SCRIPT = """[GAME]
 """
 # Zero-K erkennt Abwesenheit gegen eine KI allein nicht (Koop); der Modus afk schaltet sie ein.
 AFK_OPTIONS = " [MODOPTIONS] { enablelagmonitor=on; }\n"
+
+def die_with_parent():
+    """Runs in each child before exec (Linux): SIGKILL for the child as soon as this starter dies."""
+    ctypes.CDLL(None).prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
 
 def meminfo(key):
     with open("/proc/meminfo") as f:
@@ -66,7 +72,9 @@ def main():
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
     p.add_argument("--no-commands", action="store_true", help="behaviour only: negative control")
-    p.add_argument("--scene", choices=("basic", "orders"), default="basic", help="behaviour only")
+    p.add_argument("--scene", choices=("basic", "orders", "units"), default="basic", help="behaviour only")
+    p.add_argument("--no-zone", action="store_true", help="behaviour --scene units only: counter run")
+    p.add_argument("--without-widgets", action="store_true", help="behaviour --scene units only: counter run")
     p.add_argument("--expect", choices=("feature", "none", "original"), default="feature", help="avoid only")
     p.add_argument("--local-widget", action="append", default=[], help="further LuaUI widget file to load")
     a = p.parse_args()
@@ -101,9 +109,14 @@ def main():
     if a.mode in ("behaviour", "jump", "targets", "avoid"):
         shutil.copy(os.path.join(ROOT, "tests", "zkg_behaviourprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
         sys.dont_write_bytecode = True
-        import avoid_check, behaviour_check
+        import avoid_check, behaviour_check, units_check
         with open(os.path.join(w, "zkg_scene.lua"), "w") as f:
-            f.write(avoid_check.scene_lua() if a.mode == "avoid" else behaviour_check.scene_lua(a.scene))
+            if a.mode == "avoid":
+                f.write(avoid_check.scene_lua())
+            elif a.scene == "units":
+                f.write(units_check.scene_lua(a.without_widgets))
+            else:
+                f.write(behaviour_check.scene_lua(a.scene))
     for widget in a.local_widget:
         shutil.copy(widget, os.path.join(w, "LuaUI", "Widgets"))
     with open(os.path.join(w, "LuaUI", "Config", "ZK_data.lua"), "w") as f:
@@ -142,9 +155,14 @@ def main():
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "avoid_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt"), "--expect", a.expect]
     elif a.mode == "behaviour":
-        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "behaviour_check.py"),
-                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt"), "--scene", a.scene]
+        units = a.scene == "units"
+        test_cmd = [sys.executable, "-B", "-u",
+                    os.path.join(ROOT, "tests", "units_check.py" if units else "behaviour_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+        test_cmd += [] if units else ["--scene", a.scene]
         test_cmd += ["--no-commands"] if a.no_commands else []
+        test_cmd += ["--no-zone"] if a.no_zone else []
+        test_cmd += ["--without-widgets"] if a.without_widgets else []
     else:
         extra = ["--end-wait", "90"] if a.mode == "driver" else ["--widgets", os.path.join(w, "infolog.txt")]
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "e2e_driver.py"),
@@ -160,12 +178,12 @@ def main():
     with open(test_log, "w") as tl, open(engine_log, "w") as el, open(os.path.join(out, "ram.txt"), "w") as ram:
         ram.write("vorher MemAvailable_MB=%d SwapFree_MB=%d\n" % (low, meminfo("SwapFree")))
         try:
-            test = subprocess.Popen(test_cmd, stdout=tl, stderr=subprocess.STDOUT)
+            test = subprocess.Popen(test_cmd, stdout=tl, stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
             time.sleep(3)
             engine = subprocess.Popen(["nice", "-n", "5", os.path.join(os.path.abspath(a.engine), "spring-headless"),
                                        "--write-dir", w, "--config", os.path.join(w, "springsettings.cfg"),
                                        os.path.join(w, "script.txt")], cwd=w, env=env, stdout=el,
-                                      stderr=subprocess.STDOUT)
+                                      stderr=subprocess.STDOUT, preexec_fn=die_with_parent)
             while test.poll() is None and time.monotonic() - start < a.timeout:
                 if engine.poll() is not None:
                     time.sleep(10)
