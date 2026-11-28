@@ -4,12 +4,17 @@ bridge commands like the client's. Units are spawned by tests/zkg_behaviourprobe
 reports their command queues, hit points, set target and retreat wish.
 One line per behaviour: RESULT <name>: works | no effect | untestable - <measurement>.
 
-Two counter runs show that the results measure something:
-  --no-commands: the commands under test are not sent (surrounding orders are); no result may be "works".
-  --without-widgets: the commands are sent, but the probe switches off the Zero-K widgets in WIDGETS; every result
-      in WIDGET_RESULTS must then not be "works". Results the engine or a gadget delivers are not judged.
+Three counter runs show that the results measure something. Each result except the known gaps belongs to one of
+them (COUNTERS) and must be "no effect" there: the situation to judge arose and the effect did not. "untestable"
+does not count. The other results of a counter run are not judged.
+  --no-commands (COMMAND_RESULTS): the orders that prepare a situation are sent, the command or flag under test is
+      not. retreat_off: the unit gets the retreat wish instead. retreat_done: the caretaker at the zone gets a wait,
+      so that nothing repairs.
+  --no-zone (ZONE_RESULTS): everything is sent except the retreat zone.
+  --without-widgets (WIDGET_RESULTS): everything is sent, but the probe switches off the Zero-K widgets in WIDGETS.
 
-  python3 -B tests/units_check.py --infolog <engine infolog.txt> [--port 47800] [--no-commands | --without-widgets]"""
+  python3 -B tests/units_check.py --infolog <engine infolog.txt> [--port 47800]
+      [--no-commands | --no-zone | --without-widgets]"""
 import argparse, os, re, socket, sys
 
 sys.dont_write_bytecode = True
@@ -19,7 +24,7 @@ from e2e_driver import Bridge, dist
 
 ATTACK, GUARD, WAIT, MOVE, PATROL, REPAIR = 20, 25, 5, 10, 15, 40
 RETREAT_ZONE, RETREAT, RAW_MOVE = 10001, 34223, 31109
-HOLD_FIRE, FIRE_AT_WILL = 0, 2
+HOLD_FIRE, RETURN_FIRE, FIRE_AT_WILL = 0, 1, 2
 HAVEN, HAVEN_RADIUS = (1200, 3300), 160
 RALLY = (3800, 3700)
 FORM, LOOSE = (4600, 2900), (5500, 3100)  # goals of the two groups of two
@@ -39,6 +44,7 @@ OWN = {
     "nano": ("staticcon", 4600, 3300), "nano_stop": ("staticcon", 5400, 3300),
     "bomber_fight": ("bomberprec", 600, 2100), "bomber_user": ("bomberprec", 600, 2500),
     "bomber_move": ("bomberprec", 400, 1100),
+    "bomber_return": ("bomberprec", 600, 1600),
     "duplicate": ("shieldraid", 4920, 1800),
     "insert": ("shieldraid", 4500, 500),
     "form_a": ("shieldraid", 4300, 2300), "form_b": ("shieldraid", 4500, 2500),
@@ -50,11 +56,17 @@ TARGETS = {"keep": ("factoryshield", 1450, 600), "keep_ctrl": ("factoryshield", 
 # A weak enemy next to each retreat victim damages it until the "shoot_" unit on the other side kills it.
 VICTIMS = ("victim", "victim_off", "interrupt", "cancel")
 TARGETS.update({"flea_" + k: ("spiderscout", OWN[k][1] - 90, OWN[k][2]) for k in VICTIMS})
-# Zero-K widgets the probe switches off for --without-widgets, and the results that need one of them.
+# Zero-K widgets the probe switches off for --without-widgets.
 WIDGETS = ("Keep Target", "Guard Remove", "Auto Patrol Nanos", "Smart Bombers", "UnitNoStuckInFactory",
            "NoDuplicateOrders", "CommandInsert")
-WIDGET_RESULTS = {"keep_target_attack", "keep_target_move", "repair_adds_guard", "nano_patrol", "nano_stop",
-                  "bomber_fire_state", "bomber_user_state", "duplicate_attack", "insert_shortest"}
+# The results each counter run must judge "no effect".
+WIDGET_RESULTS = {"keep_target_attack", "keep_target_move", "repair_adds_guard", "nano_patrol", "bomber_fire_state",
+                  "duplicate_attack", "insert_shortest"}
+COMMAND_RESULTS = {"wait", "guard", "keep_target_ctrl", "keep_target_clear", "retreat_off", "retreat_done",
+                   "retreat_interrupt", "retreat_cancel", "insert_front", "ctrl_move", "nano_stop",
+                   "bomber_user_state"}
+ZONE_RESULTS = {"retreat_zone", "retreat_move"}
+COUNTERS = {"--no-commands": COMMAND_RESULTS, "--no-zone": ZONE_RESULTS, "--without-widgets": WIDGET_RESULTS}
 # Known gaps, expected "no effect". guard_remove, patrol_remove: Guard Remove acts only after a Shift key press
 # (widget:KeyPress), which neither the client nor the bridge passes on. factory_exit: the unit leaves the factory
 # with the rally order alone, no 100 elmo move and stop of UnitNoStuckInFactory is seen in its queue (cause open).
@@ -77,8 +89,9 @@ def scene_lua(widgets_off=False):
 
 
 class Units(Run):
-    def __init__(self, b, infolog, send):
+    def __init__(self, b, infolog, send, zone=True):
         super().__init__(b, infolog, send, loops={})
+        self.zone = zone  # False: no retreat zone is placed
         self.queues = {}  # unit id -> [(frame, [(command, options, [params])])]
         self.defs = {}  # unit id -> unit type name
 
@@ -172,10 +185,15 @@ def scenario(r):
         raise AssertionError("retreat button or label missing")
     for key in ("bomber_fight", "bomber_user", "bomber_move") + VICTIMS + tuple("shoot_" + k for k in VICTIMS):
         r.order(key, FIRE_STATE, [HOLD_FIRE], setup=True)
+    r.order("bomber_return", FIRE_STATE, [RETURN_FIRE], setup=True)
     # Retreat zone (a command of the widget "Havens") and the retreat wish of three victims.
-    r.order("healer", RETREAT_ZONE, target(HAVEN))
+    if r.zone:
+        r.order("healer", RETREAT_ZONE, target(HAVEN), setup=True)
     for key in ("victim", "interrupt", "cancel"):
-        r.order(key, RETREAT, [retreat99])
+        r.order(key, RETREAT, [retreat99], setup=True)
+    if not r.send:  # counter run: the unit without retreat gets it (retreat_off), nothing heals (retreat_done)
+        r.order("victim_off", RETREAT, [retreat99], setup=True)
+        r.order("healer", WAIT, [], setup=True)
     with open(os.path.join(os.path.dirname(r.infolog), "zkg_targets.flag"), "w"):
         pass
     if not b.wait(lambda: all(r.find(s, "enemy", 120) is not None for s in TARGETS.values()), 15):
@@ -198,19 +216,24 @@ def scenario(r):
     r.command("move", "wait_control", setup=True, target=point(4800, 900))
     r.order("guard", GUARD, [ids["ward"]])
     r.command("move", "ward", setup=True, target=point(3000, 1950))
-    r.order("keep", ATTACK, [r.targets["keep"]])
-    r.order("keep_ctrl", ATTACK, [r.targets["keep_ctrl"]], ctrl=True)
+    r.order("keep", ATTACK, [r.targets["keep"]], setup=True)
+    # counter run: the same attack without Ctrl
+    r.order("keep_ctrl", ATTACK, [r.targets["keep_ctrl"]], setup=True, **({"ctrl": True} if r.send else {}))
     r.order("drop_guard", GUARD, [ids["ward"]], setup=True)
     r.command("patrol", "drop_patrol", setup=True, target=point(3700, 1650))
     r.command("move", "keep_move_queue", setup=True, target=point(4900, 2000))
     r.command("stop", "nano_stop")
+    fire_before = {k: r.number(k, "firestate") for k in ("bomber_fight", "bomber_return")}
     r.command("fight", "bomber_fight", target=point(1900, 2100))
+    r.command("fight", "bomber_return", target=point(1900, 1600))
     r.command("fight", "bomber_user", setup=True, target=point(1900, 2500))
     r.command("move", "bomber_move", setup=True, target=point(2500, 1100))
     r.command("attack", "duplicate", setup=True, target_unit=r.targets["duplicate"], right=True)
     r.command("move", "insert", setup=True, target=point(5300, 500))
     r.command("move", "insert", setup=True, target=point(5700, 1100), queue=True)
-    r.group("cmd", ("form_a", "form_b"), cmd=RAW_MOVE, params=target(FORM), ctrl=True)
+    # counter run: the same group move without Ctrl
+    r.group("cmd", ("form_a", "form_b"), setup=True, cmd=RAW_MOVE, params=target(FORM),
+            **({"ctrl": True} if r.send else {}))
     r.group("cmd", ("loose_a", "loose_b"), setup=True, cmd=RAW_MOVE, params=target(LOOSE))
     # factory with a rally point; the constructor order follows once something is being built
     r.order("factory", MOVE, target(RALLY), setup=True)
@@ -223,11 +246,12 @@ def scenario(r):
 
     repair = []
     # --- 2 s after the first orders
-    state = {k: r.number(k, "firestate") for k in ("bomber_fight", "bomber_user", "bomber_move")}
+    state = {k: r.number(k, "firestate") for k in ("bomber_fight", "bomber_user", "bomber_move", "bomber_return")}
     bomber_queues = {k: r.ids_in_queue(k) for k in state}
     r.order("bomber_user", FIRE_STATE, [1])
     r.order("wait", WAIT, [])
     kept_attack = (r.number("keep", "target"), r.number("keep_ctrl", "target"))
+    ctrl_queue = r.ids_in_queue("keep_ctrl")
     r.command("cmd", "drop_guard", setup=True, cmd=MOVE, params=target(RALLY)[:1] + [100, 1300], queue=True)
     r.command("move", "drop_patrol", setup=True, target=point(3700, 1350), queue=True)
     r.order("keep_move_queue", MOVE, [4900, 100, 2300], setup=True, queue=True)
@@ -243,7 +267,7 @@ def scenario(r):
     after_plain = r.number("duplicate", "tag")
     # --- 5 s
     wait_at = r.xz("wait")
-    r.command("move", "keep", target=point(1100, 850))
+    r.command("move", "keep", setup=True, target=point(1100, 850))
     r.order("insert", MOVE, [4600, 100, 800], meta=True)
     guards = {k: r.ids_in_queue(k) for k in ("drop_guard", "drop_patrol", "keep_move_queue")}
     retreating = {k: (r.ids_in_queue(k), r.number(k, "retreat")) for k in ("victim", "interrupt", "cancel")}
@@ -255,7 +279,7 @@ def scenario(r):
     cancel_from = r.xz("cancel")
     r.order("cancel", RETREAT, [0])
     r.command("move", "interrupt", target=point(2200, 2300))
-    for key in ("bomber_fight", "bomber_user"):
+    for key in ("bomber_fight", "bomber_user", "bomber_return"):
         r.command("stop", key, setup=True)
     r.advance(1.5)
     wait_after = r.xz("wait")
@@ -265,9 +289,9 @@ def scenario(r):
     stopped_queue = r.ids_in_queue("nano_stop")
     r.advance(3)
     stopped_queue_later = r.ids_in_queue("nano_stop")
-    bombers_after = {k: r.number(k, "firestate") for k in ("bomber_fight", "bomber_user", "bomber_move")}
+    bombers_after = {k: r.number(k, "firestate") for k in state}
     # another order that ends by itself: the caretaker becomes idle again and resumes
-    r.order("nano_stop", REPAIR, [ids["nano"]])
+    r.order("nano_stop", REPAIR, [ids["nano"]], setup=True)
 
     r.advance(9)
     nano_resumed = r.ids_in_queue("nano_stop")
@@ -299,9 +323,9 @@ def scenario(r):
                 ward, g and round(g), c and round(c)))
     r.judge("keep_target_attack", "keep" in r.targets, kept_attack[0] == r.targets["keep"],
             "set target after an attack order %s (enemy %d)" % (kept_attack[0], r.targets["keep"]))
-    r.judge("keep_target_ctrl", True, r.send and kept_attack[0] == r.targets["keep"] and
+    r.judge("keep_target_ctrl", kept_attack[0] == r.targets["keep"] and ATTACK in ctrl_queue,
             kept_attack[1] != r.targets["keep_ctrl"],
-            "set target after attack %s, after the same order with Ctrl %s" % kept_attack)
+            "set target after attack %s, after the same order with Ctrl %s (its queue %s)" % (*kept_attack, ctrl_queue))
     r.judge("keep_target_move", True, kept_move[1] == r.targets["keep"] and ATTACK not in kept_move[0],
             "after a move order replaced the attack: queue %s, set target %s" % kept_move)
     r.judge("keep_target_clear", kept_move[1] == r.targets["keep"], kept_clear != r.targets["keep"],
@@ -326,8 +350,8 @@ def scenario(r):
             "retreat off, damaged (hp %s): no retreat wish, %.0f elmos from its start, %.0f from the zone" % (
                 shot["victim_off"], off_moved, off_far))
     hp, q = r.number("victim", "hp"), r.ids_in_queue("victim")
-    r.judge("retreat_done", zone < HAVEN_RADIUS + 40 and hp == 1, WAIT not in q and r.send,
-            "healed to %s by a caretaker at the zone: queue %s" % (hp, q))
+    r.judge("retreat_done", WAIT in retreating["victim"][0] and zone < HAVEN_RADIUS + 40, hp == 1 and WAIT not in q,
+            "retreating unit at the zone next to a caretaker: hp %s, queue %s" % (hp, q))
     goal = point(2200, 2300)
     at = min((dist(point(float(s["x"]), float(s["z"])), goal) for s in r.history.get(ids["interrupt"], [])),
              default=float("inf"))
@@ -355,11 +379,13 @@ def scenario(r):
             not stopped_queue and not stopped_queue_later and PATROL in nano_resumed,
             "after stop: queue %s, 3 s later %s, after a repair order that ends: %s" % (
                 stopped_queue, stopped_queue_later, nano_resumed))
-    r.judge("bomber_fire_state", state["bomber_move"] == HOLD_FIRE and bombers_after["bomber_move"] == HOLD_FIRE,
-            state["bomber_fight"] == FIRE_AT_WILL and bombers_after["bomber_fight"] == HOLD_FIRE,
-            "bombers on hold fire; fire state while fighting %s, after stop %s; control with a move order %s / %s; "
-            "queues %s" % (state["bomber_fight"], bombers_after["bomber_fight"], state["bomber_move"],
-                           bombers_after["bomber_move"], bomber_queues))
+    old = {"bomber_fight": HOLD_FIRE, "bomber_return": RETURN_FIRE}
+    r.judge("bomber_fire_state", fire_before == old and state["bomber_move"] == HOLD_FIRE
+            and bombers_after["bomber_move"] == HOLD_FIRE,
+            all(state[k] == FIRE_AT_WILL and bombers_after[k] == v for k, v in old.items()),
+            "fire state before the fight order %s, while fighting %s, after stop %s; control with a move order "
+            "%s / %s; queues %s" % (fire_before, {k: state[k] for k in old}, {k: bombers_after[k] for k in old},
+                                    state["bomber_move"], bombers_after["bomber_move"], bomber_queues))
     r.judge("bomber_user_state", state["bomber_user"] == FIRE_AT_WILL,
             bombers_during["bomber_user"] == 1 and bombers_after["bomber_user"] == 1,
             "return fire chosen during the fight order: %s, after stop %s" % (
@@ -396,6 +422,7 @@ def main():
     p.add_argument("--infolog", required=True)
     g = p.add_mutually_exclusive_group()
     g.add_argument("--no-commands", action="store_true")
+    g.add_argument("--no-zone", action="store_true")
     g.add_argument("--without-widgets", action="store_true")
     a = p.parse_args()
     broken, r = [], None
@@ -406,7 +433,7 @@ def main():
             srv.listen(1)
             srv.settimeout(90)
             b = Bridge(srv)
-        r = Units(b, a.infolog, not a.no_commands)
+        r = Units(b, a.infolog, not a.no_commands, not a.no_zone)
         scenario(r)
         broken = list(b.violations)
         refused = [s for s in r.status if s != "accepted"]
@@ -421,14 +448,12 @@ def main():
     for text in broken:
         print("BROKEN", text)
     complete = set(results) == set(RESULTS) and not broken
+    counter = ("--no-commands" if a.no_commands else "--no-zone" if a.no_zone
+               else "--without-widgets" if a.without_widgets else None)
+    if counter:
+        return 0 if complete and all(results[k] == "no effect" for k in COUNTERS[counter]) else 1
     good = {k for k, v in results.items() if v == "works"}
-    if a.no_commands:
-        # without any tested command nothing may "work"; automations have their counter run with --without-widgets
-        return 0 if complete and not good - {"nano_patrol"} else 1
-    if a.without_widgets:
-        return 0 if complete and not good & WIDGET_RESULTS else 1
     return 0 if complete and good == set(results) - GAPS and all(results[g] == "no effect" for g in GAPS) else 1
-
 
 if __name__ == "__main__":
     sys.exit(main())

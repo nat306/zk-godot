@@ -10,10 +10,11 @@ move, running attack), patrol, the gunship strafe switch and jump (in range, out
 from the engine (one line each: STATES <unit> <action>: ... ok | WRONG).
 Exit 0 only if every function works, every state value arrives and no message violates the protocol.
 
---no-commands: negative control. The tested commands are not sent; exit 0 only if no function is judged
-"works" (a function that still "works" is not measuring the command). In "orders" the surrounding orders (the
-moves and attacks that stop breaks off, the attacks of the gunships, the moves of the comparison units) are still
-sent, only the tested command (stop, patrol, strafe switch, jump) is left out.
+--no-commands: negative control. The tested commands are not sent. In "orders" the surrounding orders (the moves
+and attacks that stop breaks off, the attacks of the gunships, the moves of the comparison units, the first jump of
+the reload test and the jump of its comparison unit) are still sent, only the tested command (stop, patrol, strafe
+switch, jump, second jump) is left out; exit 0 only if every function is judged "no effect" ("untestable" does not
+count). In "basic" exit 0 only if no function is judged "works" and every function in CONTROLLED is "no effect".
 
   python3 -B tests/behaviour_check.py --infolog <engine infolog.txt> [--scene basic|orders] [--port 47800]
       [--no-commands]"""
@@ -63,7 +64,7 @@ ORDERS_OWN = {
     "strafe_a": ("gunshipraid", 1200, 3600), "strafe_b": ("gunshipraid", 2900, 3650),
     "jump": ("jumpraid", 3500, 2000), "jump_walk": ("jumpraid", 3500, 2400),
     "jump_far": ("jumpraid", 3500, 2900), "jump_far_walk": ("jumpraid", 3500, 3300),
-    "jump_fresh": ("jumpraid", 4200, 2100),
+    "jump_fresh": ("jumpraid", 4200, 2100), "jump_twice": ("jumpraid", 4200, 2500),
 }
 ORDERS_TARGETS = {
     "stop_attack": ("factoryshield", 1750, 1900), "stop_attack_control": ("factoryshield", 1750, 2700),
@@ -72,13 +73,15 @@ ORDERS_TARGETS = {
 ORDERS_GOALS = {"stop_move": (4300, 700), "stop_move_control": (4300, 1100)}
 PATROLS = {"patrol": ((2600, 1900), (3100, 1900)), "patrol_control": ((2600, 2700), (3100, 2700))}
 # Jump targets (unit definition jumpraid: jump_range 400, jump_reload 10 s); "jump_again" is the second order of
-# "jump" (a repeat of the previous point would be dropped by the gadget).
+# "jump_twice" (a repeat of the previous point would be dropped by the gadget).
 JUMPS = {"jump": (3800, 2000), "jump_walk": (3800, 2400), "jump_far": (4500, 2900), "jump_far_walk": (4500, 3300),
-         "jump_fresh": (4500, 2100), "jump_again": (3550, 1950)}
+         "jump_fresh": (4500, 2100), "jump_twice": (4500, 2500), "jump_again": (4250, 2450)}
 JUMP_RANGE, JUMP_RELOAD = 400, 10 * FPS
 STRAFE_OFF_MAX, STRAFE_ON_MIN = 25, 60  # elmos flown per second while attacking
 SCENES = {"basic": (OWN, TARGETS, {}), "orders": (ORDERS_OWN, ORDERS_TARGETS, JUMPS)}
 FUNCTIONS = {"basic": 10, "orders": 7}
+# Functions of "basic" that tests/test_engine_behaviour.py counts as proven.
+CONTROLLED = {"repeat", "fire_state_hold", "fire_state_return", "move_state_hold", "move_state_roam"}
 
 # Scene "targets" (tests/couple_run.py targets, client/targets_couple_test.gd): the commands with a target.
 TARGETS_OWN = (
@@ -467,8 +470,8 @@ def orders(r):
             raise AssertionError("no ground height for %s" % name)
         return [x, r.ground[x, z], z]
 
-    def jump(key, name):
-        r.command("cmd", key, cmd=JUMP, params=ground(name))
+    def jump(key, name, setup=False):
+        r.command("cmd", key, setup=setup, cmd=JUMP, params=ground(name))
 
     r.advance(0.5)
     r.moved_to.clear()
@@ -482,6 +485,7 @@ def orders(r):
     r.command("cmd", "strafe_a", cmd=AIR_STRAFE, params=[strafe_off])
     for key in ("jump", "jump_far"):
         jump(key, key)
+    jump("jump_twice", "jump_twice", setup=True)  # first jump of the unit that tests the reload
     for key in ("jump_walk", "jump_far_walk"):
         r.command("move", key, setup=True, target=point(*JUMPS[key]))
     r.advance(3)
@@ -489,8 +493,8 @@ def orders(r):
     r.command("stop", "stop_move")
     r.advance(2)
     again = b.frame
-    jump("jump", "jump_again")
-    jump("jump_fresh", "jump_fresh")
+    jump("jump_twice", "jump_again")
+    jump("jump_fresh", "jump_fresh", setup=True)
     r.advance(3)
     stop_attack = b.frame
     r.command("stop", "stop_attack")
@@ -663,17 +667,17 @@ def orders(r):
                   and land is not None and land < 60)
             r.result("jump_out_of_range", "works" if ok else "no effect", detail)
 
-    lost = r.missing(("jump", "jump_fresh"))
+    lost = r.missing(("jump_twice", "jump_fresh"))
     if lost:
         r.result("jump_reload", "untestable", "missing " + lost)
     else:
-        landed = first[1]
+        landed = flight("jump_twice", start, again)[1]
         fresh = flight("jump_fresh", again, end)[0]
-        row = at("jump", again)[1]
+        row = at("jump_twice", again)[1]
         charge = float(row["reload"]) if row and row["reload"] != "nil" else None
-        takeoff, landing, peak, _ = flight("jump", again, end)
-        waiting = samples("jump", again, (takeoff or end) - 15)
-        land = dist(at("jump", landing)[0], point(*JUMPS["jump_again"])) if landing else None
+        takeoff, landing, peak, _ = flight("jump_twice", again, end)
+        waiting = samples("jump_twice", again, (takeoff or end) - 15)
+        land = dist(at("jump_twice", landing)[0], point(*JUMPS["jump_again"])) if landing else None
         detail = ("second jump ordered %s frames after the first landing with charge %s: stays on the ground (moved at "
                   "most %.0f, highest %d), takes off %s frames after the first landing (reload %d), peak %d, lands %s "
                   "from the target; control with full charge, ordered at the same moment, takes off after %s frames" % (
@@ -755,7 +759,8 @@ def main():
         print("BROKEN", text)
     complete = len(results) == FUNCTIONS[a.scene] and not broken
     if a.no_commands:
-        return 0 if complete and not counts["works"] else 1
+        judged = CONTROLLED if a.scene == "basic" else set(results)
+        return 0 if complete and not counts["works"] and all(results.get(k) == "no effect" for k in judged) else 1
     return 0 if complete and counts["works"] == len(results) else 1
 
 if __name__ == "__main__":

@@ -151,7 +151,7 @@ for _evidence, _rows in {
     "Test: tests/test_engine_behaviour.py::test_air_strafe": "G0-128-1 G0-128-2",
     "Test: tests/test_engine_behaviour.py::test_retreat_switched_off": "G0-002 G1-021",
     "Test: tests/test_engine_behaviour.py::test_retreat_zone_and_retreat":
-        "G0-003 G0-004 G0-005 G0-008 G0-A-001 G1-017 G1-018 G1-019",
+        "G0-003 G0-004 G0-005 G1-018 G1-019",
     "Test: tests/test_engine_behaviour.py::test_retreat_interrupted_by_order": "G0-007 G1-020",
     "Test: tests/test_engine_behaviour.py::test_meta_shift_inserts_at_smallest_detour": "G1-031",
     "Test: tests/test_engine_behaviour.py::test_repair_in_factory_adds_guard": "G1-038",

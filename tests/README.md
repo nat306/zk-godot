@@ -83,7 +83,7 @@ Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer), `default` (`t
 
 The runs need `spring-headless` with a data folder containing Zero-K and the map Red Comet; the engine uses about 5 GB RAM. Only one run at a time (port 47800).
 
-`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|avoid --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands] [--scene basic|orders|units] [--without-widgets] [--expect feature|none|original] [--local-widget <file>]`
+`python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|avoid --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands] [--scene basic|orders|units] [--no-zone] [--without-widgets] [--expect feature|none|original] [--local-widget <file>]`
 
 The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It builds in `<out>/wd` its own write folder (bridge, `zkg_testende.lua`, enabling of local widgets, start script with an opponent AI), starts test program and engine, writes `test.log`, `engine.log`, `infolog.txt` and `ram.txt` (memory history), and ends only its own processes. Its exit code is that of the test program.
 
@@ -139,7 +139,7 @@ The end of the match is triggered from outside: the test program or starter crea
 
 The jump height comes from the probe (`jumping`, `reload` are the unit rules `is_jumping`, `jumpReload`), the strafe values and muzzle events from the bridge.
 
-`--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works`. In `orders` the surrounding orders (moves and attacks that stop breaks off, attacks of the gunships, moves of the comparison units) are still sent.
+`--no-commands` is the negative control: the tested commands are not sent, and the exit code is 0 only if no function is judged `works` and the controlled functions are `no effect` (all seven of `orders`; `repeat` and the fire and move states of `basic`), not `untestable`. In `orders` the surrounding orders (moves and attacks that stop breaks off, attacks of the gunships, moves of the comparison units, the first jump of the reload test and the jump of its comparison unit) are still sent.
 
 In `basic`, after the ten functions, every state button of the units `fire_free`, `cloak_control`, `air_control` and `radar` is set to every value, stepping forwards and then backwards, and read back from the engine's command descriptions (`STATES … ok | WRONG`; a `WRONG` line fails the run, not part of the negative control).
 
@@ -147,9 +147,9 @@ Zero-K hides roam and return fire by default: its widget `cmd_state_reverse_togg
 
 Reach: headless engine on Linux, one unit type per function, the bridge command path with one unit per command. Not covered: the Godot interface (clicks), several selected units, factories and inherited states; for jumps also blocked targets, disarm or stun, repeated targets, group spread and units with a take-off delay. The mode `targets` above covers the interface, groups, blocked jump targets and group spread.
 
-`--scene units` (`units_check.py`) is a third run with 24 results on unit behaviour: wait, guard, keep target, retreat and retreat zones, repeated attack, front and smallest-detour insertion, Ctrl move formation, caretaker patrol, smart bombers and repair of a unit in a factory. `guard_remove`, `patrol_remove` and `factory_exit` are known gaps and expected as `no effect`. Exit 0 means: all results present, every other one `works`, no `BROKEN` line. `--no-commands` leaves the tested orders out (only `nano_patrol`, which needs none, may work); `--without-widgets` switches off the Zero-K widgets behind the widget results, none of which may then work.
+`--scene units` (`units_check.py`) is a third run with 24 results on unit behaviour: wait, guard, keep target, retreat and retreat zones, repeated attack, front and smallest-detour insertion, Ctrl move formation, caretaker patrol, smart bombers and repair of a unit in a factory. `guard_remove`, `patrol_remove` and `factory_exit` are known gaps and expected as `no effect`. Exit 0 means: all results present, every other one `works`, no `BROKEN` line. Every result except the gaps belongs to one counter run and must be `no effect` there, which means the situation arose and the effect did not (`untestable` fails): `--no-commands` sends the preparing orders but not the command or flag under test (a unit without retreat gets it instead, and the caretaker at the zone waits so that nothing repairs), `--no-zone` leaves the retreat zone out, `--without-widgets` switches off the Zero-K widgets behind the widget results.
 
-`python3 -B -m unittest -v tests.test_engine_behaviour` runs the three scenes with their counter runs (seven engine runs, about 11 minutes) and has one test per behaviour; it needs `ZKG_ENGINE` and `ZKG_DATA` (optional `ZKG_LIBS`, `ZKG_TEST_PORT`, `ZKG_BEHAVIOUR_LOGS` to keep the logs) and is skipped without them. `docs/functions/function_list.tsv` cites these tests.
+`python3 -B -m unittest -v tests.test_engine_behaviour` runs the three scenes with their counter runs (eight engine runs, about 13 minutes) and has one test per behaviour; these need `ZKG_ENGINE` and `ZKG_DATA` (optional `ZKG_LIBS`, `ZKG_TEST_PORT`, default a free port, `ZKG_BEHAVIOUR_LOGS` to keep the logs) and are skipped without them. The checks of the harness in the same module always run. `docs/functions/function_list.tsv` cites these tests.
 
 ## Mock bridge
 
