@@ -101,9 +101,10 @@ The starter needs Linux (`/proc`) and at least 4500 MB of available memory. It b
 - `avoid` is also run by `python3 -B tests/test_avoid.py` when `ZKG_ENGINE` and `ZKG_DATA` are set (optional `ZKG_LIBS`, `ZKG_TEST_PORT`); without them the test is skipped and proves nothing.
 - `behaviour`: `behaviour_check.py` asks whether commands the client can send change what Zero-K does. The starter forces the passive opponent `NullAI` and loads `zkg_behaviourprobe.lua` (cheats, spawns the scene from `behaviour_check.py`, logs engine unit states as `ZKGB` lines; never in a game installation). Two scenes, one per run: `--scene basic` (default) and `--scene orders`. One run takes about 70 s. See [Behaviour checks](#behaviour-checks).
 
-- `zk-widgets/constructor_rescue` (LuaUI widget for the normal Zero-K client) has its own runner, `rescue_run.py main|radar|fix|over|perf --engine <engine folder> --data <data folder> --out <new folder> [--libs <folder>] [--port <n>] [--widget on|off|nohold] [--source <widget file>]`, under `tools/zkg_run.py --long`; it waits for 5 GB of free memory. The test widget `zkg_rescueprobe.lua` (cheats, controls the passive opponent, logs `CR` lines; never in a game installation) judges every scene. `main` takes about 100 s, `radar` about 40 s. `fix` (manual orders, waits left behind, stun, transport, hard landing, morph, manual orders to stunned, carried and morphing constructors), `over` (end of the game) and `perf` (40 constructors, 400 enemies; time and Lua memory of the widget, limit 5 ms mean per ten frames) are further runs; `--source` runs them against another version of the widget. `--widget off` and `--widget nohold` (resumes without looking at the work site) are counter-checks and must fail.
-
 The end of the match is triggered from outside: the test program or starter creates `zkg_ende.flag`, upon which the test widget destroys all own units. Only the defeat is checked this way; the widget does not belong into a game installation.
+
+- `zk-widgets/constructor_rescue` (LuaUI widget for the normal Zero-K client) has its own probes and runner, see
+  [`zk-widgets/constructor_rescue/tests/README.md`](../zk-widgets/constructor_rescue/tests/README.md).
 
 ## Behaviour checks
 
