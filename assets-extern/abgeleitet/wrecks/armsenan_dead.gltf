@@ -1,0 +1,321 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "zk-godot tools/zk_assets"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "Scene",
+   "translation": [
+    0,
+    0,
+    0
+   ],
+   "children": [
+    1,
+    4,
+    5
+   ]
+  },
+  {
+   "name": "body",
+   "translation": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "mesh": 0,
+   "children": [
+    2
+   ]
+  },
+  {
+   "name": "aim",
+   "translation": [
+    1.08792e-08,
+    28.998549972439598,
+    -0.36505078932962803
+   ],
+   "mesh": 1,
+   "children": [
+    3
+   ]
+  },
+  {
+   "name": "emitnano",
+   "translation": [
+    9.011593770250268,
+    -3.084171986524389,
+    7.299251414164676
+   ]
+  },
+  {
+   "name": "armsenan.S3O.SpringHeight",
+   "translation": [
+    0.0,
+    8.0,
+    0.0
+   ]
+  },
+  {
+   "name": "armsenan.S3O.SpringRadius",
+   "translation": [
+    0.0,
+    8.0,
+    0.0
+   ]
+  }
+ ],
+ "meshes": [
+  {
+   "name": "body",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  },
+  {
+   "name": "aim",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 5,
+      "NORMAL": 6,
+      "TANGENT": 7,
+      "TEXCOORD_0": 8
+     },
+     "indices": 9,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "armsenan_dead",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "emissiveTexture": {
+    "index": 2
+   },
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "tex/wreck.png"
+  },
+  {
+   "uri": "tex/wreck.png"
+  },
+  {
+   "uri": "tex/wreck.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "armsenan_dead.bin",
+   "byteLength": 62712
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 12240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12240,
+   "byteLength": 12240,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 24480,
+   "byteLength": 16320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 40800,
+   "byteLength": 8160,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 48960,
+   "byteLength": 4080,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 53040,
+   "byteLength": 2232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 55272,
+   "byteLength": 2232,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 57504,
+   "byteLength": 2976,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 60480,
+   "byteLength": 1488,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 61968,
+   "byteLength": 744,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC3",
+   "min": [
+    -29.02039,
+    -6.446923346363111,
+    -24.6864499993615
+   ],
+   "max": [
+    22.00996,
+    30.786769827961955,
+    28.063760075512846
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 1020,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 1020,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 186,
+   "type": "VEC3",
+   "min": [
+    -9.021431007871772,
+    -6.18104179918765,
+    -9.18685523080582
+   ],
+   "max": [
+    12.02906840050562,
+    7.331000979196495,
+    9.743355437049734
+   ]
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 186,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5126,
+   "count": 186,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 8,
+   "componentType": 5126,
+   "count": 186,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 9,
+   "componentType": 5125,
+   "count": 186,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "radius": 24.0,
+  "height": 30.0,
+  "mid": [
+   0,
+   0,
+   0
+  ],
+  "teamcolor": "color.png alpha (Zero-K tex1.a)"
+ }
+}
