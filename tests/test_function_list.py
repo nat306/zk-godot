@@ -190,6 +190,7 @@ for _evidence, _rows in {
     "Test: tests/test_retreat.py::test_widgets": "G1-022 G1-023",
     "Test: tests/test_engine_behaviour.py::test_client_double_click_attack_move": "G1-036-1",
     "Test: tests/test_engine_behaviour.py::test_client_guard_remove_switch": "G1-039",
+    "Test: tests/test_selfd.py::test_stop_cancels_self_destruct": "G1-072-1",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
