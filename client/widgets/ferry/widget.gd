@@ -62,7 +62,7 @@ func _command() -> int:
 	return -1
 
 func _glyph() -> Texture2D:
-	return api.pictures.command_icon(ORDER) if api.pictures != null else null
+	return api.pictures.command_icon(ORDER) if api.pictures != null and api.pictures.has_method("command_icon") else null
 
 func _rebuild() -> void:
 	if marks != null:

@@ -18,9 +18,9 @@ var marks: Lines
 func start() -> void:
 	panel = View.new()
 	api.screen.add_child(panel)
+	var drawn: bool = api.pictures != null and api.pictures.has_method("command_icon")
 	for action in ICONS:
-		panel.add_chip(action, ICONS[action],
-			api.pictures.command_icon(action) if api.pictures != null else null, CHIP_RIGHT[action])
+		panel.add_chip(action, ICONS[action], api.pictures.command_icon(action) if drawn else null, CHIP_RIGHT[action])
 	panel.clicked.connect(_on_click)
 	if api.world != null:
 		marks = Lines.new()
