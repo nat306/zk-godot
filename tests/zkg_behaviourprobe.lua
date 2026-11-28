@@ -79,10 +79,11 @@ local function report(frame, id, name, x, y, z)
     #manual > 0 and table.concat(manual, ",") or "-", tostring(Spring.GetUnitRulesParam(id, "noammo") or 0)))
 end
 
--- First commands of the queue as command:options:parameters, for tests/avoid_check.py.
+-- First commands of the queue (6, or scene.queue_limit) as command:options:parameters, for tests/avoid_check.py
+-- and client/gestures_couple_test.gd.
 local function queue(frame, id)
   local list = {}
-  for i = 1, 6 do
+  for i = 1, scene.queue_limit or 6 do
     local command = { Spring.GetUnitCurrentCommand(id, i) }
     if not command[1] then break end
     list[#list + 1] = command[1] .. ":" .. command[2] .. ":" .. table.concat(command, ",", 4)

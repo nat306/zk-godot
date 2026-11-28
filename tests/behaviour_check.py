@@ -98,7 +98,7 @@ TARGETS_JUMPERS = ("jumpraid", 10, 3000, 2000)  # unit, count, wanted area; the 
 
 # Constructors of client/gestures_couple_test.gd (couple_run.py gestures), positions as in its MARKS.
 GESTURES_OWN = [("cloakcon", 4300, 2300), ("cloakcon", 4500, 2500), ("cloakcon", 2400, 1950),
-                ("cloakcon", 3300, 1300), ("cloakcon", 3300, 1650)]
+                ("cloakcon", 3300, 1300), ("cloakcon", 3300, 1650), ("cloakcon", 1500, 3000)]
 
 def scene_lua(name="basic"):
     def block(units):
@@ -108,7 +108,8 @@ def scene_lua(name="basic"):
                 '  wrecks = {\n%s  },\n  group = { def = "%s", count = %d, x = %d, z = %d },\n}\n') % (
             (block(TARGETS_OWN), block(TARGETS_ENEMY), block(TARGETS_WRECKS)) + TARGETS_JUMPERS)
     if name == "gestures":
-        return "return {\n  queues = true,\n  own = {\n%s  },\n  targets = {},\n  marks = {},\n}\n" % (
+        # queue_limit: the whole queue of a dragged patrol path
+        return "return {\n  queues = true,\n  queue_limit = 64,\n  own = {\n%s  },\n  targets = {},\n  marks = {},\n}\n" % (
             block(GESTURES_OWN))
     own, targets, marks = SCENES[name]
     spots = "".join("    { %d, %d },\n" % m for m in marks.values())

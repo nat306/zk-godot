@@ -191,7 +191,8 @@ class ClientGestureTest(unittest.TestCase):
         print("\n[gestures %s] exit %d\n%s" % (counter, done.returncode, text), flush=True)
         self.assertEqual(done.returncode, 0, text or done.stdout + done.stderr)
         self.assertEqual(dict(re.findall(r"^RESULT (\w+): (works|no effect|untestable) - ", text, re.M)),
-                         dict.fromkeys(("ctrl_move", "guard_remove", "patrol_remove"), verdict))
+                         dict(dict.fromkeys(("ctrl_move", "guard_remove", "patrol_remove"), verdict),
+                              patrol_path="works"))  # keeps its waypoints with and without the Shift press
 
     def test_gestures_act(self):
         self.gestures("", "works")

@@ -2,17 +2,20 @@ extends "res://couple_test.gd"
 # --gestures-couple-test=<flag file>: two gestures against the real bridge and Zero-K (tests/couple_run.py
 # gestures, scene gestures of behaviour_check.py spawned by zkg_behaviourprobe.lua) through mouse and keyboard
 # events: a group moved by right click with Ctrl keeps its formation (ZK "Raw Move Issue"), and a Shift queued
-# right click drops guard and patrol of a constructor (ZK "Guard Remove"). --without-gesture is the counter run:
-# the same steps without the Ctrl modifier and without the Shift key press. Engine state comes from the probe's
-# ZKGB lines in the infolog next to the flag file. One line "RESULT <name>: works|no effect|untestable - <detail>".
-# Exit 0 if every result is "works" ("no effect" in the counter run).
+# right click drops guard and patrol of a constructor (ZK "Guard Remove"). A dragged patrol path keeps all its
+# waypoints although Shift is pressed in the middle of the drag. --without-gesture is the counter run: the same
+# steps without the Ctrl modifier and without any Shift key press. Engine state comes from the probe's ZKGB lines
+# in the infolog next to the flag file. One line "RESULT <name>: works|no effect|untestable - <detail>".
+# Exit 0 if every result is "works"; in the counter run every gesture result must be "no effect", while the
+# patrol path works in both runs.
 
 const MOVE_CMDS := [10, 31109]
 const GUARD_CMD := 25
 const PATROL_CMD := 15
 const NAMES := ["ctrl_move", "guard_remove", "patrol_remove"]
 const MARKS := {"form_a": Vector2(4300, 2300), "form_b": Vector2(4500, 2500), "ward": Vector2(2400, 1950),
-	"drop_guard": Vector2(3300, 1300), "drop_patrol": Vector2(3300, 1650)}
+	"drop_guard": Vector2(3300, 1300), "drop_patrol": Vector2(3300, 1650), "path_con": Vector2(1500, 3000)}
+const PATH := [Vector3(1800, 0, 3000), Vector3(2400, 0, 3000), Vector3(3000, 0, 3000)]
 const GOAL := Vector3(4600, 0, 2900)
 
 var gesture := true
@@ -87,6 +90,7 @@ func _run() -> void:
 	await _sleep(3.0)
 	await _formation()
 	await _shift_queue()
+	await _patrol_path()
 	_done()
 
 # Two constructors 283 elmos apart, right click on the ground.
@@ -145,8 +149,38 @@ func _shift_queue() -> void:
 			not entry[2] in after, "queued right click %s sent %s, queue before %s, after %s" \
 			% ["after a Shift press" if gesture else "without a Shift press", JSON.stringify(command), held, after])
 
+# One constructor gets a patrol path by dragging; in the gesture run Shift goes down and up half way. Zero-K gives
+# the further waypoints past CommandNotify, so "Guard Remove" must leave the earlier ones in the queue.
+func _patrol_path() -> void:
+	await _select(["path_con"])
+	await _look(PATH[1], 2200.0)
+	await _key(KEY_P)
+	var before := sent.size()
+	var at := _screen_of(PATH[0])
+	_motion(at)
+	_button(at, MOUSE_BUTTON_LEFT, true)
+	for leg in 2:
+		if leg == 1 and gesture:
+			await _shift(true)
+			await _shift(false)
+		for k in range(1, 9):
+			at = _screen_of(PATH[leg].lerp(PATH[leg + 1], k / 8.0))
+			_motion(at, MOUSE_BUTTON_MASK_LEFT)
+			await _sleep(0.1)
+	_button(at, MOUSE_BUTTON_LEFT, false)
+	await _frames()
+	var path := sent.slice(before).filter(func(m): return m.get("type") == "patrol")
+	var answered := not path.is_empty()
+	for command in path:
+		answered = await _answered(command) and answered
+	await _sleep(2.0)
+	var held := _queue("path_con").count(PATROL_CMD)
+	_result("patrol_path", answered and path.size() >= 8, held >= path.size(),
+		"patrol path %s sent %d waypoints, %d patrol commands in the queue" % [
+		"with a Shift press half way" if gesture else "without a Shift press", path.size(), held])
+
 func _done() -> void:
 	var wanted := "works" if gesture else "no effect"
-	var good := NAMES.all(func(name): return results.get(name) == wanted)
+	var good: bool = NAMES.all(func(name): return results.get(name) == wanted) and results.get("patrol_path") == "works"
 	print("SUMMARY gestures wanted=%s results=%s rejected=%d" % [wanted, results, rejected.size()])
 	get_tree().quit(0 if good and rejected.is_empty() else 1)

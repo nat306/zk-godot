@@ -17,8 +17,9 @@ against NullAI.
 targets: Godot client headless with client/targets_couple_test.gd against NullAI, scene targets of the same probe:
 group jump with a refused target, load and unload, manual fire from ground and air, reclaim and resurrect areas, mex.
 gestures: Godot client headless with client/gestures_couple_test.gd against NullAI: Ctrl group move keeps the
-formation, a Shift queued order drops guard and patrol of a constructor; --no-commands is its counter run (the same
-clicks without Ctrl and without the Shift key press).
+formation, a Shift queued order drops guard and patrol of a constructor, a dragged patrol path keeps its waypoints
+with a Shift press in the middle; --no-commands is its counter run (the same steps without Ctrl and without the
+Shift key presses).
 avoid: tests/avoid_check.py against NullAI (the "Avoid anti air" button and what the aircraft do with it), same
 probe with its own scene; --expect none|original for the counter runs with another bridge.
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
