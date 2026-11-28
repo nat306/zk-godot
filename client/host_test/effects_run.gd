@@ -41,7 +41,9 @@ func _run() -> void:
 	finished += 1
 	_staged()
 	finished += 1
-	_check(finished == 4, "all parts ran")
+	_marks()
+	finished += 1
+	_check(finished == 5, "all parts ran")
 	fx.queue_free()
 	camera.queue_free()
 	await process_frame
@@ -102,6 +104,27 @@ func _budget() -> void:
 	_check(not newest.is_empty() and is_same(fx.items.back(), newest), "the newest shot shows")
 	fx.clear()
 	_check(fx.items.is_empty() and fx.used == 0 and fx.scorches.is_empty() and _shown() == 0, "clear removes all")
+
+# Scorch marks: capped, renewed in place, marks under destroyed units outlast those of hits.
+func _marks() -> void:
+	fx.clear()
+	var cap: int = Effects.SCORCHES[2]
+	fx.destroyed(Vector3(-4000, 0, 0), 1.0)
+	var wreck: Dictionary = fx.scorches[0]
+	for i in 50:
+		fx.impact(Vector3(0, 9, 0), Color.ORANGE, 60.0, 1.0)
+	_check(fx.scorches.size() == 2, "repeated hits renew one mark: %d" % fx.scorches.size())
+	for i in cap * 3:
+		fx.impact(Vector3(i * 200, 9, 500), Color.ORANGE, 60.0, 1.0)
+	_check(fx.scorches.size() == cap, "scorch marks are capped: %d" % fx.scorches.size())
+	_check(fx.scorches.any(func(s): return is_same(s, wreck)), "hits do not push out the mark of a destruction")
+	for i in 100:
+		fx.animate(0.05)
+	var age: float = fx.scorches.back()["age"]
+	fx.impact(Vector3((cap * 3 - 1) * 200, 9, 500), Color.ORANGE, 60.0, 1.0)
+	_check(age > 4.0 and fx.scorches.back()["age"] == 0.0, "a new hit renews the age")
+	fx.clear()
+	_check(fx.scorches.is_empty(), "clear removes the marks")
 
 func _reuse() -> void:
 	_battle()

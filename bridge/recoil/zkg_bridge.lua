@@ -101,6 +101,14 @@ local function newSensing()
 end
 local sensing = newSensing()
 
+-- Wrecks, heaps and other map features the engine lets this player see (GetAllFeatures filters by sight),
+-- reported as differences. One table: the main chunk is limited to 200 locals.
+local Features = { INTERVAL = 0.5, MAX_ADD = 200, MAX = 4000, defs = {} }
+function Features.reset()
+  Features.sent, Features.count, Features.wait, Features.full = {}, 0, Features.INTERVAL, true
+end
+Features.reset()
+
 -- Spieldaten, einmal je Widget-Lauf
 local catalogCache = nil
 local catalogSensors = {}             -- Typname -> sensors des Katalogs, Vergleichswerte der Laufzeitwerte
@@ -132,6 +140,7 @@ local function resetSession()
   events, eventMuzzles, eventsDropped = {}, {}, 0
   sight = newSight()
   sensing = newSensing()
+  Features.reset()
   sinceStatus, sinceSnapshot, sinceMex = 0, 0, 0
 end
 
@@ -1032,6 +1041,65 @@ local function resourceJson(team, kind)
   })
 end
 
+-- {model name without folder and suffix, footprint in elmos} per feature def; false: nothing to draw.
+function Features.def(defID)
+  local known = Features.defs[defID]
+  if known == nil then
+    local fd = FeatureDefs[defID]
+    local model = fd and type(fd.modelname) == "string" and fd.modelname:lower():match("([^/\\]+)$")
+    model = model and model:gsub("%.%w+$", "")
+    known = false
+    if model and model ~= "" and not fd.geoThermal then
+      known = { jsonStr(model), jsonNum(8 * math.max(fd.xsize or 2, fd.zsize or 2)) }
+    end
+    Features.defs[defID] = known
+  end
+  return known
+end
+
+-- Value of snapshot.features, nil without a change. Ids are reused by the engine: a changed def counts as new.
+function Features.take(dt)
+  Features.wait = Features.wait + dt
+  if Features.wait < Features.INTERVAL then return nil end
+  Features.wait = 0
+  local sent, seen, add, remove, rest = Features.sent, {}, {}, {}, false
+  for _, id in ipairs(Spring.GetAllFeatures()) do
+    local defID = Spring.GetFeatureDefID(id)
+    local def = defID and Features.def(defID)
+    if def then
+      if sent[id] == defID then
+        seen[id] = true
+      elseif #add >= Features.MAX_ADD then
+        rest = true
+        if sent[id] then seen[id] = true end
+      elseif sent[id] or Features.count < Features.MAX then
+        local x, _, z = Spring.GetFeaturePosition(id)
+        if isFinite(x) and isFinite(z) then
+          local dx, _, dz = Spring.GetFeatureDirection(id)
+          local dir = isFinite(dx) and isFinite(dz) and math.atan2(dx, dz) or 0
+          add[#add + 1] = jsonList({ jsonNum(id), def[1], string.format("%.1f", x), string.format("%.1f", z),
+                                     string.format("%.2f", dir), def[2] })
+          if not sent[id] then Features.count = Features.count + 1 end
+          sent[id], seen[id] = defID, true
+        end
+      end
+    end
+  end
+  for id in pairs(sent) do
+    if not seen[id] then remove[#remove + 1] = id end
+  end
+  for i, id in ipairs(remove) do
+    sent[id] = nil
+    Features.count = Features.count - 1
+    remove[i] = jsonNum(id)
+  end
+  if rest then Features.wait = Features.INTERVAL end -- the remainder follows with the next snapshot
+  if not Features.full and #add == 0 and #remove == 0 then return nil end
+  local full = Features.full
+  Features.full = false
+  return jsonObj({ field("full", jsonBool(full)), field("add", jsonList(add)), field("remove", jsonList(remove)) })
+end
+
 local function sendSnapshot()
   if not catalogSent or #outbuf > OUT_SOFT then return end -- Client haengt: Differenz folgt spaeter
   local frame = math.max(0, Spring.GetGameFrame())
@@ -1064,6 +1132,9 @@ local function sendSnapshot()
   fields[#fields + 1] = field("units", jsonList(units))
   local changed = takeSight() -- vor queueLine: eine Trennung dort setzt den Stand zurueck
   if changed then fields[#fields + 1] = field("sight", changed) end
+  local features = Features.take(Features.elapsed or 0)
+  Features.elapsed = 0
+  if features then fields[#fields + 1] = field("features", features) end
   queueLine(message("snapshot", fields))
 end
 
@@ -2453,6 +2524,7 @@ function widget:Update(dt)
     used = used + sampleSight(dt, SAMPLE_BUDGET - used)
     sensing.together = math.max(sensing.together, used)
     sinceSnapshot = sinceSnapshot + dt
+    Features.elapsed = (Features.elapsed or 0) + dt
     if sinceSnapshot >= snapshotInterval then
       sinceSnapshot = sinceSnapshot - snapshotInterval
       if sinceSnapshot >= snapshotInterval then sinceSnapshot = 0 end -- kein Nachholen

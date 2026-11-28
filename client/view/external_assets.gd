@@ -194,6 +194,16 @@ func model_info(defid: String) -> Dictionary:
 	var m = models().get(defid)
 	return m if m is Dictionary and m.get("dir") is String and m.get("gltf") is String else {}
 
+## Manifest entry of a wreck or debris model (tools/zk_assets/wrecks.py), {} if unknown or unusable.
+func wreck_info(name: String) -> Dictionary:
+	var all = manifest.get("wrecks")
+	var m = all.get(name) if all is Dictionary else null
+	return m if m is Dictionary and m.get("dir") is String and m.get("gltf") is String else {}
+
+## New instance of a wreck model or null. Not cached: view/wrecks.gd keeps the merged mesh.
+func instance_wreck(name: String) -> Node3D:
+	return _load_gltf(wreck_info(name))
+
 # Neue Instanz des glTF-Modells oder null.
 func instance_model(defid: String) -> Node3D:
 	if not scenes.has(defid):
@@ -202,7 +212,9 @@ func instance_model(defid: String) -> Node3D:
 	return template.duplicate() if template != null else null
 
 func _load_model(defid: String) -> Node3D:
-	var m := model_info(defid)
+	return _load_gltf(model_info(defid))
+
+func _load_gltf(m: Dictionary) -> Node3D:
 	var path := _path(m, m.get("gltf"))
 	if path == "":
 		return null

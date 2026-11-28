@@ -22,6 +22,7 @@ signal command_answered(command: String, accepted: bool, code: String)  # comman
 
 const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
+const Features := preload("res://state/features.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
@@ -43,6 +44,7 @@ const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
 var catalog := Catalog.new()
 var sight := Sight.new()  # Sichtraster der eigenen Allianz
+var features := Features.new()  # visible wrecks and debris
 var commanders := Commanders.new()
 var start_box := StartBox.new()
 var map_name := ""
@@ -116,6 +118,7 @@ func handle(msg: Dictionary) -> void:
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
 			sight.apply(msg.get("sight"), frame)
+			features.apply(msg.get("features"))
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -156,6 +159,7 @@ func _hello(msg: Dictionary) -> void:
 	my_ally_team = int(ally) if _is_integer(ally) and ally >= 0 else -1
 	ally_starts = AllyStarts.read(msg.get("ally_starts"), map_size)
 	sight.hello(msg)
+	features.clear()
 	map_changed.emit()
 
 func _economy(v) -> void:
@@ -309,6 +313,7 @@ func clear() -> void:
 		remove_unit(id)
 	catalog.clear()
 	sight.disconnect_bridge()  # "erkundet" bleibt: gilt je Spiel
+	features.clear()
 	commanders.clear()
 	start_box.clear()
 	economy = {}

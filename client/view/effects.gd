@@ -21,8 +21,11 @@ const THIN := 0.4
 const UNIT_LAYER := 2     # render layer of the units (unit_model.gd), which scorch decals leave out
 # Bounds of a unit sized billboard or displaced sphere in every orientation.
 const BILLBOARD := AABB(Vector3(-1.5, -1.5, -1.5), Vector3(3, 3, 3))
-const MAX_SCORCH := 24
-const SCORCH_LIFE := 40.0
+const SCORCHES := [0, 32, 56, 56]  # scorch marks per tier
+const SCORCH_LIFE := 90.0
+const SCORCH_MERGE := 0.55         # a hit this close to a mark (share of its radius) renews it
+const SCORCH_COOL := 6.0           # seconds until the embers of a mark are out
+const SCORCH_MIX := 0.78           # overlapping marks stay ground, not a black hole
 
 # {"parts", "age", "life", "pose": Callable(age), "keep", "center", "reach", "hidden"}
 var items := []
@@ -31,7 +34,7 @@ var free := {}   # kind (shader or "debris") -> idle mesh nodes
 var spawned := {"muzzle": 0, "impact": 0, "destroyed": 0}  # counters (tests)
 var lights: Node3D = null
 var terrain: Node3D = null
-var scorches := []  # {"node", "age"}
+var scorches := []  # {"node", "age", "heat", "radius", "wreck"}, oldest first
 var serial := 0
 var quad := QuadMesh.new()
 var strip := QuadMesh.new()
@@ -121,7 +124,7 @@ func impact(at: Vector3, color: Color, aoe: float, scale_far: float) -> Dictiona
 
 func destroyed(at: Vector3, scale_far: float) -> Dictionary:
 	spawned["destroyed"] += 1
-	_scorch(at, 58.0 * scale_far, true)
+	_scorch(at, 44.0 * scale_far, true)
 	return _explosion(at, Color(1.0, 0.55, 0.15), 44.0 * scale_far, 2.4, 11, 30, 9, 12, 1)
 
 # Stream of nano particles from a builder to its construction site (lasts "life" seconds).
@@ -177,7 +180,7 @@ func animate(delta: float) -> void:
 			scorches.remove_at(i)
 			continue
 		var d: Decal = s["node"]
-		d.emission_energy = s["heat"] * maxf(0.0, 1.0 - s["age"] / 7.0)
+		d.emission_energy = s["heat"] * pow(maxf(0.0, 1.0 - s["age"] / SCORCH_COOL), 2.0)
 		d.modulate.a = 1.0 - smoothstep(SCORCH_LIFE * 0.7, SCORCH_LIFE, s["age"])
 
 func budget() -> int:
@@ -440,8 +443,30 @@ func _light(at: Vector3, color: Color, brightness: float, reach: float, weight: 
 func _scorch(at: Vector3, radius: float, hot: bool) -> void:
 	if Graphics.tier() == 0:
 		return
-	if scorches.size() >= MAX_SCORCH:
-		scorches.pop_front()["node"].queue_free()
+	var heat := 1.2 if hot else 0.6
+	# A fight hits the same ground over and over: renew the mark there instead of pushing older ones out.
+	for i in range(scorches.size() - 1, -1, -1):
+		var old: Dictionary = scorches[i]
+		var node: Decal = old["node"]
+		if old["radius"] >= radius * 0.8 \
+				and Vector2(node.position.x - at.x, node.position.z - at.z).length() <= old["radius"] * SCORCH_MERGE:
+			scorches.remove_at(i)
+			scorches.append(old)
+			old["age"] = 0.0
+			old["heat"] = maxf(heat, old["heat"] * 0.5)
+			old["wreck"] = old["wreck"] or hot
+			node.modulate.a = 1.0
+			node.emission_energy = old["heat"]
+			return
+	while scorches.size() >= SCORCHES[Graphics.tier()]:
+		# Marks of weapon hits go first, those under destroyed units stay longest.
+		var victim := 0
+		for i in scorches.size():
+			if not scorches[i]["wreck"]:
+				victim = i
+				break
+		scorches[victim]["node"].queue_free()
+		scorches.remove_at(victim)
 	var marks := _mark_textures()
 	var d := Decal.new()
 	d.texture_albedo = marks[0]
@@ -451,10 +476,11 @@ func _scorch(at: Vector3, radius: float, hot: bool) -> void:
 	d.rotation.y = float(serial) * 2.4
 	d.upper_fade = 1.2
 	d.lower_fade = 0.6
-	d.emission_energy = 2.4 if hot else 1.1
+	d.emission_energy = heat
+	d.albedo_mix = SCORCH_MIX
 	d.cull_mask = 0xfffff & ~UNIT_LAYER
 	add_child(d)
-	scorches.append({"node": d, "age": 0.0, "heat": d.emission_energy})
+	scorches.append({"node": d, "age": 0.0, "heat": heat, "radius": radius, "wreck": hot})
 
 # Generates the scorch textures ahead of the first hit (a visible stall otherwise).
 static func prepare() -> void:

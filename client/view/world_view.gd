@@ -11,6 +11,7 @@ const CameraRig := preload("res://view/camera_rig.gd")
 const UnitIcons := preload("res://view/unit_icons.gd")
 const HealthBars := preload("res://view/health_bars.gd")
 const Effects := preload("res://view/effects.gd")
+const Wrecks := preload("res://view/wrecks.gd")
 const Lights := preload("res://view/lights.gd")
 const RangeRings := preload("res://view/range_rings.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
@@ -30,6 +31,7 @@ var views := {}    # id -> UnitView
 var markers := {}  # id -> [OrderMarker]
 var rings := {}    # ausgewaehlte id -> Ring
 var effects: Effects
+var wrecks: Wrecks
 var lights: Lights
 var ghost: BuildGhost
 var ranges: RangeRings
@@ -55,6 +57,9 @@ func setup(world: WorldState) -> void:
 	effects.lights = lights
 	effects.terrain = terrain
 	add_child(effects)
+	wrecks = Wrecks.new()
+	wrecks.setup(state.features, terrain, assets)
+	add_child(wrecks)
 	ghost = BuildGhost.new()
 	ghost.world = self
 	add_child(ghost)
@@ -85,7 +90,9 @@ func setup(world: WorldState) -> void:
 	state.catalog_changed.connect(_on_catalog)
 	state.spots_changed.connect(ghost.reset_spots)
 	state.events_received.connect(_on_events)
-	state.unit_destroyed.connect(func(p): effects.destroyed(ground(p), _far_scale()))
+	state.unit_destroyed.connect(func(p):
+		effects.destroyed(ground(p), _far_scale())
+		wrecks.destroyed(ground(p)))
 	_on_map()
 
 # Fuehrungslicht schraeg von der Kamera, nur fuer Einheiten (Ebene 2): hellt sie auf, ohne den Boden.
@@ -155,6 +162,7 @@ func update(delta: float) -> void:
 			marker.animate(delta, views[id].position, marks)
 	lights.wanted.clear()
 	effects.animate(delta)
+	wrecks.animate(delta)
 	lights.units(views, state.units, clock)
 	lights.apply(camera.focus)
 	ranges.update(delta)
@@ -225,6 +233,7 @@ func _on_map() -> void:
 	effects.clear()
 	Effects.prepare()
 	terrain.set_map(state.map_name, state.map_size)
+	wrecks.rebuild()
 	camera.frame_map(state.map_size)
 	ghost.reset_spots()
 
