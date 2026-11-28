@@ -7,9 +7,14 @@ var order := ""
 var placement := {"def": ""}
 var where := "global"
 var calls: Array = []
+var settings: RefCounted = null
 
 func context() -> String:
 	return where
+
+# No stored input options (widget behaviour reads them at load).
+func option(_key: String) -> Variant:
+	return null
 
 func start_order(type: String) -> void:
 	calls.append(["order", type])
