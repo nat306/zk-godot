@@ -1,0 +1,11 @@
+{
+	"id": "camera_positions",
+	"api": 1,
+	"platz": "camera_positions",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [{"aktion": "camera_positions.save1", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save2", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save3", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save4", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save5", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save6", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save7", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save8", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save9", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.save10", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall1", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall2", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall3", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall4", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall5", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall6", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall7", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall8", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall9", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.recall10", "taste": [], "kontext": "global"}, {"aktion": "camera_positions.start", "taste": [], "kontext": "global"}],
+	"einstellungen": [{"schluessel": "save_zoom", "typ": "bool", "standard": true, "pfad": "Settings/Camera", "quelle": "godot"}, {"schluessel": "recall_seconds", "typ": "zahl", "standard": 0.0, "bereich": [0.0, 1.0, 0.05], "pfad": "Settings/Camera", "quelle": "godot"}],
+	"vorlage": {"dateien": ["LuaUI/Widgets/camera_save_position.lua"], "version": "v1.14.10.3"}
+}

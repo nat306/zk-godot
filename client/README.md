@@ -20,6 +20,10 @@ Godot client (project 4.7.2) for contract v6: displays the state and sends comma
 | Factory | click +1, Shift +5, Ctrl/Cmd +20 (with Shift +100), Alt directly behind the running build (as in Zero-K, only in the first selected factory; if it has a repeat order, at the front in all), right click removes (Alt then does not count); grid keys work like clicks (+1, Shift +5, Alt behind) |
 | Selection bar | click: only this type; Shift-click: deselect type |
 | Minimap at the top left (button with the arrows: bottom right) | left or middle button, also dragged: camera goes there; a right click commands as in the world; during target selection or placement the left click belongs to the command; if the command has no target there (e.g. reclaim without a unit), it moves the camera and the target selection stays ([README](widgets/minimap/README.md)) |
+| Pointer over a unit, selection box | a ring shows which units a click or the release would take ([README](widgets/preselection/README.md)) |
+| Middle button with the setting `middle_scroll` | camera moves towards the pointer; setting `smoothness` sets how soft the camera moves ([README](widgets/camera_motion/README.md)) |
+| Camera positions (keys to be bound) | ten positions to save and recall, jump to the own start ([README](widgets/camera_positions/README.md)) |
+| Ctrl+F5 | hide the interface; Ctrl+F5 or Escape shows it ([README](widgets/hud_hide/README.md)) |
 | Camera | arrow keys or pointer at the window edge (4 points), drag with the middle button, trackpad two fingers; mouse wheel, pinch or Page up/down zoom; Alt+Left/Right rotate; Ctrl+Tab shows the whole map. No WASD |
 | Esc | in an open build tab (except the factory one) back to the commands, discarding command line, target selection or placement; otherwise cancel line, target selection or placement, otherwise close the open menu, otherwise clear the selection, otherwise open the menu |
 | Ctrl+L | fog on/off (like `togglelos` in Zero-K); on at start |

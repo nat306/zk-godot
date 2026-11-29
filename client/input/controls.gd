@@ -71,6 +71,7 @@ const SETTINGS := [
 	{"schluessel": "double_click_fight", "typ": "bool", "standard": false},
 	{"schluessel": "shift_removes_guard", "typ": "bool", "standard": true}
 ]
+const SCROLL_SPEED := 25.0  # ZK camera_smooth_move.lua: elmos per second and pixel from the anchor
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
 const WIDE_PX := 3000.0
 # Engine ZeroRadiusAllowed (GuiHandler.cpp): these area commands do nothing on a click on empty ground.
@@ -109,6 +110,12 @@ var settings: RefCounted = null  # widgets/host/settings.gd, via use_settings();
 var shift_kept := false  # Shift kept the targeting mode after a line order; releasing Shift ends it
 var space := false       # Leertaste gehalten (Engine "fakemeta")
 var mouse_mods := {}  # "alt", "ctrl", "meta" des letzten Mausereignisses (auch ueber der Oberflaeche)
+var middle_scroll := false  # ZK "MMB scrolls instead of dragging" (widgets/camera_motion)
+var scrolling := false      # middle button held with middle_scroll
+var scroll_anchor := Vector2.ZERO
+var interface_hidden := false  # widgets/hud_hide
+var confined := false          # pointer confined to the window (widgets/menu)
+var hud: Node = null           # of add_box()
 
 func setup(world: WorldState, world_view: WorldView, command_source: Commands) -> void:
 	state = world
@@ -155,7 +162,8 @@ func option(key: String) -> Variant:
 	return null
 
 # Gruppennummern und Auswahlrahmen anlegen, auf dem HUD (blenden mit ihm aus).
-func add_box(hud: Node) -> void:
+func add_box(layer: Node) -> void:
+	hud = layer
 	marks = GroupMarks.new(state, view)
 	hud.add_child(marks)
 	box = SelectionBox.new()
@@ -163,6 +171,103 @@ func add_box(hud: Node) -> void:
 
 func reset() -> void:
 	follow_start = true
+	end_scroll()
+
+# ---- Pre-selection, middle button scrolling, hidden interface
+
+# Units to highlight now (ZK api_preselection.lua): while the selection box is drawn those a release would
+# select, else the unit under the pointer. Empty during other gestures, over the interface and after the game.
+func preselection() -> Array:
+	if state.phase == "over" or panning or scrolling or not drag.is_empty() or order != "" \
+			or placement.active():
+		return []
+	if pressed and boxing:
+		var leeway := _leeway_unit(mouse)
+		if leeway >= 0:
+			return [leeway]
+		var inside := view.own_in_rect(_rect(mouse), false)
+		var keys_held := [mouse_mods.get("ctrl", false), mouse_mods.get("shift", false),
+			mouse_mods.get("alt", false)]
+		var wanted := Selection.box(state.selected, inside, keys_held[0], keys_held[1])
+		return Selection.common(_filtered(wanted, keys_held[0], keys_held[1], keys_held[2], false), inside)
+	if not hovering or is_inside_tree() and get_viewport().gui_get_hovered_control() != null:
+		return []
+	var id := view.pick_own(mouse) if pressed else view.pick(mouse)
+	return [id] if id >= 0 else []
+
+# The own unit pressed on, if a release at "at" still counts as a click on it; else -1.
+func _leeway_unit(at: Vector2) -> int:
+	if state.is_own(press_unit) and (view.pick_own(at) == press_unit or Time.get_ticks_msec() - press_ms \
+			< LEEWAY_MS and absf(at.x - press_at.x) < LEEWAY_PX and absf(at.y - press_at.y) < LEEWAY_PX):
+		return press_unit
+	return -1
+
+# The camera moves towards where the pointer is from the screen centre, the farther the faster. Where the
+# system cannot move the pointer, the point of the press is the anchor instead.
+func _start_scroll(at: Vector2) -> void:
+	scrolling = true
+	follow_start = false
+	scroll_anchor = at
+	if DisplayServer.has_feature(DisplayServer.FEATURE_MOUSE_WARP):
+		scroll_anchor = (get_viewport().get_visible_rect().size / 2.0).floor()
+		get_viewport().warp_mouse(scroll_anchor)
+	mouse = scroll_anchor
+	_apply_mouse_mode()
+
+func end_scroll() -> void:
+	if scrolling:
+		scrolling = false
+		_apply_mouse_mode()
+
+# For still pictures: ends every running input and keeps the pointer from marking or moving anything.
+func freeze() -> void:
+	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
+	cancel_drag()
+	end_scroll()
+	pressed = false
+	boxing = false
+	panning = false
+	hovering = false  # no input arrives from now on, so nothing counts as under the pointer
+	if box != null:
+		box.hide_rect()
+	view.highlight([])
+
+# Rings around these units in the world (pre-selection).
+func highlight(ids: Array) -> void:
+	view.highlight(ids)
+
+# Seconds until a camera movement has settled; 0 follows at once.
+func set_camera_smoothness(seconds: float) -> void:
+	view.camera.smooth_time = clampf(seconds, 0.0, 1.0)
+
+func set_middle_scroll(on: bool) -> void:
+	middle_scroll = on
+	if not on:
+		end_scroll()
+
+# ZK gui_hide_interface_action.lua: interface, unit icons, bars and pointer; Escape brings them back.
+func set_interface_hidden(on: bool) -> void:
+	if on == interface_hidden:
+		return
+	interface_hidden = on
+	if hud != null:
+		hud.visible = not on
+	view.overlay.visible = not on
+	_apply_mouse_mode()
+
+func set_confined(on: bool) -> void:
+	confined = on
+	_apply_mouse_mode()
+
+func mouse_mode() -> Input.MouseMode:
+	if interface_hidden or scrolling:
+		return Input.MOUSE_MODE_CONFINED_HIDDEN if confined else Input.MOUSE_MODE_HIDDEN
+	return Input.MOUSE_MODE_CONFINED if confined else Input.MOUSE_MODE_VISIBLE
+
+func _apply_mouse_mode() -> void:
+	Input.mouse_mode = mouse_mode()
 
 func _on_game() -> void:
 	if not state.can_command():
@@ -181,6 +286,7 @@ func _notification(what: int) -> void:
 		space = false
 		mouse_mods.erase("meta")
 		cancel_drag()
+		end_scroll()
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:
 		hovering = false
 
@@ -277,6 +383,20 @@ func _input(event: InputEvent) -> void:
 		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.
 		mouse_mods["meta"] = event.pressed if event.keycode == KEY_META else event.meta_pressed
 		mouse_mods["shift"] = event.pressed if event.keycode == KEY_SHIFT else event.shift_pressed
+		mouse_mods["ctrl"] = event.pressed if event.keycode == KEY_CTRL else event.ctrl_pressed
+		mouse_mods["alt"] = event.pressed if event.keycode == KEY_ALT else event.alt_pressed
+	# Before the widgets see the key: Escape only brings the hidden interface back.
+	if interface_hidden and event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE \
+			and not (event.shift_pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+		if not event.echo:
+			set_interface_hidden(false)
+		get_viewport().set_input_as_handled()
+		return
+	if scrolling and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE \
+			and not event.pressed:
+		end_scroll()
+	elif scrolling and event is InputEventMouseMotion and not event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
+		end_scroll()  # the release got lost
 	if shift_kept and event is InputEventKey and event.keycode == KEY_SHIFT and not event.pressed:
 		cancel_mode()
 	if not drag.is_empty():
@@ -302,7 +422,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					_right(event)
 			MOUSE_BUTTON_MIDDLE:
-				panning = event.pressed
+				# During a box or line the pointer must not jump: the button drags the map instead.
+				if middle_scroll and event.pressed and not pressed and drag.is_empty():
+					_start_scroll(event.position)
+				else:
+					panning = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
 				if event.pressed:
 					_wheel(1, strength, event)
@@ -310,6 +434,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					_wheel(-1, strength, event)
 	elif event is InputEventMouseMotion:
+		if scrolling:
+			return
 		if panning and event.button_mask & MOUSE_BUTTON_MASK_MIDDLE:
 			follow_start = false
 			view.camera.drag(event.position - event.relative, event.position)
@@ -455,10 +581,8 @@ func _release(event: InputEventMouseButton) -> void:
 	var picked := -1
 	if boxing:
 		boxing = false
-		if state.is_own(press_unit) and (view.pick_own(at) == press_unit or Time.get_ticks_msec() - press_ms \
-				< LEEWAY_MS and absf(at.x - press_at.x) < LEEWAY_PX and absf(at.y - press_at.y) < LEEWAY_PX):
-			picked = press_unit
-		else:
+		picked = _leeway_unit(at)
+		if picked < 0:
 			var inside := view.own_in_rect(_rect(at), false)
 			if not inside.is_empty():
 				follow_start = false
@@ -484,9 +608,11 @@ func _same_type(event: InputEventMouseButton) -> void:
 
 # Neue Auswahl durch den Rangfilter von ZK.
 func _choose(wanted: Array, event: InputEventWithModifiers, group := false) -> void:
-	state.select(Selection.filtered(wanted, state.selected, func(id):
-		return Selection.rank(state.catalog.info(state.units[id]["defid"])),
-		event.ctrl_pressed, event.shift_pressed, event.alt_pressed, group))
+	state.select(_filtered(wanted, event.ctrl_pressed, event.shift_pressed, event.alt_pressed, group))
+
+func _filtered(wanted: Array, ctrl: bool, shift: bool, alt: bool, group: bool) -> Array:
+	return Selection.filtered(wanted, state.selected, func(id):
+		return Selection.rank(state.catalog.info(state.units[id]["defid"])), ctrl, shift, alt, group)
 
 func _on_screen() -> Array:
 	return view.own_in_rect(Rect2(Vector2.ZERO, get_viewport().get_visible_rect().size), false)
@@ -979,6 +1105,8 @@ func _cursor(at: Vector2) -> void:
 
 # Gehaltene Kameratasten (sonst der Bildschirmrand), Drehen und Hoehe.
 func _move_camera(delta: float) -> void:
+	if scrolling:
+		_pan((mouse - scroll_anchor) * SCROLL_SPEED * delta)
 	var pan := Vector2(_held("moveright") - _held("moveleft"), _held("moveback") - _held("moveforward"))
 	if pan == Vector2.ZERO:
 		pan = _edge()
@@ -997,7 +1125,7 @@ func _held(action: String) -> float:
 
 # Richtung, wenn der Zeiger am Fensterrand steht; nicht bei Texteingabe oder beim Ziehen der Karte.
 func _edge() -> Vector2:
-	if not hovering or panning or context() == "fokus":
+	if not hovering or panning or scrolling or context() == "fokus":
 		return Vector2.ZERO
 	var size := get_viewport().get_visible_rect().size
 	if not Rect2(Vector2.ZERO, size).has_point(mouse):

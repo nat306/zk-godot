@@ -6,6 +6,9 @@ const ZOOM_CLOSE := 420.0
 const START_BELOW := 0.52  # align(): screen position of the origin below the centre
 const AHEAD_MAX := 0.66    # align(): largest part of the reach to look ahead
 const START_LOWEST := 0.8   # align(): lowest screen position of the origin
+# Smoothing: after smooth_time seconds all but exp(-SETTLE) of a camera movement is done (frame rate independent).
+const SMOOTH_TIME := 0.3    # ZK camera_smoothcam.lua "camSpeed"
+const SETTLE := 3.6
 
 var terrain: Node3D = null  # height_at, ray_hit; ohne: Ebene y = 0
 var map_size := Vector2(8192, 8192)
@@ -18,6 +21,9 @@ var yaw_goal := 0.0
 var pitch_fixed := -1.0  # Grad; < 0: nach Abstand
 var lift := 0.0  # Blickpunkt ueber dem Boden (Bilder)
 var fixed := false  # Bilder: Kamera steht fest (set_view), update() aendert nichts
+var smooth_time := SMOOTH_TIME  # 0: the camera follows at once
+var glide_time := 0.0  # smooth time of a running restore(), until the player moves the camera
+var glide_left := 0.0
 
 func _ready() -> void:
 	fov = 45.0
@@ -48,7 +54,9 @@ func pitch_deg_at(at: float) -> float:
 func update(delta: float) -> void:
 	if fixed:
 		return
-	var weight := 1.0 - exp(-12.0 * delta) if delta > 0.0 else 1.0
+	var time := glide_time if glide_left > 0.0 else smooth_time
+	glide_left = maxf(glide_left - delta, 0.0)
+	var weight := 1.0 - exp(-SETTLE / time * delta) if delta > 0.0 and time > 0.0 else 1.0
 	# Nur waagerecht zum Ziel; die Hoehe folgt dem Boden (vorher zog focus_goal.y = 0 den Blick unter den Boden).
 	var flat := Vector3(focus.x, 0.0, focus.z).lerp(focus_goal, weight)
 	focus = Vector3(flat.x, focus.y, flat.z)
@@ -65,6 +73,7 @@ func update(delta: float) -> void:
 
 # Sofort setzen (ohne Nachlauf), fuer Bilder und Tests.
 func place(at: Vector3, dist: float, turn_deg: float, pitch: float) -> void:
+	glide_left = 0.0
 	focus_goal = Vector3(at.x, 0, at.z)
 	lift = at.y - _height(at.x, at.z) if at.y > _height(at.x, at.z) else 0.0
 	focus = Vector3(at.x, _height(at.x, at.z) + lift, at.z)
@@ -97,11 +106,37 @@ func describe() -> Dictionary:
 		"pitch_down_deg": snappedf(rad_to_deg(-asin(clampf(forward.y, -1.0, 1.0))), 0.1),
 		"fov_vertical_deg": fov}
 
+# What a saved camera position needs.
+func snapshot() -> Dictionary:
+	return {"focus": Vector2(focus_goal.x, focus_goal.z), "distance": distance_goal, "yaw": yaw_goal,
+		"pitch": pitch_fixed, "lift": lift}
+
+# Back to a snapshot(). seconds: duration of the movement, 0 jumps. Without zoom only the point changes.
+func restore(saved: Dictionary, seconds: float, with_zoom := true) -> void:
+	if fixed:
+		return
+	if with_zoom:
+		distance_goal = clampf(saved["distance"], ZOOM_MIN, zoom_max())
+		yaw_goal = saved["yaw"]
+		pitch_fixed = saved["pitch"]
+		lift = saved["lift"]
+	var at: Vector2 = saved["focus"]
+	focus_goal = _clamp_focus(Vector3(at.x, 0, at.y))
+	glide_time = seconds
+	glide_left = seconds * 2.0
+	if seconds <= 0.0:
+		distance = distance_goal
+		yaw = yaw_goal
+		focus = Vector3(focus_goal.x, _height(focus_goal.x, focus_goal.z) + lift, focus_goal.z)
+		update(0.0)
+
 func pan(offset: Vector2) -> void:
+	glide_left = 0.0
 	var turned := offset.rotated(-yaw)
 	focus_goal = _clamp_focus(focus_goal + Vector3(turned.x, 0, turned.y))
 
 func turn(radians: float) -> void:
+	glide_left = 0.0
 	yaw_goal += radians
 
 # Heading along direction (unit vector on the ground), looking ahead of origin so that origin appears
@@ -111,6 +146,7 @@ func turn(radians: float) -> void:
 func align(origin: Vector2, direction: Vector2, reach: float) -> void:
 	if fixed or direction.is_zero_approx():
 		return
+	glide_left = 0.0
 	yaw_goal = atan2(-direction.x, -direction.y)
 	var down := deg_to_rad(pitch_deg_at(distance_goal))
 	var slope := START_BELOW * tan(deg_to_rad(fov) / 2.0)
@@ -129,6 +165,7 @@ func align(origin: Vector2, direction: Vector2, reach: float) -> void:
 
 # Verschiebt so, dass der Bodenpunkt unter "from" nach "to" wandert (Ziehen, ohne Nachlauf).
 func drag(from: Vector2, to: Vector2) -> void:
+	glide_left = 0.0
 	var before = ground_point(from)
 	var now = ground_point(to)
 	if before != null and now != null:
@@ -137,6 +174,7 @@ func drag(from: Vector2, to: Vector2) -> void:
 		focus.z = focus_goal.z
 
 func zoom(factor: float, screen: Vector2) -> void:
+	glide_left = 0.0
 	pitch_fixed = -1.0
 	lift = 0.0
 	var wanted := clampf(distance_goal * factor, ZOOM_MIN, zoom_max())
@@ -149,6 +187,7 @@ func zoom(factor: float, screen: Vector2) -> void:
 	focus_goal = _clamp_focus(focus_goal)
 
 func approach(point: Vector3) -> void:
+	glide_left = 0.0
 	distance_goal = minf(distance_goal, ZOOM_CLOSE)
 	focus_goal = _clamp_focus(Vector3(point.x, 0, point.z))
 

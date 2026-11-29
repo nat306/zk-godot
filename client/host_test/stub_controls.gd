@@ -9,6 +9,28 @@ var where := "global"
 var calls: Array = []
 var settings: RefCounted = null
 
+var scrolling := false
+var interface_hidden := false
+
+func preselection() -> Array:
+	return []
+
+func highlight(ids: Array) -> void:
+	if not ids.is_empty():
+		calls.append(["highlight", ids])
+
+func set_camera_smoothness(_seconds: float) -> void:
+	pass
+
+func set_middle_scroll(_on: bool) -> void:
+	pass
+
+func set_confined(_on: bool) -> void:
+	pass
+
+func set_interface_hidden(on: bool) -> void:
+	interface_hidden = on
+
 func context() -> String:
 	return where
 

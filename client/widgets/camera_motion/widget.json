@@ -1,0 +1,11 @@
+{
+	"id": "camera_motion",
+	"api": 1,
+	"platz": "camera_motion",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [{"schluessel": "smoothness", "typ": "zahl", "standard": 0.3, "bereich": [0.0, 1.0, 0.05], "pfad": "Settings/Camera", "quelle": "godot"}, {"schluessel": "middle_scroll", "typ": "bool", "standard": false, "pfad": "Settings/Camera", "quelle": "godot"}],
+	"vorlage": {"dateien": ["LuaUI/Widgets/camera_smoothcam.lua", "LuaUI/Widgets/camera_smooth_move.lua"], "version": "v1.14.10.3"}
+}

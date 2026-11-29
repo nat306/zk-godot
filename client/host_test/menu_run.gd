@@ -33,6 +33,9 @@ class MouseSpy extends RefCounted:
 	func confine_mouse(on: bool) -> void:
 		calls.append(on)
 
+	func interface_hidden() -> bool:
+		return false
+
 var checks := 0
 var failed := false
 var finished := false  # a script error aborts without any check failing

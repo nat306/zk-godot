@@ -30,6 +30,7 @@ var camera: CameraRig
 var views := {}    # id -> UnitView
 var markers := {}  # id -> [OrderMarker]
 var rings := {}    # ausgewaehlte id -> Ring
+var highlights := {}  # pre-selected id -> ring (highlight())
 var effects: Effects
 var wrecks: Wrecks
 var lights: Lights
@@ -146,6 +147,14 @@ func update(delta: float) -> void:
 		var pulse: float = v.radius * 1.2 * marks * (1.0 + 0.03 * sin(clock * 5.0))
 		ring.scale = Vector3(pulse, 1, pulse)
 		ring.rotation.y = clock * 0.9
+	for id in highlights:
+		if not views.has(id):
+			continue
+		var v: Node3D = views[id]
+		var mark: Node3D = highlights[id]
+		mark.position = v.position + Vector3(0, 3.0, 0)
+		var size: float = v.radius * 1.42 * marks
+		mark.scale = Vector3(size, 1, size)
 	var heads := {}  # ein Zielring je Befehl
 	for id in markers:
 		var chosen: bool = id in state.selected
@@ -263,7 +272,32 @@ func _on_unit_removed(id: int) -> void:
 	if views.has(id):
 		views[id].queue_free()
 		views.erase(id)
+	if highlights.has(id):
+		highlights[id].queue_free()
+		highlights.erase(id)
 	_on_selection()
+
+# Pre-selection (ZK api_preselection.lua): a closed ring around each unit a click or the running selection box
+# would take, outside the turning ring of a selected unit. Rings are only built when the set changes.
+func highlight(ids: Array) -> void:
+	var wanted := {}
+	for id in ids:
+		wanted[id] = true
+	for id in highlights.keys():
+		if not wanted.has(id):
+			highlights[id].queue_free()
+			highlights.erase(id)
+	for id in ids:
+		if highlights.has(id) or not views.has(id):
+			continue
+		var color := Color(0.92, 1.0, 0.9) if state.is_own(id) else Color(1.0, 0.62, 0.5)
+		var mark := Node3D.new()
+		mark.add_child(Shapes.instance(Shapes.ring(1.0, 1.07, 1, 1.0), Shapes.glow(color * 1.35, 0.9)))
+		var size: float = views[id].radius * 1.42 * mark_scale()
+		mark.position = views[id].position + Vector3(0, 3.0, 0)
+		mark.scale = Vector3(size, 1, size)
+		add_child(mark)
+		highlights[id] = mark
 
 func _on_selection() -> void:
 	for id in rings.keys():
