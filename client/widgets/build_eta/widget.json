@@ -1,0 +1,14 @@
+{
+	"id": "build_eta",
+	"api": 1,
+	"platz": "build_eta",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_build_eta.lua"],
+		"version": "v1.14.10.3"
+	}
+}

@@ -388,7 +388,9 @@ func _process(delta: float) -> void:
 	view.ghost.show_placement(placement if placement.active() and row.is_empty() else null)
 	_show_line()
 	_show_jump()
-	view.reach.update_cursor(order, _ground(mouse) if order == "attack" else null, placement, meta_held())
+	var aiming := order == "attack"
+	view.reach.update_cursor(order, _ground(mouse) if aiming else null, placement, meta_held(),
+		view.pick(mouse) if aiming and hovering else -1)
 
 # Rahmen ziehen und Loslassen zaehlen auch ueber der Oberflaeche.
 func _input(event: InputEvent) -> void:

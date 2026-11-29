@@ -2,6 +2,8 @@ extends Control
 # Kachel (Befehl, Reiter, Einheitentyp): Symbol oder Modellbild, Anzahl, Kosten, Fortschritt, Lebensbalken.
 
 signal clicked(button: int, event: InputEventMouseButton)
+signal dragged(at: Vector2)  # the pointer moved with the left button held since the press on this tile
+signal released             # the left button was let go
 
 const Style := preload("res://widgets/shared/style.gd")
 const Health := preload("res://widgets/shared/health.gd")
@@ -38,6 +40,10 @@ func _gui_input(event: InputEvent) -> void:
 			and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 		accept_event()
 		clicked.emit(event.button_index, event)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		released.emit()
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		dragged.emit(get_global_transform() * event.position)
 
 func _draw() -> void:
 	var all := Rect2(Vector2.ZERO, size)

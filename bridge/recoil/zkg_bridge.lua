@@ -772,6 +772,16 @@ function weapon.unit(id, ud, fields)
   if aim then fields[#fields + 1] = field("aim", aim) end
 end
 
+-- Own and allied stockpiling units (ZK gui_build_eta.lua): progress of the next missile while one is wanted.
+function weapon.stockpile(id, ud, fields)
+  if not (ud and ud.customParams.stockpiletime) then return end
+  local _, wanted = Spring.GetUnitStockpile(id)
+  if wanted and wanted > 0 then
+    local progress = Spring.GetUnitRulesParam(id, "gadgetStockpile") or 0
+    fields[#fields + 1] = field("stockpile", string.format("%.4f", math.max(0, math.min(1, progress))))
+  end
+end
+
 function weapon.json(wd)
   local fields = { field("type", jsonStr(wd.type)), field("aoe", jsonNum(wd.damageAreaOfEffect or 0)) }
   local v = wd.visuals
@@ -1256,6 +1266,9 @@ local function unitJson(id, visibility, typed)
           field("build", string.format("%.3f", math.max(0, math.min(1, progress or 0)))),
         }))
       end
+    end
+    if (visibility == "own" or visibility == "ally") and not (build and build < 1) then
+      weapon.stockpile(id, ud, fields)
     end
     if visibility == "own" then
       if ud then weapon.unit(id, ud, fields) end

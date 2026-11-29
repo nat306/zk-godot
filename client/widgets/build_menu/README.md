@@ -6,7 +6,7 @@ Upper part of the command menu at the bottom left: tab bar, build grid with buil
 
 ## Template
 
-`LuaUI/Widgets/gui_chili_integral_menu.lua`, `LuaUI/Configs/zk_keys.lua` (Zero-K v1.14.10.3).
+`LuaUI/Widgets/gui_chili_integral_menu.lua`, `LuaUI/Widgets/api_draw_mouse_build.lua`, `LuaUI/Configs/zk_keys.lua` (Zero-K v1.14.10.3).
 
 ## Function
 
@@ -19,11 +19,13 @@ Inventory (in the team's archive, not in the repo): `docs/inventur/gruppe-3-bau-
 - Build tab: the grid keys take precedence over all others (including X, C, V, B, N: there the bottom row). A grid key without a button and Escape lead back to the commands; Escape also discards a running command line, target selection or placement (Shift+Escape and Ctrl+Shift+Escape belong to the [menu](../menu/README.md); Shift+Escape cancels as well but does not close the tab by itself). After building or cancelling, the menu shows the commands again; during placement the grid keys are inactive. Switching tabs does not cancel the placement. Right-clicking a button cancels it.
 - Factory: two rows of units. Click or key +1, Shift +5, Ctrl/Cmd +20 and Shift+Ctrl +100 (mouse only), Alt directly behind the running build (`behind`; only the first selected factory, with a repeat order at the front in all); right-click removes and ignores Alt. Slots without a button leave their key alone; A stays attack-move. In the factory tab, Escape belongs to the core (cancel target selection, otherwise clear the selection).
 - Factory, third row: build queue of all selected factories per type with the count, the running build first with its progress; from seven types on, «...» in the hint names the rest.
+- Dragging a build queue field shows its picture half transparent at the pointer with the count (ZK `api_draw_mouse_build.lua`), as long as the pointer is outside that field. Releasing changes nothing yet (see below).
 
 Rights: `zustand` (selection, catalog, queue), `absichten` (build, factory order, cancel), `bilder` (unit pictures: the Zero-K build picture if the foreign assets provide one, else the picture from the model; headless the short name). Keys: see `widget.json`; the grid keys live in context `menue` and take precedence over all others while a build tab is open. No settings.
 
 ## Deviation
 
+- The dragged icon names the count from two units on (the original from three). A queue change that rebuilds the queue fields ends the drag display.
 - Tabs and buttons without labels (own tab symbols, own style).
 - Alt in the factory follows Zero-K in the default setting ("Alt Inserts Behind"); there is no option to switch it off. Which factory is the first is determined by the selection order of the client, and unlike Zero-K the bridge passes the insertion first to `CommandNotify` (ADR 0011 W12).
 - Grid at most three rows (factory: two): entries below move into free slots; what does not fit is not shown.

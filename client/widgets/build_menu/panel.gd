@@ -10,6 +10,7 @@ const UiTheme := preload("res://widgets/shared/theme.gd")
 const Tile := preload("res://widgets/shared/tile.gd")
 const Card := preload("res://widgets/shared/card.gd")
 const Layout := preload("res://widgets/build_menu/layout.gd")
+const DragIcon := preload("res://widgets/build_menu/drag_icon.gd")
 
 var tab_tiles := {}    # Reiter ("" = Befehle) -> Tile
 var build_tiles := {}  # defid -> Tile
@@ -17,6 +18,7 @@ var queue_tiles: Array = []  # Bauschlange der Fabrik von links
 var tabs: Card
 var grid: Card
 var signature := ""
+var drag := DragIcon.new()  # ZK api_draw_mouse_build.lua: follows the pointer while a queue tile is dragged
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -28,6 +30,7 @@ func _init() -> void:
 	grid = Card.new(Rect2(Vector2(0, top), UiTheme.MENU_GRID))
 	add_child(tabs)
 	add_child(grid)
+	add_child(drag)
 
 # Unten links; der Befehlsteil liegt in derselben Hoehe wie das Raster.
 func place() -> void:
@@ -64,6 +67,7 @@ func _fill(tile: Control, entry: Dictionary) -> void:
 	tile.tooltip_text = entry["tip"]
 
 func _rebuild(bar: Array, factory: bool, cells: Dictionary, queue: Array) -> void:
+	drag.drop()  # the dragged tile goes away, its release would never arrive
 	tabs.clear()
 	grid.clear()
 	tab_tiles.clear()
@@ -99,6 +103,8 @@ func _rebuild(bar: Array, factory: bool, cells: Dictionary, queue: Array) -> voi
 			var tile := Tile.new(cell_size)
 			tile.position = pad + Vector2(i, Layout.QUEUE_ROW) * step
 			tile.mouse_default_cursor_shape = Control.CURSOR_ARROW  # nur Anzeige
+			tile.dragged.connect(func(at): drag.follow(tile, at))
+			tile.released.connect(drag.drop)
 			grid.add_child(tile)
 			queue_tiles.append(tile)
 

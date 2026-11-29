@@ -290,6 +290,9 @@ static func parse_unit(u) -> Dictionary:
 	for key in ["hp", "build"]:
 		if _is_number(u.get(key)):
 			out[key] = clampf(u[key], 0.0, 1.0)
+	# Progress of the missile being stockpiled, only reported while one is wanted (own and allied units).
+	if _is_number(u.get("stockpile")) and visibility in ["own", "ally"]:
+		out["stockpile"] = clampf(u["stockpile"], 0.0, 1.0)
 	if u.get("jumps") is Array and visibility == "own":
 		var jumps: Array = u["jumps"].filter(func(j):
 			return j is Array and j.size() == 2 and _is_number(j[0]) and _is_number(j[1]))

@@ -60,6 +60,7 @@ The bridge passes on only what the player would also see in the Zero-K window. S
 | `team` | yes | yes | -1 | never |
 | `hp` | yes | yes, except if the unit type hides damage (then the field is missing) | no | never |
 | `build` | yes | yes | no | never |
+| `stockpile` | yes | never | never | never |
 | `queue`, `producing` | own only | no | no | never |
 | Runtime sensor values (unit `sensors`) | yes, only deviations from the catalog | never | never | never |
 | Sight grid (`snapshot.sight`) | sight, radar and jammer of the own alliance | – | – | enemy coverage never |
@@ -236,6 +237,7 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 | --- | --- |
 | `hp` | health fraction 0..1, two decimal places |
 | `build` | build progress 0..1, only while under construction |
+| `stockpile` | own and allied stockpiling units (`customParams.stockpiletime`) while finished and a missile is wanted (`GetUnitStockpile` queued > 0): progress 0..1 of the next one (rules param `gadgetStockpile`), four decimal places |
 | `queue` | own factories only: `{def, count}` in order, identical neighbours combined |
 | `producing` | own factories only with a running build: `{def, build}` |
 | `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |
