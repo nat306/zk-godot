@@ -18,14 +18,14 @@ export LC_ALL
 umask 077
 
 # --- feste Orte und gebundener Stand ---
-# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot e86882ccc1e68bd6a6a9f9d33a3d5fa796d84c60,
+# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 0478f217c00bc8399ea663e29cc53e5258bd2db9,
 # Protokoll v7), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
 # aus launcher/macos/paket.py.
 # CONTENT_SUM: SHA-256 of content.json beside this file (launcher/content.json of the commit of this file).
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
-PAKET_SUM=1b4f34eb1b454911c5fceabe7a60ecf707ea9c378357edcf169ba7b75fee8680
+PAKET_SUM=ee2864ba37f78f07ff7d195a46d3638238f03cb43ad7d857bbf81f11fdaa2444
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
 CONTENT_SUM=cba8b6e564e5c7466c8544911ecb000edea878e3783ea6c19d676aaaef001a22
 GODOT_TEAM=6K46PWY5DM
