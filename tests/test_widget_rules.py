@@ -951,6 +951,14 @@ def test_counterexamples():
     assert {r for r, _ in BAD} == {"W%d" % i for i in range(1, 13)}
 
 
+def test_repo_behind():
+    """The repo itself lets exactly one pair of actions share a key; a further pair needs a change here."""
+    with open(os.path.join(ROOT, "client", "widgets", "host", "keys.gd"), encoding="utf-8") as handle:
+        blocks = re.findall(r"^const BEHIND := \{([^}]*)\}", handle.read(), re.M)
+    assert [b.strip().rstrip(",") for b in blocks] == ['"orders.state_firestate": "build_menu.tab_units"'], \
+        "BEHIND of host/keys.gd must name exactly orders.state_firestate / build_menu.tab_units: %s" % blocks
+
+
 def main(argv):
     root = ROOT
     if argv[:1] == ["--root"] and len(argv) == 2:
@@ -960,6 +968,8 @@ def main(argv):
         return 2
     test_allowed()
     test_counterexamples()
+    if root == ROOT:
+        test_repo_behind()
     print("ok Selbsttest: %d erlaubte Faelle, %d Gegenbeispiele fuer W1-W12" % (len(ALLOWED), len(BAD)))
     checker = Checker(root)
     found = checker.run()

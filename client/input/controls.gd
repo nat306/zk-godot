@@ -45,7 +45,7 @@ const RECT_ORDERS := ["setfirezone"]
 # Commands whose ZK widget discards a half-made entry on a right press: cancelling sends it with "right".
 const DISCARD_ORDERS := ["setferry"]
 # Keys shared by several commands (zk_keys.lua): the first one the selection offers starts.
-const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "placebeacon", "oneclickwep"],  # D
+const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "oneclickwep", "placebeacon"],  # D
 	"settargetcircle": ["settargetcircle", "resurrect"]}  # T
 # Catalog commands of a shared key that act at once instead of starting a target selection.
 const INSTANT_ORDERS := ["oneclickwep"]

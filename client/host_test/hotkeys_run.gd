@@ -14,7 +14,7 @@ const BUILDER := 2
 # action name -> [command id, type]
 const COMMANDS := {
 	"manualfire": [105, "icon_unit_or_map"], "airmanualfire": [38521, "icon_unit_or_map"],
-	"oneclickwep": [35000, "icon"], "stopproduction": [13954, "icon"], "wait": [5, "icon"],
+	"oneclickwep": [35000, "icon"], "placebeacon": [35170, "icon_map"], "stopproduction": [13954, "icon"], "wait": [5, "icon"],
 	"areaattack": [21, "icon_area"], "areaterramex": [39751, "icon_area"], "globalbuildcancel": [38101, "icon_area"],
 	"firestate": [45, "icon_mode"], "pushpull": [35666, "icon_mode"], "wantonoff": [35670, "icon_mode"],
 }
@@ -197,7 +197,14 @@ func _instant_checks() -> void:
 	_check(got.is_empty() and controls.order == "manualfire", "D: manual fire comes first %s %s" % [got, controls.order])
 	await _offer(["airmanualfire", "oneclickwep"])
 	await _press("D")
-	_check(controls.order == "airmanualfire", "D: a target command comes before the special weapon")
+	_check(controls.order == "airmanualfire", "D: air manual fire comes before the special weapon")
+	await _offer(["placebeacon", "oneclickwep"])
+	await _sends("D", "oneclickwep", "the special weapon comes before the beacon")
+	_check(controls.order == "", "... no beacon placement started: %s" % controls.order)
+	await _offer(["placebeacon", "oneclickwep!"])
+	got = await _press("D")
+	_check(got.is_empty() and controls.order == "placebeacon",
+		"D: the beacon follows a disabled special weapon %s %s" % [got, controls.order])
 	await _offer(["stopproduction"])
 	await _sends("Ctrl+S", "stopproduction", "stop production")
 	_check(world.selected == [FIGHTER], "... the selection stays %s" % [world.selected])

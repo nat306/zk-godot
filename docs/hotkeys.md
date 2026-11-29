@@ -9,7 +9,7 @@ Status: **same** (was already there), **added** / **changed** (this package), **
 | Zero-K action | Key | Status | Behaviour in the client |
 | --- | --- | --- | --- |
 | `buildfacing inc` / `dec` | Any+Insert / Any+Delete | changed | before only without modifiers, now with any (while placing) |
-| `oneclickwep` | D | added | acts at once; the target commands on D (manual fire, air manual fire, beacon) come first. No ability number is sent |
+| `oneclickwep` | D | added | acts at once; order on D as in Zero-K: manual fire, air manual fire, this one, beacon. No ability number is sent |
 | `stopproduction` | Ctrl+S | added | wins over the selection key `uikey4` when the selection offers it (a greyed out command is not sent, the selection key acts then) |
 | `wait` | Ctrl+W | added | also with Shift (append); the button stays hidden as in Zero-K |
 | `areaattack` | Alt+A | added | starts the target selection (circle) |
