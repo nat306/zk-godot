@@ -2219,6 +2219,36 @@ class AssetList(unittest.TestCase):
                    if not any(path == p or path.startswith(p + "/") for p in listed)}
         self.assertEqual(missing, {}, "read by client/ but not in PROGRAMM or DATEN of paket.py")
 
+    def test_every_recorded_asset_is_listed(self):
+        # everything HERKUNFT.csv records, except the inputs of the converters, which the client never reads
+        sources = tuple("assets-extern/original/zero-k-v1.14.10.3/%s/" % d
+                        for d in ("objects3d", "unittextures", "units"))
+        with open(os.path.join(REPO, "assets-extern", "HERKUNFT.csv"), encoding="utf-8", newline="") as f:
+            recorded = ["assets-extern/" + row["pfad"] for row in csv.DictReader(f)]
+        self.assertTrue(recorded)
+        listed = paket.PROGRAMM + paket.DATEN
+        self.assertEqual([path for path in recorded if not path.startswith(sources)
+                          and not any(path == p or path.startswith(p + "/") for p in listed)], [])
+
+    def test_unit_sounds_travel_in_the_package(self):
+        # manifest, files and origin list of the packaged commit; newer than the installed test setup
+        prog = paket.programm(REPO)
+        sounds = json.loads(prog["assets-extern/manifest.json"]).get("sounds", {})
+        self.assertTrue(sounds.get("files"))
+        bound = prog["paket.sha256"].decode().splitlines()
+        origin = {row["pfad"]: row["sha256"] for row in
+                  csv.DictReader(io.StringIO(prog["assets-extern/HERKUNFT.csv"].decode(), newline=""))}
+        for name, file in sounds["files"].items():
+            path = sounds["dir"] + file
+            with self.subTest(sound=name):
+                self.assertIn("assets-extern/" + path, prog)
+                summe = hashlib.sha256(prog["assets-extern/" + path]).hexdigest()
+                self.assertEqual(origin.get(path), summe)
+                self.assertIn("%s  assets-extern/%s" % (summe, path), bound)
+        for widget in ("attack_warning", "nuke_warning", "noises"):
+            self.assertIn("client/widgets/%s/widget.gd" % widget, prog)
+        self.assertNotIn("/sounds/", prog["daten.sha256"].decode())
+
     def test_wreck_models_travel_in_the_package(self):
         # newer than the installed test setup: listed in daten.sha256 they would stop the start on the Mac
         prog = paket.programm(REPO)

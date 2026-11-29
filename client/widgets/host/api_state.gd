@@ -13,6 +13,8 @@ signal unit_changed(id: int)
 signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
 signal events_received(events: Array)
+signal units_damaged(hits: Array)
+signal order_sent(build: bool)
 signal selection_changed
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)
@@ -37,6 +39,10 @@ var result: String:
 	get: return _world.result
 var paused: bool:
 	get: return _world.paused
+var nuke_warning: bool:
+	get: return _world.nuke_warning
+var double_click_ms: int:  # engine DoubleClickTime of the player, -1: not reported
+	get: return _world.double_click_ms
 var spectator: bool:
 	get: return _world.spectator
 var chat: Array:
@@ -69,6 +75,8 @@ func _init(world: RefCounted) -> void:
 	_link("unit_removed", func(id): unit_removed.emit(id))
 	_link("unit_destroyed", func(position): unit_destroyed.emit(position))
 	_link("events_received", func(events): events_received.emit(events.duplicate(true)))
+	_link("units_damaged", func(hits): units_damaged.emit(hits.duplicate(true)))
+	_link("order_sent", func(build): order_sent.emit(build))
 	_link("selection_changed", func(): selection_changed.emit())
 	_link("orders_changed", func(unit): orders_changed.emit(unit))
 	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))

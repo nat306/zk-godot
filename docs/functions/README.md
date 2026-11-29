@@ -60,6 +60,7 @@ The check script holds fixed lists, so that changes show up in review:
 - ZKG-115 (menu bar) was merged after that check; no row takes a status from it.
 - Line formation rows (`G1-001` to `G1-015` of Custom Formations, `G0-A-021`, `-050`, `-052`, `-055`, `-074`, `-077`, `-079`) were compared again on the ZKG-119 branch (main `7ade937` merged) with `client/formation_test.gd`: headless with a mock bridge, not the real engine.
 - Target command rows (`G0-A-014`, `-025`, `-052`, `-074`, `-079`, `G0-027`, `G0-028`, `G6-017`) were compared on the ZKG-130 branch with `client/targets_test.gd`: headless with a mock bridge. `tests/couple_run.py targets` (headless real engine, ZKG-130) additionally covers jump, load and unload, manual fire on the ground and from the air, area reclaim, area resurrect and area mex; area guard and set target did not run on the real engine.
+- Warning rows (`G8-002`, `G8-006`, `G8-009`) were rebuilt in ZKG-186 as the widgets `nuke_warning`, `noises` and `attack_warning`, compared with the Zero-K files of the installed game and checked with `tests/test_warnings.py`: headless client without a bridge, not the real engine.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
 
@@ -97,10 +98,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 40 | 87 | 0 |
+| G3 to G8 | 127 | 0 | 43 | 84 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **242** | **300** | **19** |
+| **Total** | **575** | **14** | **245** | **297** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

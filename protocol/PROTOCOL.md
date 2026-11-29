@@ -157,6 +157,8 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 {"protocol_version":8,"msg":"game","frame":40210,"phase":"over","paused":false,"speed":1.0,"winners":[0],"result":"won"}
 ```
 
+`nuke_warning` (optional, only `true`): Zero-K announces a launched nuclear missile (game rules parameter `recentNukeLaunch`), for any team and without saying whose, from where or when it hits; missing otherwise.
+
 `phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
 
 `havens` (optional): the retreat zones, `{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}`. `radius` in elmos (Zero-K `retreatZoneRadius`), `pos` is `[x, z]` on the map, at most 64 zones: those of the own alliance, for a spectator those of all teams, as Zero-K keeps them in team rules params (`LuaRules/Gadgets/cmd_retreat.lua`, Zero-K v1.14.10.3). Missing: no zone. The bridge sends `game` again whenever the zones change. A zone is placed, and removed by placing inside it, with the widget command `sethaven` (ID 10001) of `command_descs` through `cmd`.
@@ -292,6 +294,8 @@ Optional `features` (new optional field, no version change): wrecks, and debris 
 ```
 
 Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not delivered later. Not every weapon triggers events [open].
+
+`damaged` (optional): units of the own team of the bridge that took damage since the previous message, what the Zero-K widgets learn from `UnitDamaged`: `{"unit":312,"def":"shieldraid","pos":[1200.0,60.0,3100.0],"damage":42.5,"hp":0.8}`. One entry per unit with its largest damage and its latest type, position and health fraction `hp` (optional); at most 64 entries, a commander displaces another unit. Paralysis counts as damage. Nothing about the attacker. Never sent for spectators (they have no own team). A message may carry only `damaged` with an empty `events` list.
 
 ### `command_descs`
 

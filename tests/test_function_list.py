@@ -248,6 +248,9 @@ for _evidence, _rows in {
     "Test: tests/test_build_helpers.py::test_build_eta": "G3-021",
     "Test: tests/test_build_helpers.py::test_antinuke_coverage": "G6-014",
     "Test: tests/test_build_helpers.py::test_missile_silo_range": "G6-015",
+    "Test: tests/test_warnings.py::test_attack_warning": "G8-009",
+    "Test: tests/test_warnings.py::test_nuke_warning": "G8-002",
+    "Test: tests/test_warnings.py::test_noises": "G8-006",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
@@ -261,7 +264,7 @@ APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/
 APPROVED = ids("G9", "17-34 37")
 
 # Rows the inventory proposes to drop (or to ask about) without a user decision.
-ASKED = ids("G0", "99-103") | ids("G1", "93-96") | {"G4-016", "G6-025", "G8-005", "G8-006", "G8-008", "G8-010"}
+ASKED = ids("G0", "99-103") | ids("G1", "93-96") | {"G4-016", "G6-025", "G8-005", "G8-008", "G8-010"}
 
 
 def read(path):
