@@ -1257,6 +1257,38 @@ class Inhalt(Base):
                 self.python_refuses()
                 self.differs("units/a.lua: pool file ", reason, "code 1")
 
+    def test_pool_file_cut_extended_or_wrong_gzip_trailer(self):
+        # ZKG-171: the unpacked bytes are right in several of these, only the gzip file itself is not
+        path = pool_path(self.zk, b"unit a")
+        packed = gzip.compress(b"unit a")
+        cases = [("cut %d" % n, packed[:-n]) for n in range(1, 10)]  # trailer: CRC32 and length, 4 bytes each
+        cases += [("wrong " + name, packed[:at] + bytes([packed[at] ^ 1]) + packed[at + 1:])
+                  for name, at in (("CRC32", -8), ("length", -1))]
+        cases += [("appended " + name, packed + tail) for name, tail in
+                  (("byte", b"x"), ("text", b"x" * 40), ("header", packed[:10]), ("cut member", packed[:-8]))]
+        mode = os.stat(self.daten).st_mode
+
+        def clear():  # a wrongly accepted case starts the game; the next case must not see its traces
+            shutil.rmtree(self.daten)
+            os.mkdir(self.daten)
+            os.chmod(self.daten, mode)
+            for log in ("godot.json", "spring.json"):
+                if os.path.exists(self.T + "/fake/" + log):
+                    os.remove(self.T + "/fake/" + log)
+
+        for name, data in cases:
+            with self.subTest(name):
+                clear()
+                with open(path, "wb") as f:
+                    f.write(data)
+                self.python_refuses()
+                self.differs("units/a.lua: pool file ", "not readable", "code 1")
+        with self.subTest("appended zero bytes"):  # Python's gzip accepts this padding, the start file does not
+            clear()
+            with open(path, "wb") as f:
+                f.write(packed + bytes(16))
+            self.differs("units/a.lua: pool file ", "not readable", "code 1")
+
     def test_size_in_the_index_differs(self):
         for error in (1, -1):
             with self.subTest(error):
@@ -1276,6 +1308,8 @@ class Inhalt(Base):
     def test_broken_index_with_expected_checksum(self):
         good = gzip.compress(b"\x01a" + hashlib.md5(b"").digest() + bytes(8))
         for raw, reason in ((b"no gzip", "index not readable"), (good[:-6], "index not readable"),
+                            (good[:-8], "index not readable"),
+                            (good[:-8] + bytes([good[-8] ^ 1]) + good[-7:], "index not readable"),
                             (gzip.compress(b""), "index not readable"), (gzip.compress(b"\x05ab"), "index cut off"),
                             (gzip.compress(bytes(16 * 1024 * 1024 + 1)), "index not readable")):
             with self.subTest(reason=reason, size=len(raw)):

@@ -319,7 +319,7 @@ my ($index, $pool) = @ARGV;
 sub bad { print "$_[0]\n"; exit 1 }
 sub unpack_to {
   my ($path, $limit, $take) = @_;
-  my $z = IO::Uncompress::Gunzip->new($path, MultiStream => 1, Transparent => 0) or return;
+  my $z = IO::Uncompress::Gunzip->new($path, MultiStream => 1, Transparent => 0, Strict => 1) or return;
   my ($block, $length, $n) = ("", 0, 0);
   while ($length <= $limit && ($n = $z->read($block, 1 << 20)) > 0) { $take->($block); $length += $n }
   return $n < 0 ? undef : $length;
