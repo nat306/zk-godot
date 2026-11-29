@@ -1,4 +1,4 @@
--- ZKG Bridge (Protokoll v6, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v7, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
 -- command_descs, status, error; nimmt command, select und group fuer eigene Einheiten an, dazu commander und
 -- startpos vor Spielbeginn, pause und das Lebenszeichen afk. Nur LuaUI,
@@ -20,7 +20,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 6
+local PROTOCOL_VERSION = 7
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -45,18 +45,18 @@ local MAX_EVENTS = 256                -- Ereignisse je Nachricht
 local MAX_PARAMS = 8                  -- Parameter je cmd
 local MAX_DESCS = 128                 -- Eintraege je command_descs
 local MAX_TEXT = 256                  -- Bytes je Name, Tooltip, Zustandstext
-local SIGHT_INTERVAL = 0.25           -- Sichtgitter: hoechstens ein Durchgang und eine Meldung je Intervall
-local SAMPLE_BUDGET = 0.001           -- Sekunden Abtastzeit je Update: Sensoren und Sichtgitter zusammen
-local SENSOR_BUDGET = 0.0002          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
-local SENSOR_INTERVAL = 1.0           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
-local SENSOR_REPORT = 10              -- Messzeile ins infolog nach so vielen Runden je Verbindung
--- Grouped in tables: Lua allows at most 200 locals in the main chunk (tests/test_lua_load.py compiles the file).
-local SIGHT_GRID = {
-  MIN_CELL = 64,   -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
-  MAX_CELLS = 128, -- bei dem keine Achse mehr Zellen hat
-  REPORT = 40,     -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+-- Tuning of the sight grid and sensor sampling. One table: the main chunk is limited to 200 locals.
+local Tuning = {
+  SIGHT_INTERVAL = 0.25,           -- Sichtgitter: hoechstens ein Durchgang und eine Meldung je Intervall
+  SAMPLE_BUDGET = 0.001,           -- Sekunden Abtastzeit je Update: Sensoren und Sichtgitter zusammen
+  SENSOR_BUDGET = 0.0002,          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
+  SENSOR_INTERVAL = 1.0,           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
+  SENSOR_REPORT = 10,              -- Messzeile ins infolog nach so vielen Runden je Verbindung
+  SIGHT_MIN_CELL = 64,             -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
+  SIGHT_MAX_CELLS = 128,           -- bei dem keine Achse mehr Zellen hat
+  SIGHT_REPORT = 40,               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+  SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
 }
-local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 local DEFAULT_COMMANDER = "dyntrainer_strike" -- DEFAULT_UNIT in LuaRules/Configs/start_setup.lua
 local START_CHOOSE = 2                -- startPosType: die Spieler waehlen ihre Startposition
@@ -91,7 +91,7 @@ local events, eventMuzzles, eventsDropped = {}, {}, 0
 -- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
 local function newSight()
   return { rows = {}, sent = nil, row = nil, passes = 0, time = 0, longest = 0,
-           sincePass = SIGHT_INTERVAL, sinceSend = SIGHT_INTERVAL }
+           sincePass = Tuning.SIGHT_INTERVAL, sinceSend = Tuning.SIGHT_INTERVAL }
 end
 local sight = newSight()
 
@@ -99,7 +99,7 @@ local sight = newSight()
 -- values je Einheit die Abweichung vom Katalog ({def, json}); queue ist die laufende Runde (nil: keine
 -- laeuft), found ihr Ergebnis.
 local function newSensing()
-  return { allied = {}, values = {}, queue = nil, found = nil, index = 1, wait = SENSOR_INTERVAL,
+  return { allied = {}, values = {}, queue = nil, found = nil, index = 1, wait = Tuning.SENSOR_INTERVAL,
            passes = 0, units = 0, time = 0, longest = 0, together = 0 }
 end
 local sensing = newSensing()
@@ -336,8 +336,8 @@ end
 ---------------------------------------------------------------------------
 
 local function sightGrid()
-  local cell = SIGHT_GRID.MIN_CELL
-  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_GRID.MAX_CELLS do cell = cell + 32 end
+  local cell = Tuning.SIGHT_MIN_CELL
+  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * Tuning.SIGHT_MAX_CELLS do cell = cell + 32 end
   return cell, math.ceil(Game.mapSizeX / cell), math.ceil(Game.mapSizeZ / cell)
 end
 
@@ -353,13 +353,13 @@ local function sightRow(row, allyTeam, cell, cols)
     local value = (los and 1 or 0) + (radar and 2 or 0) + (jammer and 4 or 0)
     if first then
       local index = 8 * first + value + 1
-      chars[#chars + 1] = SIGHT_CHARS:sub(index, index)
+      chars[#chars + 1] = Tuning.SIGHT_CHARS:sub(index, index)
       first = nil
     else
       first = value
     end
   end
-  if first then chars[#chars + 1] = SIGHT_CHARS:sub(8 * first + 1, 8 * first + 1) end
+  if first then chars[#chars + 1] = Tuning.SIGHT_CHARS:sub(8 * first + 1, 8 * first + 1) end
   return table.concat(chars)
 end
 
@@ -373,7 +373,7 @@ local function sampleSight(dt, budget)
   sight.sincePass = sight.sincePass + dt
   sight.sinceSend = sight.sinceSend + dt
   if not sight.row then
-    if sight.sincePass < SIGHT_INTERVAL then return 0 end
+    if sight.sincePass < Tuning.SIGHT_INTERVAL then return 0 end
     sight.row, sight.sincePass = 0, 0
   end
   local cell, cols, rows = sightGrid()
@@ -387,7 +387,7 @@ local function sampleSight(dt, budget)
   sight.time, sight.longest = sight.time + used, math.max(sight.longest, used)
   if sight.row >= rows then
     sight.row, sight.passes = nil, sight.passes + 1
-    if sight.passes == SIGHT_GRID.REPORT then
+    if sight.passes == Tuning.SIGHT_REPORT then
       Spring.Echo(string.format(
         "ZKG Bridge: Sichtgitter %dx%d, Zelle %d: %.2f ms je Durchgang, laengstes Update %.2f ms",
         cols, rows, cell, 1000 * sight.time / sight.passes, 1000 * sight.longest))
@@ -399,7 +399,7 @@ end
 -- Feld sight des naechsten Snapshots oder nil: erst das volle Gitter, dann nur geaenderte Zeilen.
 -- Verglichen wird mit dem zuletzt Eingereihten: ein ausgelassener Snapshot verschiebt die Differenz nur.
 local function takeSight()
-  if sight.sinceSend < SIGHT_INTERVAL or (not sight.sent and sight.passes == 0) then return nil end
+  if sight.sinceSend < Tuning.SIGHT_INTERVAL or (not sight.sent and sight.passes == 0) then return nil end
   local full, sent, changed = not sight.sent, sight.sent or {}, {}
   for i, text in ipairs(sight.rows) do
     if sent[i] ~= text then
@@ -908,12 +908,12 @@ local function sensorDeviation(id)
   return { def = name, json = jsonObj(fields) }
 end
 
--- Zeitgeteilt wie das Sichtgitter. Die naechste Runde beginnt fruehestens SENSOR_INTERVAL nach dem Ende
+-- Zeitgeteilt wie das Sichtgitter. Die naechste Runde beginnt fruehestens Tuning.SENSOR_INTERVAL nach dem Ende
 -- der vorigen: so wird keine Einheit oefter als einmal je Intervall abgefragt. Liefert die Zeit.
 local function sampleSensors(dt)
   if not sensing.queue then
     sensing.wait = sensing.wait + dt
-    if sensing.wait < SENSOR_INTERVAL or #sensing.allied == 0 then return 0 end
+    if sensing.wait < Tuning.SENSOR_INTERVAL or #sensing.allied == 0 then return 0 end
     sensing.queue, sensing.index, sensing.found = sensing.allied, 1, {}
   end
   local clock = Spring.GetTimerMicros or Spring.GetTimer
@@ -924,11 +924,11 @@ local function sampleSensors(dt)
     sensing.values[id], sensing.found[id] = entry, entry
     sensing.index, done = sensing.index + 1, done + 1
     used = Spring.DiffTimers(clock(), started, false, Spring.GetTimerMicros and true or false)
-  until sensing.index > #sensing.queue or used + used / done > SENSOR_BUDGET
+  until sensing.index > #sensing.queue or used + used / done > Tuning.SENSOR_BUDGET
   sensing.time, sensing.longest = sensing.time + used, math.max(sensing.longest, used)
   if sensing.index > #sensing.queue then
     sensing.passes, sensing.units = sensing.passes + 1, sensing.units + #sensing.queue
-    if sensing.passes == SENSOR_REPORT then
+    if sensing.passes == Tuning.SENSOR_REPORT then
       local deviating = 0
       for _ in pairs(sensing.found) do deviating = deviating + 1 end
       Spring.Echo(string.format(
@@ -1937,7 +1937,7 @@ for name, value in pairs(CMDTYPE or {}) do
 end
 
 -- Engine- und Widgettexte: Farbcodes raus, nur gueltiges UTF-8, hoechstens MAX_TEXT Bytes.
-local function cleanText(s)
+local function cleanText(s, limit)
   s = tostring(s or ""):gsub("\255...", ""):gsub("\254........", ""):gsub("\008", "")
   local parts, size, i = {}, 0, 1
   while i <= #s do
@@ -1949,7 +1949,7 @@ local function cleanText(s)
       if not c or c < 128 or c > 191 then n = nil; break end
     end
     local part = n and s:sub(i, i + n - 1) or "?"
-    if size + #part > MAX_TEXT then break end
+    if size + #part > (limit or MAX_TEXT) then break end
     parts[#parts + 1] = part
     size = size + #part
     i = i + (n or 1)
@@ -2727,6 +2727,109 @@ local function handleAfk()
   Spring.SendLuaRulesMsg("AFK" .. now)
 end
 
+---------------------------------------------------------------------------
+-- Chat and game messages (G7-008)
+---------------------------------------------------------------------------
+
+-- BEGIN CHAT (tests/test_chat.py runs this block with plain Lua 5.1)
+-- MAX: bytes of an outgoing chat text, where the engine cuts too (measured headless, also inside a character).
+-- JOIN: zero width space (U+200B). The engine drops everything from "//" on in a command (Recoil Action.cpp,
+-- Action::Action), so it goes between two adjacent slashes of outgoing text; received lines lose it again.
+-- IGNORED and INFO are the lists of gui_chili_proconsole_test.lua (v1.14.10.3):
+-- console lines it hides, and engine lines it treats as chat information.
+local Chat = {
+  MAX = 127,
+  JOIN = "\226\128\139",
+  KINDS = {
+    player_to_allies = "allies", spec_to_allies = "allies", replay_spec_to_allies = "allies",
+    player_to_specs = "spectators", spec_to_specs = "spectators", replay_spec_to_specs = "spectators",
+    player_to_everyone = "all", spec_to_everyone = "all", replay_spec_to_everyone = "all",
+    player_to_player_received = "private", player_to_player_sent = "private",
+    autohost = "host", game_message = "game", game_priority_message = "game", other = "console",
+  },
+  IGNORED = { "Error: OpenGL: source", "added point", "LuaMenuServerMessage", "GroundDetail set to" },
+  INFO = { "Speed set to", "following", "Connection attempted", "exited", "is no more", "paused the game",
+           "Sync error for", "Cheating is", "GodModeAction", "GlobalLosActionExecutor", "Everything-for-free",
+           "resigned" },
+}
+
+local function contains(text, list)
+  for _, part in ipairs(list) do
+    if text:find(part, 1, true) then return true end
+  end
+  return false
+end
+
+-- One line of plain text: no colour codes, control characters, line or direction overrides.
+function Chat.plain(text, limit)
+  text = cleanText(text, limit)
+  text = text:gsub("[%z\1-\31\127]", " "):gsub("\194[\128-\159]", " ")
+  text = text:gsub("\226\128[\168-\174]", " "):gsub("\226\129[\166-\169]", " ")
+  return text
+end
+
+-- Chat text of the client as the engine may get it: one line, never starting like a command ("/..."), and in
+-- the channel "all" never redirected by the engine's prefixes "a:" and "s:", with Chat.JOIN inside "//".
+-- nil and a reason: nothing left to say, or too long with the joiners (never cut silently).
+function Chat.outgoing(channel, text)
+  text = Chat.plain(text, Chat.MAX):gsub("^[ /]+", ""):gsub(" +$", "")
+  if text == "" then return nil, "empty text" end
+  text = text:gsub("//+", function(run) return ("/" .. Chat.JOIN):rep(#run - 1) .. "/" end)
+  if #text > Chat.MAX then return nil, "text with // too long" end
+  if channel == "allies" then return "say a:" .. text end
+  return "say " .. text:gsub("^([aAsS]):", "%1 :")
+end
+
+function Chat.handle(msg)
+  if (msg.channel ~= "all" and msg.channel ~= "allies") or type(msg.text) ~= "string" then
+    return sendError("bad_param", "say: channel all oder allies und text als Zeichenkette")
+  end
+  local command, reason = Chat.outgoing(msg.channel, msg.text)
+  if not command then return sendError("bad_param", "say: " .. reason) end
+  Spring.SendCommands(command)
+end
+
+-- chat line of a message prepared by LuaUI/chat_preprocess.lua (mute and ignore are applied before), or nil
+-- for lines the player does not see in Zero-K and for the bridge's own log lines.
+function Chat.line(msg)
+  local kind = Chat.KINDS[msg.msgtype]
+  local text = msg.text
+  if not kind or type(text) ~= "string" then return nil end
+  if kind == "console" then
+    if text:find("ZKG Bridge", 1, true) then return nil end  -- own log lines, never a player's chat
+    if contains(text, Chat.IGNORED) then return nil end
+    if contains(text, Chat.INFO) or (text:find("left the game", 1, true) and text:find("Player", 1, true)) then
+      kind = "game"
+    end
+  end
+  local name
+  if msg.playername and msg.argument and msg.msgtype ~= "player_to_player_sent" then
+    name, text = Chat.plain(msg.playername), msg.argument
+  elseif kind == "host" then
+    text = msg.argument or text
+  end
+  text = Chat.plain(text)
+  local joined
+  repeat text, joined = text:gsub("/" .. Chat.JOIN .. "/", "//") until joined == 0
+  if not text:find("%S") then return nil end
+  return kind, text, name, name and msg.player and msg.player.spec == true
+end
+
+-- Dropped, not queued, while the send buffer is full.
+function Chat.report(msg)
+  if not connected or #outbuf > OUT_SOFT then return end
+  local kind, text, name, spec = Chat.line(msg)
+  if not kind then return end
+  local fields = { field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))), field("kind", jsonStr(kind)),
+                   field("text", jsonStr(text)) }
+  if name then
+    fields[#fields + 1] = field("name", jsonStr(name))
+    fields[#fields + 1] = field("spectator", jsonBool(spec))
+  end
+  queueLine(message("chat", fields))
+end
+-- END CHAT
+
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
   if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
@@ -2742,7 +2845,8 @@ local function handleLine(line)
   if msg.msg == "startpos" then return handleStartpos(msg) end
   if msg.msg == "pause" then return handlePause(msg) end
   if msg.msg == "afk" then return handleAfk() end
-  sendError("bad_message", "nur command, select, group, commander, startpos, pause und afk sind erlaubt")
+  if msg.msg == "say" then return Chat.handle(msg) end
+  sendError("bad_message", "nur command, select, group, commander, startpos, pause, say und afk sind erlaubt")
 end
 
 local function receive()
@@ -2826,6 +2930,11 @@ local function tryConnect()
   end
 end
 
+-- Console and chat lines, already parsed by Zero-K's widget handler. A failure must not remove the widget.
+function widget:AddConsoleMessage(msg)
+  pcall(Chat.report, msg)
+end
+
 function widget:Update(dt)
   if connected then
     receive()
@@ -2843,7 +2952,7 @@ function widget:Update(dt)
       sendStatus()
     end
     local used = sampleSensors(dt)
-    used = used + sampleSight(dt, SAMPLE_BUDGET - used)
+    used = used + sampleSight(dt, Tuning.SAMPLE_BUDGET - used)
     sensing.together = math.max(sensing.together, used)
     sinceSnapshot = sinceSnapshot + dt
     Features.elapsed = (Features.elapsed or 0) + dt

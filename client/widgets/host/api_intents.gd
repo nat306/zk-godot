@@ -82,6 +82,11 @@ func show_fog() -> void:
 func set_paused(on: bool) -> bool:
 	return _commands.pause(on)
 
+# Chat line to "all" or "allies". false: not sent (not connected, nothing to say). The line shows up in
+# state.chat when the engine reports it.
+func say(channel: String, text: String) -> bool:
+	return _commands.say(channel, text)
+
 # Startposition vor Spielbeginn an der Kartenstelle (x, z); false: nichts gesendet (Zuschauer, keine Wahl
 # offen, ausserhalb der Karte, keine Verbindung). Bestaetigt ist sie erst in state.startbox().chosen.
 func choose_start(at: Vector2) -> bool:

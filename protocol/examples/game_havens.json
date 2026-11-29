@@ -1,1 +1,1 @@
-{"protocol_version":6,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"havens":{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}}
+{"protocol_version":7,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"havens":{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}}

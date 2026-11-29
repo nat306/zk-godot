@@ -21,6 +21,7 @@ const SLOTS := {
 	"game_end": Control.PRESET_CENTER,
 	"debug_perf": Control.PRESET_TOP_RIGHT,
 	"pause": Control.PRESET_TOP_RIGHT,
+	"chat": Control.PRESET_BOTTOM_LEFT,
 	"start_position": Control.PRESET_CENTER_TOP,
 	"start_countdown": Control.PRESET_CENTER_TOP,
 	"menu": Control.PRESET_TOP_RIGHT,

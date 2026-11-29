@@ -311,6 +311,15 @@ func context() -> String:
 		return "platzierung"
 	return "zielwahl" if order != "" else "global"
 
+# A click outside the focused text field ends the typing, also on the world and on panels which take no focus
+# themselves; the click then acts as usual. The wheel is no click.
+func _leave_text_field(event: InputEventMouseButton) -> void:
+	if not event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE] or context() != "fokus":
+		return
+	var field: Control = get_viewport().gui_get_focus_owner()
+	if not field.get_global_rect().has_point(event.position):
+		field.release_focus()
+
 # ---- Modi (auch vom Befehlsmenue aufgerufen)
 
 func cancel_drag() -> void:
@@ -388,9 +397,12 @@ func _input(event: InputEvent) -> void:
 		hovering = true
 		mouse_mods = {"alt": event.alt_pressed, "ctrl": event.ctrl_pressed, "meta": event.meta_pressed,
 			"shift": event.shift_pressed}
+	if event is InputEventMouseButton and event.pressed:
+		_leave_text_field(event)
 	if event is InputEventKey and event.keycode == KEY_SPACE and not event.echo:
 		space = event.pressed
-	if event is InputEventKey and event.keycode == KEY_SHIFT and event.pressed and not event.echo:
+	if event is InputEventKey and event.keycode == KEY_SHIFT and event.pressed and not event.echo \
+			and context() != "fokus":  # Shift typed into a text field is no game key
 		commands.shift_pressed = true  # reported with the next command (ZK "Guard Remove")
 	if event is InputEventKey:
 		# Jede Taste traegt den Stand von Meta (Meta+S ohne Mausbewegung); losgelassen gilt nicht weiter als gehalten.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Counterpart for tests/couple_run.py behaviour: do commands sent over the bridge change what Zero-K does?
-Plays the client on 127.0.0.1, sends commands through bridge protocol v6 and judges the effect on units
+Plays the client on 127.0.0.1, sends commands through bridge protocol v7 and judges the effect on units
 spawned by tests/zkg_behaviourprobe.lua. Most functions compare two units (or two moments) that differ only in
 the command; move_state_roam and fire_state_return check the engine state read back plus the behaviour.
 One line per function: RESULT <function>: works | no effect | untestable - <measurement>.

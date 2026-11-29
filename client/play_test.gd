@@ -953,7 +953,7 @@ func _factory_tabs() -> void:
 	main.set_process(false)  # kein Snapshot und Katalog der Bridge zwischen Aenderung und Pruefung
 	var second: Dictionary = state.units[FACTORY].duplicate(true)
 	second["id"] = 900002
-	state.handle({"protocol_version": 6, "msg": "unit_created", "unit": {"id": 900002, "defid": second["defid"],
+	state.handle({"protocol_version": 7, "msg": "unit_created", "unit": {"id": 900002, "defid": second["defid"],
 		"team": 0, "pos": [1300.0, 0.0, 3300.0], "dir": 0.0, "visibility": "own", "hp": 1.0}})
 	await _key(KEY_N)
 	_check(tabs.tab == "" and state.selected == [FACTORY], "Fabrik: Befehle gewaehlt")
@@ -975,7 +975,7 @@ func _factory_tabs() -> void:
 	await _key(KEY_N)
 	_check(tabs.tab == "", "N im Baureiter (Rastertaste ohne Knopf): Befehle")
 	state.handle(catalog_message)
-	state.handle({"protocol_version": 6, "msg": "unit_removed", "id": 900002, "reason": "left_view"})
+	state.handle({"protocol_version": 7, "msg": "unit_removed", "id": 900002, "reason": "left_view"})
 	state.select([FACTORY])
 	await _key(KEY_N)
 	_check(tabs.tab == "units_factory", "N: wieder die Einheiten der Fabrik")
@@ -1107,14 +1107,14 @@ func _set_health(id: int, value: float) -> void:
 # Typ ausserhalb des Katalogs (z. B. Modul-Variante eines Commanders): Platzhalter, Grundbefehle, kein Abbruch.
 func _unknown_type() -> void:
 	main.set_process(false)  # solange keine Nachrichten der Bridge, sonst raeumt der naechste Snapshot auf
-	state.handle({"protocol_version": 6, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
+	state.handle({"protocol_version": 7, "msg": "unit_created", "unit": {"id": 900001, "defid": "unbekannt_999",
 		"team": 0, "pos": [1000.0, 0.0, 3240.0], "dir": 0.0, "visibility": "own", "hp": 0.5}})
 	state.select([900001])
 	await _frames()
 	_check(view.views.has(900001) and panel.visible and _selection().visible \
 		and panel.tiles.keys() == ["stop", "fight", "move", "patrol", "attack"] and not menu.visible,
 		"unbekannter Typ als Platzhalter bedienbar")
-	state.handle({"protocol_version": 6, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
+	state.handle({"protocol_version": 7, "msg": "unit_removed", "id": 900001, "reason": "left_view"})
 	await _frames()
 	_check(not state.units.has(900001) and not panel.visible, "Platzhalter wieder weg")
 	main.set_process(true)
