@@ -1,1 +1,1 @@
-{"protocol_version":7,"msg":"unit_created","frame":5403,"unit":{"id":1000,"defid":"staticmex","team":0,"pos":[1888.0,80.5,2240.0],"dir":0.0,"visibility":"own","hp":0.0,"build":0.0}}
+{"protocol_version":8,"msg":"unit_created","frame":5403,"unit":{"id":1000,"defid":"staticmex","team":0,"pos":[1888.0,80.5,2240.0],"dir":0.0,"visibility":"own","hp":0.0,"build":0.0}}

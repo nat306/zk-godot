@@ -85,6 +85,10 @@ func start_at(at: Vector2) -> bool:
 func say(channel: String, text: String) -> bool:
 	return _direct(state.chat_message(channel, text))
 
+# Give units, metal or energy to an ally or change the squad (state.share_message).
+func share(action: String, team: int, player: int, amount := 0, ids := []) -> bool:
+	return _direct(state.share_message(action, team, player, amount, ids))
+
 func _direct(msg: Dictionary) -> bool:
 	return not msg.is_empty() and send.is_valid() and send.call(msg)
 

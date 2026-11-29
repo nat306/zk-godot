@@ -116,6 +116,8 @@ for _evidence, _rows in {
     "Test: tests/test_selection.py::test_auto_group": "G2-007",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_chat.py::test_widget": "G7-008",
+    "Test: tests/test_share.py::test_widgets": "G7-007",
+    "Test: tests/test_share.py::test_bridge": "G7-010",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
     "Code: client/widgets/orders/state_tile.gd::_draw":

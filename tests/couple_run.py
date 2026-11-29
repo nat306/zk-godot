@@ -34,6 +34,8 @@ selfd: tests/selfd_check.py against NullAI with the test widget zkg_selfdprobe.l
 destruct, Zero-K widget "Stop Self-D"); --without-widgets is its counter run.
 chat: tests/chat_check.py against NullAI (chat lines with "//" and leading slashes on the real engine); --bridge
 <older bridge> is its counter run.
+share: tests/share_check.py with a second, allied NullAI (units, metal and energy given to it, read back by the
+widget zkg_shareprobe.lua); --bridge <bridge without Spring.ShareResources> is its counter run.
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
@@ -83,7 +85,7 @@ def main():
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
                                     "startpos", "pause", "afk",
                                     "behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid", "selfd", "features",
-                                    "chat"))
+                                    "chat", "share"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -112,7 +114,7 @@ def main():
         a.scene = "orders" if a.mode == "jump" else a.mode
     if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid"):
         a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
-    if a.mode in ("selfd", "chat"):
+    if a.mode in ("selfd", "chat", "share"):
         a.ai = "NullAI"
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -170,6 +172,15 @@ def main():
             f.write("DoubleClickTime = 270\n")
     with open(os.path.join(w, "script.txt"), "w") as f:
         f.write(SCRIPT % (match["map"]["name"], match["game"]["name"], 2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
+    if a.mode == "share":  # a third team: a passive ally
+        shutil.copy(os.path.join(ROOT, "tests", "zkg_shareprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+        with open(os.path.join(w, "script.txt")) as f:
+            script = f.read()
+        script = script.replace("NumTeams=2", "NumTeams=3").replace(" [ALLYTEAM0]", (
+            " [TEAM2] { TeamLeader=0; AllyTeam=0; RgbColor=0 1 0; Side=Cybernetic; }\n"
+            " [AI1] { Name=Friend; %s Team=2; Host=0; }\n [ALLYTEAM0]") % AIS["NullAI"])
+        with open(os.path.join(w, "script.txt"), "w") as f:
+            f.write(script)
     flag = os.path.join(w, "zkg_ende.flag")
     if a.mode in ("client", "jump", "targets", "gestures", "retreat", "ferry"):
         client = os.path.join(ROOT, "client")
@@ -201,6 +212,9 @@ def main():
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     elif a.mode == "chat":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "chat_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode == "share":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "share_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     elif a.mode == "features":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "features_check.py"),

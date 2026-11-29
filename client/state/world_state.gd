@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v7), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v8), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -20,6 +20,7 @@ signal commanders_changed  # Commanderwahl in commanders
 signal startbox_changed    # Wahl der Startposition in start_box
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
+signal players_changed  # new player list (players.gd), or emptied
 signal chat_changed  # new line in chat, or emptied
 
 const Catalog := preload("res://state/catalog.gd")
@@ -32,7 +33,10 @@ const StartPhase := preload("res://state/start_phase.gd")
 const AllyStarts := preload("res://state/ally_starts.gd")
 const Havens := preload("res://state/havens.gd")
 const WidgetOrders := preload("res://state/widget_orders.gd")
-const PROTOCOL_VERSION := 7
+const PROTOCOL_VERSION := 8
+const Players := preload("res://state/players.gd")
+const SHARE_MAX := 10000000  # metal or energy of one gift (bridge Share.MAX_AMOUNT)
+const SHARE_UNITS := 256     # units of one gift (bridge MAX_UNITS)
 const CHAT_KINDS := ["all", "allies", "spectators", "private", "host", "game", "console"]
 const CHAT_CHANNELS := ["all", "allies"]
 const CHAT_HISTORY := 60
@@ -66,6 +70,7 @@ var result := ""     # won, lost, draw (nur bei over, opt.)
 var start_phase := {}  # game.start before the match (start_phase.gd), empty: nothing reported
 var paused := false
 var spectator := false
+var players: Array = []  # rows of the message "players"
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
@@ -165,6 +170,9 @@ func handle(msg: Dictionary) -> void:
 			_events(msg.get("events"))
 		"chat":
 			_chat(msg)
+		"players":
+			players = Players.read(msg.get("players"))
+			players_changed.emit()
 
 # Abstand zum vorigen Snapshot messen. Buendel nach einem Haenger und Pausen zaehlen nicht.
 func note_snapshot(now_ms: int) -> void:
@@ -409,6 +417,7 @@ func clear() -> void:
 	paused = false
 	spectator = false
 	chat = []
+	players = []
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
@@ -421,6 +430,7 @@ func clear() -> void:
 	snapshot_interval = 0.1
 	set_frame(0)
 	chat_changed.emit()
+	players_changed.emit()
 	catalog_changed.emit()
 	commands_changed.emit()
 	commanders_changed.emit()
@@ -452,6 +462,24 @@ func pause_message(on: bool) -> Dictionary:
 	if spectator or phase != "running":
 		return {}
 	return {"protocol_version": PROTOCOL_VERSION, "msg": "pause", "paused": on}
+
+# ---- Sharing
+
+# Message doing action with the row of this team and player. "metal" and "energy" take amount, "units" the given
+# units (all own). Empty: spectator, no running match, the row does not offer the action, or wrong values.
+func share_message(action: String, team: int, player: int, amount := 0, ids := []) -> Dictionary:
+	if spectator or phase != "running" or not action in Players.find(players, team, player).get("actions", []):
+		return {}
+	var msg := {"protocol_version": PROTOCOL_VERSION, "msg": "share", "action": action, "team": team, "player": player}
+	if action in ["metal", "energy"]:
+		if amount < 1 or amount > SHARE_MAX:
+			return {}
+		msg["amount"] = amount
+	elif action == "units":
+		if ids.is_empty() or ids.size() > SHARE_UNITS or not ids.all(func(id): return is_own(id)):
+			return {}
+		msg["units"] = ids.duplicate()
+	return msg
 
 # ---- Auswahl
 
