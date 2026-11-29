@@ -1,6 +1,7 @@
 Tests for protocol, bridge, client and asset converter:
 
 - `python3 -B tests/test_protocol.py` checks contract v7: `protocol/examples/` and the JSON lines in `protocol/PROTOCOL.md` against the required fields, the examples against the output of the mock bridge, the sight grid of the scene `sight` (only coverage of the own alliance, first full, then only changed rows), and the mock bridge itself (all command types and error codes including the check order, in process and over TCP). Without Godot.
+- `python3 -B tests/test_lua_load.py`: mandatory in every check. Compiles every `.lua` file of the checkout (list from git: tracked, or new and not ignored; bridge, widgets, probes, third-party data), every `.lua` file of the Mac package (content of the commit `launcher/macos/paket.py` packs) and the settings file the Mac start file writes, with a real Lua 5.1 compiler (`luac -p`, nothing is executed). Finds what the mock tests cannot see, such as more than 200 local variables in one function. Needs the interpreter below; without it the test fails, it never skips. Without Godot.
 - `python3 -B tests/test_widget_rules.py [--root <repo>]`: static checker of the widget rules W1 to W12 (ADR 0011), without Godot; runs in every check (see "Widget rules").
 - `python3 -I tests/test_assets.py`: converter `tools/zk_assets` on own mini data (S3O, Collada incl. axes and companion file, tangents, occlusion, SMF/SMT, DDS, rapid, negative cases) and the origin line including hash for every file in `assets-extern/`.
 - `python3 -B tests/test_zkg_run.py`: wrapper `tools/zkg_run.py` for runs on a shared host (see "Runs on a shared host"): busy lock, waiting, passed-through exit code, time limit and signals ending all processes of a run, limit of waiting time plus time limit. Own lock file per case; Linux only, about 30 s, without Godot.
@@ -26,6 +27,17 @@ Tests for protocol, bridge, client and asset converter:
 - `GODOT=<path> python3 -B tests/test_ranges.py`: range rings (`client/host_test/ranges_run.gd`): `main.tscn` headless without bridge on a free port with fed messages (`sensors` from catalog and unit, selection, settings `[ranges]`, build preview via mouse events, limit 32, ring centre at the displayed position, selection across several frames with comparison against a reference calculation, loss and new selection during a selection; times of the complete circle selection as `RANGES zeit:`); second test with graphics (`xvfb-run`, OpenGL; skipped without a display): pixels in terrain and ground shader (colours, dashing, union, line width near and far, without rings byte-identical). `ZKG_RANGE_SHOTS=<folder>` saves the raster pictures.
 - `python3 tests/test_zkg_spiel.py` (Linux only, about 3 minutes): Mac start file `launcher/macos/zkg-spiel.command`, package build `launcher/macos/paket.py` and the set-up block of the guide with rebuilt Mac commands, engine and Godot. `-k AssetList` alone (seconds, no engine) checks that every asset folder the client reads is in the package lists and that the ground textures and their origin rows are packaged. `ZKG_ENGINE_ARCHIVE=<engine archive from ZKG-80>` also builds the real package twice (skipped without it).
 - `python3 tools/zkg_run.py --long -- python3 -B tests/zkg_spiel_run.py startpos|gameover --engine <folder> --data <folder> --out <new folder> [--libs <folder>] [--port 47932]` (Linux, about 5 GB RAM, 2 to 4 minutes): the start file with a real headless engine behind a wrapper, base content and CircuitAI read from a folder laid out like Zero-K.app, Python client in place of Godot. `startpos`: bridge, start position choice, commander, pause, engine ended when the client ends. `gameover`: Zero-K's Autoquit widget ends the engine after game over; the start file reports a normal end and ends the client. Prints CPU and memory of the engine.
+
+## Lua 5.1 compiler
+
+`test_lua_load.py` uses the compiler named by the environment variable `ZKG_LUAC` (absolute path of a Lua 5.1 `luac`), by default `/home/teamkit/zk-godot-test/lua51/usr/bin/luac5.1`. Set-up of the default on Ubuntu, without installing anything:
+
+```bash
+d=$(mktemp -d) && cd "$d" && apt-get download lua5.1 liblua5.1-0 \
+  && for f in *.deb; do dpkg-deb -x "$f" /home/teamkit/zk-godot-test/lua51; done
+```
+
+Where the package `lua5.1` is installed, use `ZKG_LUAC=/usr/bin/luac5.1`.
 
 ## Runs on a shared host
 

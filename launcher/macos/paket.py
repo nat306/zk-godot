@@ -32,7 +32,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.append(os.path.join(REPO, "launcher"))
 import content_check  # noqa: E402
 
-STAND = "4c8e053e43b3cce20a70e3009e6db41e2a108ca8"
+STAND = "e86882ccc1e68bd6a6a9f9d33a3d5fa796d84c60"
 # Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
 # setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
 ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
