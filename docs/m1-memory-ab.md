@@ -45,10 +45,10 @@ rm ~/ZKG-Spiel/daten/texture-compression ~/ZKG-Spiel/daten/shadow-16bit
 1. Double-click `zkg-spiel.command`. Check the `3D window option:` lines in the Terminal against the table.
 2. Choose the same start position in every run. As soon as the game runs, pause it (tile left of the game clock).
 3. Show the frame rate with Control+Shift+B.
-4. **Scene 1, start view:** press Control+C (commander), do not move or zoom the camera, wait 60 seconds. Note the time of day.
-5. Read the memory (see "Memory") and take a screenshot (Shift+Command+3).
-6. **Scene 2, whole map:** Control+Tab, wait 60 seconds, read the memory again, take a screenshot.
-7. Resume and play for five minutes in a similar way each time (for example: factory first, then the same units). Read the memory once more at minute five. This scene is only roughly comparable.
+4. **Scene 1, start view:** press Control+C (commander), do not move or zoom the camera, wait at least 70 seconds.
+5. While the game still shows this view, run the command under "Frame time" in a second Terminal window and keep its output. Read the memory (see "Memory") and take a screenshot (Shift+Command+3).
+6. **Scene 2, whole map:** Control+Tab, wait at least 70 seconds, run the command again, read the memory again, take a screenshot.
+7. Resume and play for five minutes in a similar way each time (for example: factory first, then the same units). At minute five, run the command and read the memory once more. This scene is only roughly comparable.
 8. Quit through the menu.
 
 ## Memory
@@ -74,7 +74,7 @@ The 3D window writes one line per second into the log of the run, whether the di
 perf: fps=<frames per second> worst_ms=<longest frame of that second> units=<number> snapshot_age_ms=<age>
 ```
 
-The logs are in `~/ZKG-Spiel/daten/logs/<date-time-number>/godot.log`. This prints the averages of the last 60 lines of the newest run; run it right after quitting only if you want the end of the run, otherwise send the whole log folder and the times of the scenes.
+The logs are in `~/ZKG-Spiel/daten/logs/<date-time-number>/godot.log`. The lines carry no time, so the averages are taken at the end of each scene. This prints those of the last 60 lines (about 60 seconds) of the newest run:
 
 ```bash
 L=$(ls -td ~/ZKG-Spiel/daten/logs/*/ | head -n 1)
@@ -85,7 +85,7 @@ The frame rate is probably capped at the refresh rate of the display (vertical s
 
 ## What to send the team
 
-For each run: the memory of both scenes and at minute five, memory pressure and swap, the two screenshots, the log folder (it can contain your user name and paths), and anything that looks different (blocky or wrong colours on units, wrecks or ground: texture compression; jagged, striped or flickering shadows: 16-bit shadows). The first lines of `godot.log` name the renderer; keep them.
+For each run: memory and frame time output of both scenes and of minute five, memory pressure and swap, the two screenshots, the log folder (it can contain your user name and paths), and anything that looks different (blocky or wrong colours on units, wrecks or ground: texture compression; jagged, striped or flickering shadows: 16-bit shadows). The first lines of `godot.log` name the renderer; keep them.
 
 ## What is known, and what is not
 
