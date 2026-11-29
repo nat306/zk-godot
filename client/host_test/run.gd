@@ -12,7 +12,7 @@ const Stub := preload("res://host_test/stub_controls.gd")
 const WIDGETS := "res://host_test/widgets"
 const ZK := {
 	"rawmove": ["M"], "fight": ["A"], "patrol": ["P"], "attack": ["F"], "repair": ["R"], "stop": ["S"],
-	"buildfacing_inc": ["Insert", "[", "Shift+["], "buildfacing_dec": ["Delete", "]", "Shift+]"],
+	"buildfacing_inc": ["Any+Insert", "[", "Shift+["], "buildfacing_dec": ["Any+Delete", "]", "Shift+]"],
 	"toggleoverview": ["Ctrl+Tab"], "moveforward": ["Any+Up"], "moveback": ["Any+Down"], "moveleft": ["Any+Left"],
 	"moveright": ["Any+Right"], "moveup": ["Any+PageUp"], "movedown": ["Any+PageDown"],
 }

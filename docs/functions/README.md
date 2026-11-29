@@ -72,6 +72,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows of ZKG-163 (Ferry Points `G0-A-010`, `G1-046` to `G1-050`; Newton Firezone `G0-A-008`, `G0-A-009`, `G1-054` to `G1-059`) take their status from `tests/couple_run.py ferry` (real client headless, real engine, with counter run; cited through `tests/test_engine_behaviour.py`) and, for lines, rings and the switch, from `tests/test_ferry_firezone.py` (headless client, mock bridge). Flights and firing behaviour are unchecked.
 - Rows `G1-017`, `G1-036-1` and `G1-039` (ZKG-158) take their status from `tests/couple_run.py retreat` (real client headless, real engine, with counter run); `G1-022` and `G1-023` from `tests/test_retreat.py` (headless client, mock bridge).
 - Rows `G2-001`, `G2-008`, `G2-010`, `G2-011` and `G2-013` (ZKG-165) take their status from `tests/test_view_controls.py` (headless client without a bridge; the pointer warp of middle button scrolling needs a window system and was not tested, so `G2-010` is `partial`; `G2-001` is `partial` because the minimap pre-selection and the suppression by the right button are missing).
+- Rows `G0-A-018`, `-019`, `-026`, `-053`, `-061` and `G0-Z-001` (ZKG-67, key bindings) take their status from `tests/test_hotkeys.py` (headless client, mock bridge). `G0-Z-001` was cited with `tests/test_engine_behaviour.py::test_fire_state` before; that run is named in its note. All bindings compared with Zero-K: [hotkeys.md](../hotkeys.md).
 
 How the rows were checked:
 
@@ -87,15 +88,15 @@ How the rows were checked:
 
 | Section | Rows | done | partial | open | dropped |
 | --- | --- | --- | --- | --- | --- |
-| G0 commands (part A) | 91 | 0 | 48 | 43 | 0 |
+| G0 commands (part A) | 91 | 0 | 50 | 41 | 0 |
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
-| G2 mouse, selection, camera | 15 | 0 | 12 | 3 | 0 |
+| G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **12** | **230** | **314** | **19** |
+| **Total** | **575** | **14** | **230** | **312** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

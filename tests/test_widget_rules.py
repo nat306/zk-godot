@@ -515,9 +515,20 @@ class Checker:
                     self.add("W1", path, "Platz %s hat schon ein Widget mit default an: %s" % (slot, taken[slot]))
                 taken.setdefault(slot, widget)
 
+    def behind_keys(self):
+        """Pairs the host lets share a key (const BEHIND of host/keys.gd), in both orders."""
+        path = os.path.join(self.widgets_dir, "host", "keys.gd")
+        if not os.path.isfile(path):
+            return set()
+        with open(path, encoding="utf-8") as handle:
+            block = re.search(r"^const BEHIND := \{([^}]*)\}", handle.read(), re.M)
+        pairs = re.findall(r'"([\w.]+)"\s*:\s*"([\w.]+)"', block.group(1)) if block else []
+        return set(pairs) | {(second, first) for first, second in pairs}
+
     def check_keys(self):
         """Gleiche Standardtaste im selben Kontext: innerhalb eines Widgets und unter allen mit default an."""
         used = {}
+        behind = self.behind_keys()
         for widget, m in sorted(self.manifests.items()):
             own = {}
             for action, e in self.actions(m):
@@ -527,7 +538,7 @@ class Checker:
                         continue
                     slot = (e["kontext"], chord)
                     other = own.get(slot) or (used.get(slot) if self.default_on(m) else None)
-                    if other and other != action:
+                    if other and other != action and (action, other) not in behind:
                         self.add("W5", os.path.join(self.widgets_dir, widget, "widget.json"),
                                  "Taste %s im Kontext %s doppelt: %s und %s" % (key, slot[0], other, action))
                     own.setdefault(slot, action)
@@ -851,6 +862,9 @@ BAD = [
     ("W5", key(taste=None)), ("W5", manifest(tasten=GOOD_MANIFEST["tasten"] * 2)),
     ("W5", manifest(tasten=GOOD_MANIFEST["tasten"] + [{"aktion": "economy.b", "taste": "ctrl+e", "kontext": "global"}])),
     ("W5", key_clash(default=True, platz="economy_alt")),
+    # a BEHIND pair of the host frees only the two actions it names
+    ("W5", dict(key_clash(default=True, platz="economy_alt"),
+                **{"client/widgets/host/keys.gd": 'const BEHIND := {"economy_alt.x": "economy.other"}\n'})),
     ("W6", code('api.setting("fehlt")')), ("W6", setting(typ="text")), ("W6", setting(standard="ja")),
     ("W6", setting(extra=1)), ("W6", manifest(einstellungen=[{"schluessel": "a"}])),
     ("W6", setting(standard_macos="ja")),
@@ -937,6 +951,14 @@ def test_counterexamples():
     assert {r for r, _ in BAD} == {"W%d" % i for i in range(1, 13)}
 
 
+def test_repo_behind():
+    """The repo itself lets exactly one pair of actions share a key; a further pair needs a change here."""
+    with open(os.path.join(ROOT, "client", "widgets", "host", "keys.gd"), encoding="utf-8") as handle:
+        blocks = re.findall(r"^const BEHIND := \{([^}]*)\}", handle.read(), re.M)
+    assert [b.strip().rstrip(",") for b in blocks] == ['"orders.state_firestate": "build_menu.tab_units"'], \
+        "BEHIND of host/keys.gd must name exactly orders.state_firestate / build_menu.tab_units: %s" % blocks
+
+
 def main(argv):
     root = ROOT
     if argv[:1] == ["--root"] and len(argv) == 2:
@@ -946,6 +968,8 @@ def main(argv):
         return 2
     test_allowed()
     test_counterexamples()
+    if root == ROOT:
+        test_repo_behind()
     print("ok Selbsttest: %d erlaubte Faelle, %d Gegenbeispiele fuer W1-W12" % (len(ALLOWED), len(BAD)))
     checker = Checker(root)
     found = checker.run()

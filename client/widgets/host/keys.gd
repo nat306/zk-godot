@@ -28,8 +28,8 @@ const CORE := [
 	["repair", ["R"], "global", true],
 	["stop", ["S"], "global", true],
 	["pause", ["Pause"], "global", false],
-	["buildfacing_inc", ["Insert", "[", "Shift+["], "platzierung", false],
-	["buildfacing_dec", ["Delete", "]", "Shift+]"], "platzierung", false],
+	["buildfacing_inc", ["Any+Insert", "[", "Shift+["], "platzierung", false],
+	["buildfacing_dec", ["Any+Delete", "]", "Shift+]"], "platzierung", false],
 	["toggleoverview", ["Ctrl+Tab"], "global", false],
 	["moveforward", ["Any+Up"], "global", false],
 	["moveback", ["Any+Down"], "global", false],
@@ -41,6 +41,10 @@ const CORE := [
 	["camera_turn_right", ["Alt+Right"], "global", false],
 	["camera_selection", [], "global", false],
 ]
+
+# Actions which may share a key with the named action of the same context and only get it while that one is
+# switched off (zk_keys.lua binds N to the units tab and to the fire state).
+const BEHIND := {"orders.state_firestate": "build_menu.tab_units"}
 
 var path := "user://keys.cfg"
 var context := Callable()    # liefert den laufenden Kontext (input/controls.gd)
@@ -241,6 +245,8 @@ static func clashes(a: Dictionary, b: Dictionary) -> bool:
 # "cancel" with "Any+Escape"; it then takes precedence, and its widget handles cancelling: it switches the
 # key off while there is something to cancel (enable_key) or cancels itself (menu.shiftescape).
 static func _taken_by(first: String, first_keys: Array, second: String, second_keys: Array) -> String:
+	if BEHIND.get(first) == second or BEHIND.get(second) == first:
+		return ""
 	for a in first_keys:
 		for b in second_keys:
 			var over: bool = a["code"] == KEY_ESCAPE and (first == "cancel" and a["any"] and not b["any"] \
@@ -265,14 +271,17 @@ func _exact(where: String, code: int, mods: int) -> String:
 	return ""
 
 func _find(ctx: String, code: int, mods: int, any: bool, shift_only := false) -> String:
+	var behind := ""
 	for action in actions:
 		var entry: Dictionary = actions[action]
 		if entry["context"] != ctx or off.has(action) or shift_only and not entry["shift"]:
 			continue
 		for binding in entry["bindings"]:
 			if binding["code"] == code and binding["any"] == any and (any or binding["mods"] == mods):
-				return action
-	return ""
+				if not BEHIND.has(action):
+					return action
+				behind = action
+	return behind
 
 func _taken(action: String, wanted: Array) -> String:
 	var where: String = actions[action]["context"]

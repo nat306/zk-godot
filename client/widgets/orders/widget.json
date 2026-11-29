@@ -6,6 +6,7 @@
 	"default": true,
 	"rechte": ["zustand", "absichten", "bilder"],
 	"tasten": [
+		{"aktion": "orders.state_firestate", "taste": "N", "kontext": "global"},
 		{"aktion": "orders.state_wantcloak", "taste": "K", "kontext": "global"},
 		{"aktion": "orders.state_movestate", "taste": "H", "kontext": "global"},
 		{"aktion": "orders.state_repeat", "taste": "Ctrl+R", "kontext": "global"},

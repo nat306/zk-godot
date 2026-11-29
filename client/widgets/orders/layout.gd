@@ -16,7 +16,8 @@ const COVERED := ["move", "rawmove", "fight", "patrol", "attack", "stop", "repai
 const TARGETED := ["jump", "areaguard", "reclaim", "resurrect", "loadunits", "unloadunits", "manualfire",
 	"airmanualfire", "placebeacon", "settargetcircle", "areamex"]
 # Command (action name) -> the action whose key it shares (zk_keys.lua).
-const SHARED_KEYS := {"airmanualfire": "manualfire", "placebeacon": "manualfire", "resurrect": "settargetcircle"}
+const SHARED_KEYS := {"airmanualfire": "manualfire", "placebeacon": "manualfire", "oneclickwep": "manualfire",
+	"resurrect": "settargetcircle", "stopproduction": "uikey4"}
 # Hidden by default as in ZK, shown with the widget setting of the same name.
 const OPTIONAL := ["areaguard", "settargetcircle"]
 # ZK blendet diese Befehle ab Werk aus.
@@ -38,7 +39,9 @@ const GROUPS := [
 const STATE_ICONS := {"wantcloak": "cloak", "retreat": "retreat", "priority": "priority", "miscpriority": "priority",
 	"autoassist": "assist", "repeat": "repeat", "movestate": "movestate", "firestate": "firestate",
 	"wantonoff": "onoff", "onoff": "onoff", "idlemode": "idle", "avoidantiair": "avoid_aa"}
-const KEYED_STATES := ["wantcloak", "movestate", "repeat", "priority", "wantonoff"]  # wie widget.json
+const KEYED_STATES := ["firestate", "wantcloak", "movestate", "repeat", "priority", "wantonoff"]  # wie widget.json
+# State -> keyed state whose key it takes when the selection has no such state (zk_keys.lua: O).
+const STATE_FALLBACKS := {"wantonoff": "pushpull"}
 
 # [Platzgruppe, Rang] eines Befehls; unbekannte ans Ende.
 static func rank(action: String) -> Array:

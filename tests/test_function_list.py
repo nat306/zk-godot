@@ -133,10 +133,10 @@ for _evidence, _rows in {
     "Code: client/widgets/orders/widget.gd::_state":
         "G0-010 G0-030 G0-044-3 G0-045-3 G0-076-1 G0-093 G0-122-2 G0-123-1 G0-124-1 G0-127-1 "
         "G0-135-2 G0-138-2 G0-139 G0-A-013 G0-A-028 G0-A-042 G0-A-045 G0-A-048 G0-A-059 G0-A-060 "
-        "G0-A-061 G0-A-063 G0-A-064 G0-A-066 G0-A-068 G0-A-072 G0-A-073 G0-A-078 G0-Z-006 G0-Z-007",
+        "G0-A-063 G0-A-064 G0-A-066 G0-A-068 G0-A-072 G0-A-073 G0-A-078 G0-Z-006 G0-Z-007",
     "Code: client/widgets/orders/widget.gd::_refresh":
-        "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-011 G0-A-019 "
-        "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-053 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 "
+        "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-011 "
+        "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 "
         "G1-089 G0-019 G0-072 G0-075 G0-130-2 G0-A-017 G1-083-1",
     "Code: bridge/recoil/zkg_bridge.lua::handleCommand":
         "G1-060 G1-062 G1-070",
@@ -156,7 +156,10 @@ for _evidence, _rows in {
         "G9-012",
     "Test: tests/test_avoid.py::test_engine": "NUT-005 NUT-006 NUT-007 NUT-008",
     "Test: tests/test_camera.py::test_widget": "NUT-001 NUT-002 NUT-003 NUT-004",
-    "Test: tests/test_engine_behaviour.py::test_fire_state": "G0-Z-001",
+    "Test: tests/test_hotkeys.py::test_fire_state": "G0-Z-001",
+    "Test: tests/test_hotkeys.py::test_instant_commands": "G0-A-019 G0-A-053",
+    "Test: tests/test_hotkeys.py::test_impulse_mode": "G0-A-061",
+    "Test: tests/test_hotkeys.py::test_area_commands": "G0-A-018 G0-A-026",
     "Test: tests/test_engine_behaviour.py::test_move_state": "G0-Z-002 G0-048",
     "Test: tests/test_engine_behaviour.py::test_repeat": "G0-Z-003",
     "Test: tests/test_engine_behaviour.py::test_jump": "G0-053 G0-054 G0-055 G0-056",

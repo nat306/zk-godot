@@ -45,12 +45,16 @@ const RECT_ORDERS := ["setfirezone"]
 # Commands whose ZK widget discards a half-made entry on a right press: cancelling sends it with "right".
 const DISCARD_ORDERS := ["setferry"]
 # Keys shared by several commands (zk_keys.lua): the first one the selection offers starts.
-const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "placebeacon"],  # D
+const SHARED_KEYS := {"manualfire": ["manualfire", "airmanualfire", "oneclickwep", "placebeacon"],  # D
 	"settargetcircle": ["settargetcircle", "resurrect"]}  # T
+# Catalog commands of a shared key that act at once instead of starting a target selection.
+const INSTANT_ORDERS := ["oneclickwep"]
+# Selection keys which zk_keys.lua also gives to a command: the command wins when the selection offers it.
+const COMMAND_FIRST := {"uikey4": "stopproduction"}  # Ctrl+S
 # Target commands of the catalog and their ZK standard key; without one they only follow a shared key.
 const TARGET_KEYS := [["manualfire", ["D"]], ["settargetcircle", ["T"]], ["jump", ["J"]], ["unloadunits", ["U"]],
 	["loadunits", ["L"]], ["areaguard", ["G"]], ["areamex", ["W"]], ["resurrect", []], ["airmanualfire", []],
-	["placebeacon", []]]
+	["placebeacon", []], ["areaattack", ["Alt+A"]], ["areaterramex", ["Alt+W"]], ["globalbuildcancel", ["Alt+S"]]]
 const PATH_STEP := 50.0   # elmos between two waypoints of path mode (ZK "minPathSpacingSq")
 const GUARD_NODES := 8    # fewer mouse positions: a drag over a guardable unit stays a guard order
 const MAP_DRAG_PX := 5.0  # ZK ignores smaller mouse movement on the minimap
@@ -144,6 +148,7 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 		_define("groupclear", ["Shift+Q"])
 		for entry in TARGET_KEYS:
 			_define(entry[0], entry[1], "global", true)
+		_define("wait", ["Ctrl+W"], "global", true)
 	if OS.get_name() == "macOS" and is_inside_tree():
 		get_window().window_input.connect(mac.adapt)
 
@@ -475,12 +480,17 @@ func _key(action: String, event: InputEventKey) -> void:
 			placement.change_spacing(-1)
 		"manualfire", "settargetcircle":
 			for type in SHARED_KEYS[action]:
-				if not _target_entry(type).is_empty() or not _area_entry(type).is_empty():
+				if type in INSTANT_ORDERS:
+					if _instant(type, event):
+						break
+				elif not _target_entry(type).is_empty() or not _area_entry(type).is_empty():
 					start_order(type)
 					break
 		"reclaim", "jump", "unloadunits", "loadunits", "areaguard", "areamex", "resurrect", "airmanualfire", \
-				"placebeacon":
+				"placebeacon", "areaattack", "areaterramex", "globalbuildcancel":
 			start_order(action)
+		"wait":
+			_instant(action, event)
 		"toggleoverview":
 			follow_start = false
 			view.camera.frame_map(state.map_size)
@@ -498,7 +508,8 @@ func _key(action: String, event: InputEventKey) -> void:
 			var cons := Selection.idle_cons(state)
 			state.select(Selection.union(state.selected, cons) if event.shift_pressed else cons)
 		_ when action in Selection.FILTER_KEYS:
-			_select_key(action)
+			if not COMMAND_FIRST.has(action) or not _instant(COMMAND_FIRST[action], event):
+				_select_key(action)
 		_ when action.begins_with("group"):
 			_group(action.trim_prefix("group").to_int(), event)
 		_:
@@ -536,6 +547,16 @@ func _left(event: InputEventMouseButton) -> void:
 		press_at = event.position
 		press_unit = view.pick_own(event.position)
 		press_ms = Time.get_ticks_msec()
+
+# Send the instant catalog command "action" if the selection offers it (Shift: append, Meta: insert at the
+# front). false: not offered, nothing sent.
+func _instant(action: String, event: InputEventKey) -> bool:
+	var entry := state.catalog.command(action)
+	if not state.can_command() or entry.is_empty() or entry["disabled"] \
+			or not state.selected.any(func(id): return id in entry["units"]):
+		return false
+	commands.cmd(entry["id"], [], event.shift_pressed, {"meta": true} if _meta(event) else {})
+	return true
 
 # Does a press draw a line for the active order? Orders of ALT_LINES only with Alt (ZK "requiresAlt"),
 # otherwise they are a click or a circle.
