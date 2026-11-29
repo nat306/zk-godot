@@ -50,9 +50,12 @@ local SAMPLE_BUDGET = 0.001           -- Sekunden Abtastzeit je Update: Sensoren
 local SENSOR_BUDGET = 0.0002          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
 local SENSOR_INTERVAL = 1.0           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
 local SENSOR_REPORT = 10              -- Messzeile ins infolog nach so vielen Runden je Verbindung
-local SIGHT_MIN_CELL = 64             -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
-local SIGHT_MAX_CELLS = 128           -- bei dem keine Achse mehr Zellen hat
-local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+-- Grouped in tables: Lua allows at most 200 locals in the main chunk (tests/test_bridge_limits.py counts them).
+local SIGHT_GRID = {
+  MIN_CELL = 64,   -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
+  MAX_CELLS = 128, -- bei dem keine Achse mehr Zellen hat
+  REPORT = 40,     -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+}
 local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 local DEFAULT_COMMANDER = "dyntrainer_strike" -- DEFAULT_UNIT in LuaRules/Configs/start_setup.lua
@@ -333,8 +336,8 @@ end
 ---------------------------------------------------------------------------
 
 local function sightGrid()
-  local cell = SIGHT_MIN_CELL
-  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_MAX_CELLS do cell = cell + 32 end
+  local cell = SIGHT_GRID.MIN_CELL
+  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_GRID.MAX_CELLS do cell = cell + 32 end
   return cell, math.ceil(Game.mapSizeX / cell), math.ceil(Game.mapSizeZ / cell)
 end
 
@@ -384,7 +387,7 @@ local function sampleSight(dt, budget)
   sight.time, sight.longest = sight.time + used, math.max(sight.longest, used)
   if sight.row >= rows then
     sight.row, sight.passes = nil, sight.passes + 1
-    if sight.passes == SIGHT_REPORT then
+    if sight.passes == SIGHT_GRID.REPORT then
       Spring.Echo(string.format(
         "ZKG Bridge: Sichtgitter %dx%d, Zelle %d: %.2f ms je Durchgang, laengstes Update %.2f ms",
         cols, rows, cell, 1000 * sight.time / sight.passes, 1000 * sight.longest))
@@ -641,7 +644,135 @@ local function menuEntries(inCatalog)
   return entries
 end
 
-local function weaponJson(wd)
+-- Weapon data for the client (weapons.json) and for its range and aim previews. One table: the main chunk is at
+-- Lua's limit of 200 locals.
+local weapon = {}
+
+-- Ranges above 32 elmos (shorter weapons are fake), as in ZK LuaUI/Widgets/unit_show_selected_range.lua.
+function weapon.ranges(ud)
+  local list = {}
+  for _, w in ipairs(ud.weapons or {}) do
+    local wd = WeaponDefs[w.weaponDef]
+    local range = wd and (tonumber(wd.customParams.truerange) or wd.range)
+    if range and range > 32 then list[#list + 1] = jsonNum(range) end
+  end
+  return #list > 0 and jsonList(list) or nil
+end
+
+-- Spread of the weapon that ZK LuaUI/Widgets/gui_attack_aoe.lua previews (SetupUnit, getWeaponInfo): the one
+-- with the widest spread among the weapons that fire on an attack order. equipped: set of weapon numbers of a
+-- commander, nil: all. Returns the JSON object or nil.
+function weapon.aim(ud, equipped, boost, mult)
+  local spread, best, bestSpray = 8, nil, 0
+  for num, w in ipairs(ud.weapons or {}) do
+    local wd = WeaponDefs[w.weaponDef]
+    if wd and (not equipped or equipped[num]) then
+      local cp = wd.customParams
+      local aoe = tonumber(cp.gui_aoe) or wd.damageAreaOfEffect or 0
+      local skip = (wd.manualFire and ud.canManualFire) or num == tonumber(ud.customParams.air_manual_fire_weapon)
+        or wd.type == "Shield" or (cp.hidden and cp.hidden ~= "0") or (wd.interceptor and wd.interceptor ~= 0)
+      local range, accuracy = wd.range or 0, wd.accuracy or 0
+      if not skip and (aoe > spread or range * (accuracy + (wd.sprayAngle or 0)) > spread) then
+        bestSpray = tonumber(cp.gui_sprayangle) or wd.sprayAngle or 0
+        spread = math.max(aoe, range * (accuracy + bestSpray))
+        best = wd
+      end
+    end
+  end
+  if not best then return nil end
+  local cp = best.customParams
+  local kind, scatter, rangeScatter, range = "direct", (best.accuracy or 0) + bestSpray, nil, best.range
+  local turn = best.tracks and best.turnRate or 0
+  local wobble = best.wobble or 0
+  if (best.cylinderTargetting or 0) >= 100 then
+    kind, range = "orbital", nil
+  elseif best.type == "Cannon" then
+    kind = "ballistic"
+  elseif best.type == "MissileLauncher" and wobble > turn then
+    kind = "wobble"
+    scatter = (wobble - (best.turnRate or 0)) * (tonumber(cp.weaponvelocity) or 0) * 16
+    if wobble > turn * 1.4 then rangeScatter = 8 * wobble - (best.turnRate or 0) else range = nil end
+  elseif (best.type == "MissileLauncher" or best.type == "TorpedoLauncher") and best.tracks then
+    kind, scatter, range = "tracking", 0, nil
+  elseif best.type == "AircraftBomb" then
+    kind, range = "dropped", nil
+  elseif best.type == "StarburstLauncher" then
+    kind, scatter = best.tracks and "tracking" or "cruise", 0
+  elseif best.type == "Flame" or best.noExplode then
+    kind, scatter = "noexplode", 0
+  end
+  local aoe = 0
+  if cp.gui_aoe or not best.impactOnly then aoe = tonumber(cp.gui_aoe) or best.damageAreaOfEffect or 0 end
+  range = tonumber(cp.gui_draw_range) or range
+  if range then range = (range + (boost or 0)) * (mult or 1) end
+  local fields = { field("kind", jsonStr(kind)), field("aoe", jsonNum(aoe)),
+    field("scatter", string.format("%.5f", scatter)) }
+  if rangeScatter then fields[#fields + 1] = field("range_scatter", string.format("%.5f", rangeScatter)) end
+  if range then fields[#fields + 1] = field("range", jsonNum(range)) end
+  return jsonObj(fields)
+end
+
+-- Catalog fields of a type for the previews. Commanders carry their weapons per unit (weapon.unit).
+function weapon.catalog(ud, entry)
+  if not ud.customParams.dynamic_comm then
+    local ranges, aim = weapon.ranges(ud), weapon.aim(ud)
+    if ranges then entry[#entry + 1] = field("weapon_ranges", ranges) end
+    if aim then entry[#entry + 1] = field("aim", aim) end
+  end
+  -- Radius of the death explosion, then that of the upgraded type if it differs (ZK gui_blastradius.lua).
+  local function explosion(def)
+    local name = def and def.deathExplosion
+    return name and WeaponDefNames[name:lower()]
+  end
+  local base = explosion(ud)
+  local morph = explosion(ud.customParams.morphto and UnitDefNames[ud.customParams.morphto])
+  local blast = {}
+  if base then blast[1] = jsonNum(base.damageAreaOfEffect) end
+  if base and morph and morph.id ~= base.id then blast[2] = jsonNum(morph.damageAreaOfEffect) end
+  if #blast > 0 then entry[#entry + 1] = field("blast", jsonList(blast)) end
+  -- Antinuke coverage or shield radius of the first weapon (ZK gui_defenserange.lua).
+  local first = ud.weapons and ud.weapons[1] and WeaponDefs[ud.weapons[1].weaponDef]
+  local cover = first and (tonumber(first.customParams.nuke_coverage)
+    or (first.type == "Shield" and first.shieldRadius))
+  if cover and cover > 0 then entry[#entry + 1] = field("coverage", jsonNum(cover)) end
+end
+
+-- Own unit: decloak radius while cloaked or waiting to cloak (ZK unit_decloak_range.lua), and the equipped
+-- weapons of a commander.
+function weapon.unit(id, ud, fields)
+  local cloaked = Spring.GetUnitIsCloaked(id)
+  if cloaked or Spring.GetUnitRulesParam(id, "wantcloak") == 1
+      or Spring.GetUnitRulesParam(id, "areacloaked") == 1 then
+    local radius = ud.decloakDistance
+    for _, key in ipairs({ "comm_decloak_distance", "areacloaked_radius" }) do
+      local value = Spring.GetUnitRulesParam(id, key)
+      if value and value > 0 then radius = value end
+    end
+    if radius and radius > 0 then
+      fields[#fields + 1] = field("cloak", jsonObj({ field("on", jsonBool(cloaked)),
+        field("radius", jsonNum(radius)) }))
+    end
+  end
+  if not ud.customParams.dynamic_comm then return end
+  -- ud is the base type of the catalog; weapon numbers refer to the unit's own type.
+  local own = UnitDefs[Spring.GetUnitDefID(id) or -1]
+  if not own then return end
+  local equipped, ranges = {}, {}
+  for slot = 1, 2 do
+    local num = Spring.GetUnitRulesParam(id, "comm_weapon_num_" .. slot)
+    if num then
+      if Spring.GetUnitRulesParam(id, "comm_weapon_manual_" .. slot) ~= 1 then equipped[num] = true end
+      local range = Spring.GetUnitWeaponState(id, num, "range")
+      if range and range > 32 then ranges[#ranges + 1] = jsonNum(range) end
+    end
+  end
+  if #ranges > 0 then fields[#fields + 1] = field("weapon_ranges", jsonList(ranges)) end
+  local aim = weapon.aim(own, equipped, Spring.GetUnitRulesParam(id, "comm_range_boost"),
+    Spring.GetUnitRulesParam(id, "rangeMult"))
+  if aim then fields[#fields + 1] = field("aim", aim) end
+end
+
+function weapon.json(wd)
   local fields = { field("type", jsonStr(wd.type)), field("aoe", jsonNum(wd.damageAreaOfEffect or 0)) }
   local v = wd.visuals
   if v and v.colorR and v.colorG and v.colorB then
@@ -687,7 +818,7 @@ local function buildCatalog()
       end
       if not seenWeapons[wd.name] then
         seenWeapons[wd.name] = true
-        weapons[#weapons + 1] = field(wd.name, weaponJson(wd))
+        weapons[#weapons + 1] = field(wd.name, weapon.json(wd))
       end
     end
     local entry = {
@@ -733,6 +864,7 @@ local function buildCatalog()
       entry[#entry + 1] = field("jump", jsonObj({ field("range", jsonNum(jumpRange)),
         field("height", jsonNum(jumpHeight)) }))
     end
+    weapon.catalog(ud, entry)
     units[#units + 1] = field(ud.name, jsonObj(entry))
   end
   local fields = { field("units", jsonObj(units)), field("weapons", jsonObj(weapons)) }
@@ -1061,17 +1193,16 @@ local function queueJson(id)
   return jsonList(items)
 end
 
-local CMD_JUMP = 38521 -- LuaRules/Configs/customcmds.lua
-local MAX_JUMP_QUEUE = 128
+local JUMP = { CMD = 38521, MAX_QUEUE = 128 } -- CMD: LuaRules/Configs/customcmds.lua
 
 -- Targets {x, z} of the jump commands in the unit's command queue, in order: the client's jump marks follow it (a
 -- landing may miss the target widely, a refused target never gets here). nil if the queue is too long to read.
 local function jumpsJson(id)
   local list = {}
-  for i = 1, MAX_JUMP_QUEUE + 1 do
+  for i = 1, JUMP.MAX_QUEUE + 1 do
     local cmdID, _, _, x, _, z = Spring.GetUnitCurrentCommand(id, i)
     if not cmdID then return jsonList(list) end
-    if cmdID == CMD_JUMP and x and z then list[#list + 1] = jsonList({ jsonNum(x), jsonNum(z) }) end
+    if cmdID == JUMP.CMD and x and z then list[#list + 1] = jsonList({ jsonNum(x), jsonNum(z) }) end
   end
   return nil
 end
@@ -1127,6 +1258,7 @@ local function unitJson(id, visibility, typed)
       end
     end
     if visibility == "own" then
+      if ud then weapon.unit(id, ud, fields) end
       -- Kontrollgruppe der Engine und Untaetigkeit (fertig, kein Befehl; Fabriken: nichts in der Bauschlange).
       local group = Spring.GetUnitGroup(id)
       if group and group >= 0 and group <= 9 then fields[#fields + 1] = field("group", jsonNum(group)) end

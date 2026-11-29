@@ -14,6 +14,7 @@ const Effects := preload("res://view/effects.gd")
 const Wrecks := preload("res://view/wrecks.gd")
 const Lights := preload("res://view/lights.gd")
 const RangeRings := preload("res://view/range_rings.gd")
+const ReachOverlay := preload("res://view/reach_overlay.gd")
 const BuildGhost := preload("res://view/build_ghost.gd")
 const FormationPreview := preload("res://view/formation_preview.gd")
 const JumpArc := preload("res://view/jump_arc.gd")
@@ -36,6 +37,7 @@ var wrecks: Wrecks
 var lights: Lights
 var ghost: BuildGhost
 var ranges: RangeRings
+var reach: ReachOverlay = null
 var planner: Placement
 var formation: FormationPreview
 var jump: JumpArc
@@ -65,6 +67,8 @@ func setup(world: WorldState) -> void:
 	ghost.world = self
 	add_child(ghost)
 	ranges = RangeRings.new(self)
+	reach = ReachOverlay.new(self)
+	add_child(reach)
 	planner = Placement.new(state)
 	formation = FormationPreview.new()
 	formation.world = self
@@ -124,6 +128,7 @@ func _add_vignette() -> void:
 # Einstellungen, die die Darstellung selbst deklariert (ADR 0011: Gelaendeanzeigen sind keine Widgets).
 func bind_settings(store: RefCounted) -> void:
 	ranges.bind(store)
+	reach.bind(store)
 
 func has_terrain() -> bool:
 	return terrain.has_relief()
@@ -175,6 +180,7 @@ func update(delta: float) -> void:
 	lights.units(views, state.units, clock)
 	lights.apply(camera.focus)
 	ranges.update(delta)
+	reach.update(delta)
 	ghost.update_plans(planner)
 	ghost.animate(clock, state.selected.any(func(id):
 		return state.catalog.info(state.units[id]["defid"]).get("builder", false) \
