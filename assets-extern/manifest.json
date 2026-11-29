@@ -479,7 +479,15 @@
    "unload": "luaui/images/commands/unload.png",
    "wait": "luaui/images/commands/wait.png"
   },
-  "dir": "original/zero-k-v1.14.10.3/"
+  "dir": "original/zero-k-v1.14.10.3/",
+  "ranks": {
+   "goldeverything": "luaui/images/ranks/goldeverything.png",
+   "goldstar": "luaui/images/ranks/goldstar.png",
+   "rank1": "luaui/images/ranks/rank1.png",
+   "rank2": "luaui/images/ranks/rank2.png",
+   "rank3": "luaui/images/ranks/rank3.png",
+   "star": "luaui/images/ranks/star.png"
+  }
  },
  "maps": {
   "Red Comet": {

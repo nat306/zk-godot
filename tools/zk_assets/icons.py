@@ -1,4 +1,5 @@
-"""Copy build pictures (unitpics/) and command icons (LuaUI/Images/commands/) unchanged.
+"""Copy build pictures (unitpics/), command icons (LuaUI/Images/commands/) and rank icons (LuaUI/Images/Ranks/)
+unchanged.
 
 The input is foreign data: PNG only, with checked name, header and size; all reads go through rapid.py
 (pool path, length, md5). Standard library only.
@@ -15,6 +16,7 @@ import rapid  # noqa: E402
 TOOL = "tools/zk_assets/icons.py"
 UNITPICS = "unitpics/"
 COMMANDS = "luaui/images/commands/"
+RANKS = "luaui/images/ranks/"
 MAX_BYTES = 512 * 1024  # same limit as view/external_assets.gd
 MAX_SIDE = 512
 SAFE = re.compile(r"[A-Za-z0-9_\-]+(/[A-Za-z0-9_\-]+)*\.[A-Za-z0-9]+")
@@ -71,7 +73,7 @@ def add(put, pkg, version):
     base = "original/zero-k-%s/" % version
     files = {}  # lower-case package name -> real name
     for key in sorted(pkg.entries):
-        if (key.startswith(UNITPICS) or key.startswith(COMMANDS)) and key.endswith(".png"):
+        if key.startswith((UNITPICS, COMMANDS, RANKS)) and key.endswith(".png"):
             real, data = pkg.read(pkg.entries[key][0])
             if not SAFE.fullmatch(real):
                 raise ValueError("file name not allowed: %r" % real)
@@ -86,7 +88,8 @@ def add(put, pkg, version):
     pics = {key[len(UNITPICS):] for key in files if key.startswith(UNITPICS)}
     return {"dir": base,
             "builds": {d: files[UNITPICS + n] for d, n in build_pictures(pkg, pics).items()},
-            "commands": {key[len(COMMANDS):-4]: real for key, real in files.items() if key.startswith(COMMANDS)}}
+            "commands": {key[len(COMMANDS):-4]: real for key, real in files.items() if key.startswith(COMMANDS)},
+            "ranks": {key[len(RANKS):-4]: real for key, real in files.items() if key.startswith(RANKS)}}
 
 
 def update(root, pkg, version, dry):
@@ -116,9 +119,9 @@ def update(root, pkg, version, dry):
     manifest["icons"] = add(put, pkg, version)
     data = json.dumps(manifest, indent=1, sort_keys=True).encode()
     rows["manifest.json"]["sha256"] = hashlib.sha256(data).hexdigest()
-    print("%d new files, %d bytes; %d build pictures, %d command icons" % (
+    print("%d new files, %d bytes; %d build pictures, %d command icons, %d rank icons" % (
         len(files), sum(map(len, files.values())), len(manifest["icons"]["builds"]),
-        len(manifest["icons"]["commands"])))
+        len(manifest["icons"]["commands"]), len(manifest["icons"]["ranks"])))
     if dry:
         return
     files["manifest.json"] = data
