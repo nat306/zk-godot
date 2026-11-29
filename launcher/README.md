@@ -7,11 +7,11 @@ python3 -I launcher/content_check.py --expected launcher/content.json --engine <
     --data <data folder> [--data <write folder>] --game "Zero-K v1.14.10.3" --map "Red Comet"
 ```
 
-Name the write folder of the engine and every folder of its `SPRING_DATADIR`, and run the check with the environment the engine will get (`content_check.check(..., env=...)` from Python). Exit 0 prints `CONTENT OK` lines, exit 1 prints one `CONTENT REFUSED` line per reason, exit 2 is a wrong call. Used by `tests/join_run.py` (Linux). The macOS start file does not use it.
+Name the write folder of the engine and every folder of its `SPRING_DATADIR`, and run the check with the environment the engine will get (`content_check.check(..., env=...)` from Python). Exit 0 prints `CONTENT OK` lines, exit 1 prints one `CONTENT REFUSED` line per reason, exit 2 is a wrong call. Used by `tests/join_run.py` (Linux). The macOS start file cannot rely on Python; it carries the expected values of `content.json` (bound at package build time by `macos/paket.py`) and a narrower port of these rules (`macos/README.md`, "Zero-K content check").
 
 ## Folders the engine adds itself
 
-The check also reads these folders where they exist, as the engine does on Linux: `$XDG_CONFIG_HOME/spring` (`~/.config/spring` if the variable is unset), `~/.spring` and every folder listed in `/etc/spring/datadir`; if `SPRING_ISOLATED` is set, only the folder it names. A launcher that wants none of the user's folders gives the engine an own `HOME` and `XDG_CONFIG_HOME` and removes `SPRING_ISOLATED`, as `tests/join_run.py` does (`/etc/spring/datadir` stays in effect). Such a folder is refused if its name is relative or has one of `` $ ` " ' \ * ? [ `` or irregular white space, because the engine would read another folder.
+The check also reads these folders where they exist, as the engine does on Linux: `$XDG_CONFIG_HOME/spring` (`~/.config/spring` if the variable is unset), `~/.spring` and every folder listed in `/etc/spring/datadir`; if `SPRING_ISOLATED` is set, only the folder it names. A launcher that wants none of the user's folders gives the engine an own `HOME` and `XDG_CONFIG_HOME` and removes `SPRING_ISOLATED`, as `tests/join_run.py` does (`/etc/spring/datadir` stays in effect). Such a folder is refused if its name is relative or has one of `` $ ` " ' \ * ? [ : ``, a `~` after a space or irregular white space, because the engine would read another folder.
 
 ## Expected checksums
 

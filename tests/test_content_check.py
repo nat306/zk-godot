@@ -212,6 +212,9 @@ class Content(unittest.TestCase):
         cases = [("HOME", value) for value in ("relative", "/a/$B", "/a/`b`", '/a/"b', "/a/'b", "/a\\b", "/a/*",
                                                "/a/?", "/a/[b]", "/a  b", "/a\tb")]
         cases += [("XDG_CONFIG_HOME", value) for value in ("$HOME/c", "~/c")]
+        # ZKG-166 (ZKG-159 H1, H2): the engine splits at ":" and replaces "~" after a space
+        cases += [(name, value) for name in ("HOME", "XDG_CONFIG_HOME", "SPRING_ISOLATED")
+                  for value in ("/a:/b", "/a:", "/a ~", "/a ~/b", "/a ~root")]
         cases += [("SPRING_ISOLATED", "$X")]
         for name, value in cases:
             with self.subTest(name=name, value=value):
@@ -224,6 +227,19 @@ class Content(unittest.TestCase):
             with self.subTest(line):
                 write(self.etc, line.encode())
                 self.refused("folder from %s cannot be checked" % self.etc)
+
+    def test_isolated_list_with_a_foreign_archive_is_refused(self):
+        one, two = self.home + "-one", self.home + "-two"
+        os.makedirs(one)
+        write(two + "/games/other.sdz", b"x")
+        self.env["SPRING_ISOLATED"] = one + ":" + two
+        self.refused("folder from SPRING_ISOLATED cannot be checked")
+
+    def test_tilde_without_a_space_before_it_is_a_name(self):
+        for name in ("~a", "a~", "a b~"):
+            with self.subTest(name):
+                self.env["SPRING_ISOLATED"] = self.home + "/" + name
+                self.blocked(self.home + "/" + name)
 
     def test_empty_variables_name_folders_at_the_root(self):
         with mock.patch.object(content_check.os.path, "isdir", return_value=True):

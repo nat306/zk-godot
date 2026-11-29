@@ -114,7 +114,9 @@ def default_folders(env):
             raise Refused(["data folder list not readable: %s: %s" % (ETC_DATADIR, error.strerror)])
         named += [(ETC_DATADIR, part) for line in lines if line.strip(" \t") for part in line.split(":") if part]
     for source, folder in named:
-        if not folder.startswith("/") or any(c in REWRITTEN for c in folder) or folder != " ".join(folder.split()):
+        # ":" splits one name into several folders; "~" after a space starts a word the engine replaces
+        if not folder.startswith("/") or any(c in REWRITTEN + ":" for c in folder) or " ~" in folder \
+                or folder != " ".join(folder.split()):
             raise Refused(["folder from %s cannot be checked, the engine would not read it as written: %r"
                            % (source, folder)])
     return [folder for _, folder in named if os.path.isdir(folder)]

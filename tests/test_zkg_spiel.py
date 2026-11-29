@@ -10,6 +10,7 @@ ZKG_ENGINE_ARCHIVE=<spring-headless-...-macos-arm64.tar.gz aus ZKG-80> prueft zu
 ohne die Variable uebersprungen)
 """
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -34,6 +35,8 @@ ENGINE_ARCHIVE = os.environ.get("ZKG_ENGINE_ARCHIVE")
 sys.path.insert(0, os.path.dirname(START))
 sys.dont_write_bytecode = True
 import paket  # noqa: E402
+import content_check  # noqa: E402  (paket puts launcher/ on the path)
+from test_content_check import GAME_FILES, package, pool_path  # noqa: E402
 
 COMMON = r'''#!/usr/bin/python3 -I
 import os, sys, json
@@ -348,6 +351,7 @@ class Base(unittest.TestCase):
         write(self.ai + "/AIInfo.lua", "x")
         write(self.ai + "/libSkirmishAI.dylib", "x")
         write(self.zk + "/packages/p", "paket")
+        self.index = hashlib.sha256(package(self.zk, GAME_FILES)).hexdigest()
         files = {"client/project.godot": "alter client", "client/main.gd": "alt",
                  "bridge/recoil/zkg_bridge.lua": "altes widget",
                  "assets-extern/abgeleitet/modelle/a.gltf": "modell",
@@ -387,6 +391,8 @@ class Base(unittest.TestCase):
         subst = {"PATH": self.T + "/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SHARE": self.share, "APP": self.app,
                  "MANIFEST_SUM": manifest_sum, "PAKET_SUM": hashlib.sha256(self.programm["paket.sha256"]).hexdigest(),
                  "ENGINE_SUM": hashlib.sha256(self.enginefiles["engine.sha256"]).hexdigest(),
+                 "SPIEL_INDEX": "packages/game.sdp", "SPIEL_SUM": self.index,
+                 "KARTE_SUM": hashlib.sha256(b"karte").hexdigest(),
                  "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3, "GEDULD": 3}
         for k, v in subst.items():
             text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
@@ -491,7 +497,7 @@ class Normalfall(Base):
                                                "original/maps/red_comet/red_comet.sd7",
                                                "original/zero-k-v1/unitpics/con.png"])
         self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
-        for text in ("StartPosType=2;", "GameStartDelay=15;", "MapName=Red Comet;", "GameType=zk:stable;",
+        for text in ("StartPosType=2;", "GameStartDelay=15;", "MapName=Red Comet;", "GameType=Zero-K v1.14.10.3;",
                      "ShortName=1052188CircuitAINormal64;", "Version=stable;"):
             self.assertIn(text, s["script"])
         # mit StartPosType=2 bliebe das Spiel sonst im Vorspiel (protocol/PROTOCOL.md, startbox)
@@ -1178,6 +1184,142 @@ class Ende(Base):
         self.finished()
 
 
+class Inhalt(Base):
+    """ZKG-166: the start file refuses other Zero-K content before it writes or starts anything."""
+
+    def differs(self, *texts):
+        before = tree(self.hier), tree(self.zk)
+        out = self.refused("The Zero-K content on this Mac differs")
+        for text in texts + ("Please send this message to the team.",):
+            self.assertIn(text, out)
+        self.assertNotIn("Zero-K content OK", out)
+        self.assertEqual((tree(self.hier), tree(self.zk)), before)
+        self.assertEqual(os.listdir(self.daten), [] if not os.path.exists(self.daten + "/zk-fenster")
+                         else ["zk-fenster"])
+        return out
+
+    def python_refuses(self):
+        """The same game folder is refused by the rules of launcher/content_check.py."""
+        expected = {"game": {"name": "g", "archive": "packages/game.sdp", "sha256": self.index},
+                    "map": {"name": "m", "archive": "maps/red_comet.sd7",
+                            "sha256": hashlib.sha256(b"karte").hexdigest()}}
+        write(self.zk + "/maps/red_comet.sd7", "karte")
+        try:
+            with self.assertRaises(content_check.Refused):
+                content_check.check(expected, self.app, [self.zk], env={"HOME": self.T + "/leer"})
+        finally:
+            os.remove(self.zk + "/maps/red_comet.sd7")
+
+    def new_index(self, raw):
+        with open(self.zk + "/packages/game.sdp", "wb") as f:
+            f.write(raw)
+        self.index = hashlib.sha256(raw).hexdigest()
+        os.chmod(self.script, 0o700)
+        self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
+
+    def test_matching_content_with_further_archives(self):
+        # a normal Zero-K folder: other maps, other game versions and an identical copy of the map
+        write(self.zk + "/maps/other.sd7", "x")
+        write(self.zk + "/packages/newer.sdp", "x")
+        write(self.zk + "/maps/red_comet.sd7", "karte")
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("Zero-K content OK: Zero-K v1.14.10.3 (2 files) and the map Red Comet.", out)
+
+    def test_game_missing(self):
+        os.remove(self.zk + "/packages/game.sdp")
+        self.differs("Game: Zero-K v1.14.10.3 is not installed", "/packages/game.sdp")
+
+    def test_index_differs(self):
+        package(self.zk, dict(GAME_FILES, **{"units/a.lua": b"unit b"}))
+        self.differs("Game: checksum of ", "Expected sha256 " + self.index)
+
+    def test_window_mode_is_checked_too(self):
+        write(self.daten + "/zk-fenster", "")
+        os.remove(self.zk + "/packages/game.sdp")
+        self.differs("is not installed")
+
+    def test_pool_file_other_missing_or_damaged(self):
+        path = pool_path(self.zk, b"unit a")
+        packed = gzip.compress(b"unit a")
+        cases = [(gzip.compress(data), "has other content") for data in (b"unit b", b"unit a longer", b"unit", b"")]
+        # not gzip at all (even with the right bytes), cut off, damaged, followed by a second member, absent
+        cases += [(data, "not readable") for data in (b"unit a", packed[:-5],
+                                                      packed[:10] + b"\xff" * 8 + packed[18:], None)]
+        cases.append((packed + gzip.compress(b"more"), "has other content"))
+        for data, reason in cases:
+            with self.subTest(data=data):
+                if data is None:
+                    os.remove(path)
+                else:
+                    with open(path, "wb") as f:
+                        f.write(data)
+                self.python_refuses()
+                self.differs("units/a.lua: pool file ", reason, "code 1")
+
+    def test_size_in_the_index_differs(self):
+        for error in (1, -1):
+            with self.subTest(error):
+                package(self.zk, GAME_FILES, error)
+                with open(self.zk + "/packages/game.sdp", "rb") as f:
+                    self.new_index(f.read())
+                self.python_refuses()
+                self.differs("modinfo.lua: pool file ", "has other content")
+
+    def test_at_most_three_files_are_named(self):
+        files = {"f%d" % i: b"data %d" % i for i in range(5)}
+        self.new_index(package(self.zk, files))
+        shutil.rmtree(self.zk + "/pool")
+        out = self.differs("f2: pool file")
+        self.assertEqual(out.count("not readable"), 3, out)
+
+    def test_broken_index_with_expected_checksum(self):
+        good = gzip.compress(b"\x01a" + hashlib.md5(b"").digest() + bytes(8))
+        for raw, reason in ((b"no gzip", "index not readable"), (good[:-6], "index not readable"),
+                            (gzip.compress(b""), "index not readable"), (gzip.compress(b"\x05ab"), "index cut off"),
+                            (gzip.compress(bytes(16 * 1024 * 1024 + 1)), "index not readable")):
+            with self.subTest(reason=reason, size=len(raw)):
+                self.new_index(raw)
+                self.python_refuses()
+                self.differs(reason)
+
+    def test_check_that_cannot_run_or_says_nothing_refuses(self):
+        for body, code in (("exit 0", 0), ("echo OK 0", 0), ("echo OK 2; exit 9", 9), ("exit 127", 127)):
+            with self.subTest(body):
+                write(self.T + "/bin/perl", "#!/bin/sh\n%s\n" % body, 0o755)
+                self.differs("check ended with code %d" % code)
+
+    def test_environment_does_not_reach_the_check(self):
+        old = self.env
+        self.env = lambda: dict(old(), PERL5OPT="-Mnot_there", PERL5LIB="/boese")
+        write(self.T + "/bin/perl", '#!/bin/sh\n[ -z "$PERL5OPT$PERL5LIB" ] || exit 9\nexec /usr/bin/perl "$@"\n',
+              0o755)
+        # shasum is a Perl script and inherits the environment (unchanged by ZKG-166), so it is shielded here
+        write(self.T + "/bin/shasum", '#!/bin/sh\nunset PERL5OPT PERL5LIB\nexec /usr/bin/shasum "$@"\n', 0o755)
+        rc, out = self.run_start()
+        self.assertEqual(rc, 0, out)
+
+    def test_map_copy_differs(self):
+        for path in (self.zk + "/maps/red_comet.sd7", self.app + "/Contents/Resources/data/maps/red_comet.sd7"):
+            with self.subTest(path):
+                write(path, "andere karte")
+                self.differs("Map: checksum of %s differs" % path)
+                os.remove(path)
+                os.symlink(self.T + "/nirgends", path)
+                out = self.refused("Map: checksum of %s differs" % path)  # differs() cannot list a dangling link
+                self.assertIn("found nothing (file not readable)", out)
+                os.remove(path)
+
+    def test_map_of_the_test_setup_differs_from_the_expected_map(self):
+        with open(self.script) as f:
+            text = f.read()
+        text, n = re.subn(r"(?m)^KARTE_SUM=.*$", "KARTE_SUM=" + "0" * 64, text)
+        self.assertEqual(n, 1)
+        os.chmod(self.script, 0o700)
+        write(self.script, text, 0o500)
+        self.differs("Map: checksum of %s/assets-extern/" % self.share)
+
+
 class Einrichtung(Base):
     """Der Block aus der Anleitung, mit ersetzter Quelle; danach startet die so eingerichtete Datei."""
 
@@ -1518,6 +1660,43 @@ class Paket(unittest.TestCase):
             start = f.read()
         self.assertEqual(paket.wert(start, "ENGINE_VERSION"), paket.ENGINE_VERSION)
         self.assertRegex(paket.wert(start, "ENGINE_SUM"), "^[0-9a-f]{64}$")
+
+    def test_content_binding(self):
+        """ZKG-166: start file, content.json and the packaged map name the same content."""
+        with open(START) as f:
+            start = f.read()
+        with open(os.path.join(REPO, paket.CONTENT), "rb") as f:
+            content = f.read()
+        prog = paket.programm(REPO)
+        paket.pruefe_inhalt(content, start, prog)
+        for name in ("SPIEL", "SPIEL_INDEX", "SPIEL_SUM", "KARTE_SUM"):
+            with self.subTest(name):
+                other = re.sub(r"(?m)^(%s=.*)$" % name, r"\1x", start)
+                with self.assertRaisesRegex(paket.Fehler, "other Zero-K content; %s=" % name):
+                    paket.pruefe_inhalt(content, other, prog)
+        expected = json.loads(content)
+        for key, value in (("name", "Other"), ("archive", "maps/other.sd7")):
+            with self.subTest(key):
+                other = dict(expected, map=dict(expected["map"], **{key: value}))
+                with self.assertRaisesRegex(paket.Fehler, "another map"):
+                    paket.pruefe_inhalt(json.dumps(other).encode(), start, prog)
+        with self.assertRaisesRegex(paket.Fehler, "packaged map data"):
+            paket.pruefe_inhalt(content, start, {"daten.sha256": b""})
+        with self.assertRaisesRegex(paket.Fehler, "content.json: expected"):
+            paket.pruefe_inhalt(b"{}", start, prog)
+        self.assertIn("  GameType=$SPIEL;\n", start)
+        self.assertEqual(paket.wert(start, "KARTE"), "original/" + paket.KARTE)
+
+    def test_build_checks_the_content_binding(self):
+        echt = paket.pruefe_inhalt
+
+        def refuse(*args):
+            raise paket.Fehler("content refused")
+        paket.pruefe_inhalt = refuse
+        self.addCleanup(setattr, paket, "pruefe_inhalt", echt)
+        with self.assertRaisesRegex(paket.Fehler, "content refused"):
+            paket.bauen(REPO, "HEAD", self.T + "/d", self.T + "/kein-archiv")
+        self.assertFalse(os.path.exists(self.T + "/d"))
 
     def test_installierter_stand(self):
         prog = {"daten.sha256": b"aa  abgeleitet/x\n"}
