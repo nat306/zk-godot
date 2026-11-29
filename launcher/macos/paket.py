@@ -9,6 +9,8 @@ gebundenen Engine-Archiv ENGINE_ARCHIV, ZKG-80; Lizenz und Quellstand aus --rev;
 fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Grafikdaten sind nicht im Archiv:
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
+The start file also binds the Zero-K content it accepts (SPIEL, SPIEL_INDEX, SPIEL_SUM, KARTE_SUM); the build
+aborts unless these equal launcher/content.json of --rev and the packaged map data has that map checksum.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
 programm/ also holds the ground textures from STAND (TEXTURES).
@@ -22,8 +24,12 @@ import re
 import subprocess
 import sys
 import tarfile
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.join(REPO, "launcher"))
+import content_check  # noqa: E402
+
 STAND = "0368ce647eb677d2b70ab0f6d330a6d9ce5f23e7"
 # Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
 # setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
@@ -43,6 +49,8 @@ LIZENZ = ("launcher/macos/engine/COPYING", "launcher/macos/engine/SOURCE.txt")
 START = "launcher/macos/zkg-spiel.command"
 ANLEITUNG = "launcher/macos/README.md"
 ARCHIV = "zkg-spiel-paket.tar.gz"
+CONTENT = "launcher/content.json"
+KARTE = "maps/red_comet/red_comet.sd7"  # below original/ of the asset folder; the start file hands it to the engine
 NAME = re.compile(r"[A-Za-z0-9._/-]+")
 ENGINE_NAME = re.compile(r"[A-Za-z0-9._+/-]+")  # libstdc++
 
@@ -141,6 +149,27 @@ def wert(start, name):
     return m[0]
 
 
+def pruefe_inhalt(content, start, prog):
+    """The start file accepts exactly the content of content.json, and the packaged map data is that map."""
+    with tempfile.NamedTemporaryFile(suffix=".json") as f:
+        f.write(content)
+        f.flush()
+        try:
+            expected = content_check.load_expected(f.name)
+        except content_check.Refused as refused:
+            raise Fehler("%s: %s" % (CONTENT, refused))
+    game, karte = expected["game"], expected["map"]
+    for name, value in (("SPIEL", "'%s'" % game["name"]), ("SPIEL_INDEX", game["archive"]),
+                        ("SPIEL_SUM", game["sha256"]), ("KARTE_SUM", karte["sha256"])):
+        if wert(start, name) != value:
+            raise Fehler("start file binds other Zero-K content; %s=%s" % (name, value))
+    # the match and the start file name this one map
+    if karte["archive"] != "maps/" + KARTE.rsplit("/", 1)[1] or "  MapName=%s;\n" % karte["name"] not in start:
+        raise Fehler("%s names another map than the start file" % CONTENT)
+    if "%s  original/%s" % (karte["sha256"], KARTE) not in prog["daten.sha256"].decode().splitlines():
+        raise Fehler("packaged map data lacks the checksum from %s" % CONTENT)
+
+
 def pruefe_installiert(ordner, start, prog):
     """Alle Daten, die die Startdatei aus dem Testaufbau nimmt, stehen mit gleicher Summe in dessen Manifest."""
     with open(os.path.join(ordner, "zkg-manifest.sha256"), "rb") as f:
@@ -176,11 +205,12 @@ def paketarchiv(start, prog, eng):
 
 def bauen(repo, rev, out, engine_archiv, installiert=None):
     prog = programm(repo)
-    quelle = dateien(repo, rev, (START, ANLEITUNG))
+    quelle = dateien(repo, rev, (START, ANLEITUNG, CONTENT))
     start = quelle[START]
     summe = sha(prog["paket.sha256"])
     if wert(start.decode(), "PAKET_SUM") != summe:
         raise Fehler("Startdatei bindet eine andere Dateiliste; PAKET_SUM=%s" % summe)
+    pruefe_inhalt(quelle[CONTENT], start.decode(), prog)
     eng = engine(repo, rev, engine_archiv)
     engine_summe = sha(eng["engine.sha256"])
     if wert(start.decode(), "ENGINE_SUM") != engine_summe:

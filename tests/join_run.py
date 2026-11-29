@@ -3,7 +3,8 @@
 headless Godot client attached. Loopback only, no lobby, no login. Linux only.
 
   python3 -B tests/join_run.py join --case ok|badpass|nolocal|nohelper|diffgame|diffmap --engine DIR --data DIR
-      --chobby lobby.lua --godot BIN [--libs DIR] [--content FILE] --tmp DIR --out DIR
+      --chobby lobby.lua --godot BIN [--libs DIR] [--content FILE] [--host-port N] [--bridge-port N] --tmp DIR
+      --out DIR
   python3 -B tests/join_run.py replay --demo FILE --engine DIR --data DIR --tmp DIR --out DIR [--speed N]
 
 Run through tools/zkg_run.py --long; the client must be imported (godot --headless --path client --import).
@@ -13,7 +14,8 @@ to show what the engine does without it, and diffmap gives the check an altered 
 it is refused (nothing is started).
 Every other join case judges how the client engine and the server ended (client_engine_end, server_end).
 Every child may open TCP connections to the bridge port only (Landlock); sockets of the own processes are
-sampled with ss. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
+sampled with ss. Ports: UDP 47933 (server) and TCP 47934 (bridge); ZKG_TEST_PORT=N uses N for both (one UDP, one
+TCP), --host-port and --bridge-port take precedence. Lines "RUN PASS|FAIL"; exit 0 without FAIL. Ends only processes it started."""
 import argparse, ctypes, gzip, hashlib, os, re, secrets, shutil, signal, socket, subprocess, sys, time
 
 import demo_file
@@ -50,6 +52,7 @@ PLAYER_END = {"ok": NORMAL_QUIT, "badpass": r"Incorrect password", "nolocal": TI
 SHUTDOWN = r"\[GameServer\] No clients connected, shutting down server"
 INTERRUPTED = r"\[CrashHandler\] \[HandleSignal\] caught SIGINT"
 INTERRUPTED_EXIT = 235
+HOST_PORT, BRIDGE_PORT = 47933, 47934  # defaults without ZKG_TEST_PORT
 results = []
 
 
@@ -200,6 +203,12 @@ def environment(a, write_path, data):
                SPRING_DATADIR=data + ":" + a.engine)
     env.pop("SPRING_ISOLATED", None)  # would make the engine read another folder
     return env
+
+
+def default_ports(environ):
+    """(host port, bridge port): both ZKG_TEST_PORT if it is set (UDP and TCP do not collide)."""
+    given = environ.get("ZKG_TEST_PORT")
+    return (given, given) if given else (HOST_PORT, BRIDGE_PORT)
 
 
 # --- start scripts and widgets -----------------------------------------------------------------------------
@@ -473,6 +482,8 @@ def join(a, out):
             verdict("engine_reached_state", got and reached(), "after %d s" % (time.monotonic() - start))
             write(flag, "")
             watch(lambda: godot.poll() is not None, 60)
+            if a.case in ENGINE_QUITS:  # it has to quit on its own: do not stop it before it had the time to
+                watch(lambda: engine.poll() is not None, ENGINE_QUIT_WAIT)
         else:
             watch(lambda: godot.poll() is not None or engine.poll() is not None, 420)
             if a.case == "ok":
@@ -643,8 +654,9 @@ def main():
     j.add_argument("--content", default=ROOT + "/launcher/content.json")
     j.add_argument("--client", default=ROOT + "/client")
     j.add_argument("--bridge", default=ROOT + "/bridge/recoil/zkg_bridge.lua")
-    j.add_argument("--host-port", type=int, default=47933)
-    j.add_argument("--bridge-port", type=int, default=47934)
+    host_port, bridge_port = default_ports(os.environ)  # argparse converts a text default with type=int
+    j.add_argument("--host-port", type=int, default=host_port)
+    j.add_argument("--bridge-port", type=int, default=bridge_port)
     r = sub.add_parser("replay")
     r.add_argument("--demo", required=True)
     r.add_argument("--speed", type=int, default=8)

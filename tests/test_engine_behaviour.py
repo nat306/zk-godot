@@ -11,7 +11,7 @@ A behaviour passes when the run says "works" and its counter run (--no-commands,
 Needs ZKG_ENGINE (folder with spring-headless) and ZKG_DATA (data folder); optional ZKG_LIBS (LD_LIBRARY_PATH),
 ZKG_TEST_PORT (default: a free port, never the 47800 of a running game) and ZKG_BEHAVIOUR_LOGS (new folder that
 keeps the logs). Without ZKG_ENGINE and ZKG_DATA the engine tests are skipped. Twelve engine runs, about
-17 minutes; with GODOT four more through the client.
+17 minutes; with GODOT six more through the client.
 The classes below BehaviourTest check the harness itself and need no engine."""
 import os, re, signal, socket, subprocess, sys, tempfile, time, unittest
 from unittest import mock
@@ -308,6 +308,37 @@ class ClientRetreatTest(unittest.TestCase):
 
     def test_client_guard_remove_switch(self):
         self.proven("guard_kept")
+
+
+@unittest.skipUnless(all(os.environ.get(k) for k in ("ZKG_ENGINE", "ZKG_DATA", "GODOT")),
+                     "real engine and client: set ZKG_ENGINE, ZKG_DATA and GODOT")
+class ClientFerryTest(unittest.TestCase):
+    """Ferry routes and Newton firezones through the widgets of the real client (couple_run.py ferry, two engine
+    runs). Each test needs "works" and "no effect" in the counter run without the tiles."""
+
+    def proven(self, name):
+        for counter, verdict in (("", "works"), ("--no-commands", "no effect")):
+            code, results, text = client_run("ferry", counter)
+            self.assertEqual(code, 0, text)
+            self.assertEqual(results.get(name), verdict, "%s %s\n%s" % (name, counter, text))
+
+    def test_client_ferry_route_placed(self):
+        self.proven("route_place")
+
+    def test_client_ferry_route_discarded(self):
+        self.proven("route_discard")
+
+    def test_client_ferry_transport_assigned(self):
+        self.proven("route_assign")
+
+    def test_client_ferry_route_removed(self):
+        self.proven("route_remove")
+
+    def test_client_firezone_set(self):
+        self.proven("zone_set")
+
+    def test_client_firezone_removed(self):
+        self.proven("zone_clear")
 
 
 class ProvenRuleTest(unittest.TestCase):

@@ -1970,5 +1970,304 @@
   "staticcon": "staticcon",
   "staticmex": "staticmex",
   "staticradar": "staticradar"
+ },
+ "wrecks": {
+  "ametalextractorlvl1_dead": {
+   "color": "tex/ametalextractorlvl1c.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "ametalextractorlvl1_dead.gltf",
+   "height": 20.0,
+   "other": "tex/ametalextractorlvl1c2.png",
+   "radius": 20.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/ametalextractorlvl1_dead.s3o"
+  },
+  "aradarlvl1_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "aradarlvl1_dead.gltf",
+   "height": 70.0,
+   "other": "tex/wreck2.png",
+   "radius": 25.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/aradarlvl1_dead.s3o"
+  },
+  "arm_solar_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "arm_solar_dead.gltf",
+   "height": 42.0,
+   "other": "tex/wreck2.png",
+   "radius": 35.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/arm_solar_dead.s3o"
+  },
+  "arm_wind_generator_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "arm_wind_generator_dead.gltf",
+   "height": 48.0,
+   "other": "tex/wreck2.png",
+   "radius": 15.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/arm_wind_generator_dead.s3o"
+  },
+  "arm_wind_generator_dead_water": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "arm_wind_generator_dead_water.gltf",
+   "height": 25.0,
+   "other": "tex/wreck2.png",
+   "radius": 25.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/arm_wind_generator_dead_water.s3o"
+  },
+  "armsenan_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "armsenan_dead.gltf",
+   "height": 30.0,
+   "other": "tex/wreck2.png",
+   "radius": 24.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/armsenan_dead.dae, original/zero-k-v1.14.10.3/objects3d/armsenan_dead.dae.lua"
+  },
+  "behethud_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "behethud_dead.gltf",
+   "height": 28.0,
+   "other": "tex/wreck2.png",
+   "radius": 22.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/behethud_dead.s3o"
+  },
+  "benzcom1_wreck": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "benzcom1_wreck.gltf",
+   "height": 24.0,
+   "other": "tex/wreck2.png",
+   "radius": 24.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/benzcom1_wreck.s3o"
+  },
+  "cloakcon_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "cloakcon_dead.gltf",
+   "height": 10.0,
+   "other": "tex/wreck2.png",
+   "radius": 20.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/cloakcon_dead.s3o"
+  },
+  "commrecon_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "commrecon_dead.gltf",
+   "height": 23.0,
+   "other": "tex/wreck2.png",
+   "radius": 28.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/commrecon_dead.s3o"
+  },
+  "commsupport_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "commsupport_dead.gltf",
+   "height": 20.0,
+   "other": "tex/wreck2.png",
+   "radius": 30.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/commsupport_dead.s3o"
+  },
+  "conbot_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "conbot_dead.gltf",
+   "height": 25.0,
+   "other": "tex/wreck2.png",
+   "radius": 18.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/conbot_dead.s3o"
+  },
+  "crasher_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "crasher_dead.gltf",
+   "height": 38.0,
+   "other": "tex/wreck2.png",
+   "radius": 17.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/crasher_dead.s3o"
+  },
+  "cremcom_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "cremcom_dead.gltf",
+   "height": 27.5,
+   "other": "tex/wreck2.png",
+   "radius": 25.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/cremcom_dead.s3o"
+  },
+  "cremfactorywreck": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "cremfactorywreck.gltf",
+   "height": 60.0,
+   "other": "tex/wreck2.png",
+   "radius": 60.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/cremfactorywreck.s3o"
+  },
+  "debris1x1a": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris1x1a.gltf",
+   "height": 5.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 5.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris1x1a.s3o"
+  },
+  "debris2x2a": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris2x2a.gltf",
+   "height": 10.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 10.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris2x2a.s3o"
+  },
+  "debris2x2b": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris2x2b.gltf",
+   "height": 10.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 10.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris2x2b.s3o"
+  },
+  "debris2x2c": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris2x2c.gltf",
+   "height": 10.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 10.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris2x2c.s3o"
+  },
+  "debris3x3c": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris3x3c.gltf",
+   "height": 15.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 15.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris3x3c.s3o"
+  },
+  "debris4x4a": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris4x4a.gltf",
+   "height": 20.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 20.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris4x4a.s3o"
+  },
+  "debris4x4b": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "debris4x4b.gltf",
+   "height": 20.0,
+   "other": "tex/basic_shiny.png",
+   "radius": 20.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/debris4x4b.s3o"
+  },
+  "dominator_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "dominator_dead.gltf",
+   "height": 45.0,
+   "other": "tex/wreck2.png",
+   "radius": 21.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/dominator_dead.s3o"
+  },
+  "factory_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "factory_dead.gltf",
+   "height": 40.0,
+   "other": "tex/wreck2.png",
+   "radius": 45.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/factory_dead.s3o"
+  },
+  "logroach_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "logroach_dead.gltf",
+   "height": 10.0,
+   "other": "tex/wreck2.png",
+   "radius": 9.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/logroach_dead.s3o"
+  },
+  "mbot_d": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "mbot_d.gltf",
+   "height": 10.0,
+   "other": "tex/wreck2.png",
+   "radius": 10.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/mbot_d.s3o"
+  },
+  "shield_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "shield_dead.gltf",
+   "height": 25.0,
+   "other": "tex/wreck2.png",
+   "radius": 15.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/shield_dead.s3o"
+  },
+  "shieldfelon_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "shieldfelon_dead.gltf",
+   "height": 45.0,
+   "other": "tex/wreck2.png",
+   "radius": 29.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/shieldfelon_dead.s3o"
+  },
+  "spherebot_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "spherebot_dead.gltf",
+   "height": 10.0,
+   "other": "tex/wreck2.png",
+   "radius": 14.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/spherebot_dead.s3o"
+  },
+  "spherezeus_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "spherezeus_dead.gltf",
+   "height": 20.0,
+   "other": "tex/wreck2.png",
+   "radius": 30.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/spherezeus_dead.s3o"
+  },
+  "storm_dead": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "storm_dead.gltf",
+   "height": 30.0,
+   "other": "tex/wreck2.png",
+   "radius": 20.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/storm_dead.s3o"
+  },
+  "strikecom_dead_1": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "strikecom_dead_1.gltf",
+   "height": 50.0,
+   "other": "tex/wreck2.png",
+   "radius": 30.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/strikecom_dead_1.dae, original/zero-k-v1.14.10.3/objects3d/strikecom_dead_1.dae.lua"
+  },
+  "thug_d": {
+   "color": "tex/wreck.png",
+   "dir": "abgeleitet/wrecks/",
+   "gltf": "thug_d.gltf",
+   "height": 20.0,
+   "other": "tex/wreck2.png",
+   "radius": 15.0,
+   "source": "original/zero-k-v1.14.10.3/objects3d/thug_d.s3o"
+  }
  }
 }

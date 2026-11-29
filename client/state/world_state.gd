@@ -22,11 +22,13 @@ signal command_answered(command: String, accepted: bool, code: String)  # comman
 
 const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
+const Features := preload("res://state/features.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
 const AllyStarts := preload("res://state/ally_starts.gd")
 const Havens := preload("res://state/havens.gd")
+const WidgetOrders := preload("res://state/widget_orders.gd")
 const PROTOCOL_VERSION := 6
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
@@ -44,6 +46,7 @@ const VISIBILITY := ["own", "ally", "enemy", "radar"]
 
 var catalog := Catalog.new()
 var sight := Sight.new()  # Sichtraster der eigenen Allianz
+var features := Features.new()  # visible wrecks and debris
 var commanders := Commanders.new()
 var start_box := StartBox.new()
 var map_name := ""
@@ -60,6 +63,8 @@ var my_team := -1       # -1: none (spectator) or unknown
 var double_click_ms := -1  # hello.double_click_ms (engine setting DoubleClickTime), -1: not reported
 var teams := {}         # hello.teams: id -> {"ally_team", "name"}
 var havens: Array = []  # game.havens: retreat zones (havens.gd)
+var ferry := {}  # game.ferry (state/widget_orders.gd)
+var firezones := {}  # game.firezones
 var economy := {}    # "metal"/"energy" -> {"current", "storage", "income", "expense"}
 var units := {}      # id -> {"id", "defid", "team", "pos", "dir", "visibility", opt. "hp", "build", "queue", "producing", bei eigenen und verbuendeten "sensors" (Laufzeitwerte)}
 var _sites := {}  # defid -> {grid cell: [[position in "units", id]]}, built on demand (unit_at_site)
@@ -103,6 +108,8 @@ func handle(msg: Dictionary) -> void:
 			havens = Havens.read(msg.get("havens"), teams, my_team, my_ally_team, map_size)
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
+			ferry = WidgetOrders.ferry(msg.get("ferry"), map_size)
+			firezones = WidgetOrders.firezones(msg.get("firezones"), map_size)
 			game_changed.emit()
 		"status":
 			if msg.has("command_id"):
@@ -122,6 +129,7 @@ func handle(msg: Dictionary) -> void:
 			if _is_integer(msg.get("frame")):
 				set_frame(int(msg["frame"]))
 			sight.apply(msg.get("sight"), frame)
+			features.apply(msg.get("features"))
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -167,7 +175,10 @@ func _hello(msg: Dictionary) -> void:
 	var click = msg.get("double_click_ms")
 	double_click_ms = int(click) if _is_integer(click) and click >= 0 else -1
 	havens = []
+	ferry = {}
+	firezones = {}
 	sight.hello(msg)
+	features.clear()
 	map_changed.emit()
 
 func _economy(v) -> void:
@@ -321,6 +332,7 @@ func clear() -> void:
 		remove_unit(id)
 	catalog.clear()
 	sight.disconnect_bridge()  # "erkundet" bleibt: gilt je Spiel
+	features.clear()
 	commanders.clear()
 	start_box.clear()
 	economy = {}
@@ -335,6 +347,8 @@ func clear() -> void:
 	double_click_ms = -1
 	teams = {}
 	havens = []
+	ferry = {}
+	firezones = {}
 	snapshot_at = 0
 	snapshot_interval = 0.1
 	set_frame(0)

@@ -121,6 +121,34 @@ def check_havens(v):
             and all(isinstance(z, dict) and set(z) == {"team", "pos"} and number(z["team"]) and isinstance(z["pos"], list)
                     and len(z["pos"]) == 2 and all(map(number, z["pos"])) for z in v["zones"]))
 
+def check_places(v, least, most):
+    return (isinstance(v, list) and least <= len(v) <= most and all(isinstance(p, list) and len(p) == 2
+            and all(isinstance(n, NUM) and not isinstance(n, bool) for n in p) for p in v))
+
+def check_ferry(v):
+    if not isinstance(v, dict) or not v or set(v) - {"routes", "pending", "moving"}:
+        return False
+    routes = v.get("routes")
+    if "routes" in v and not (isinstance(routes, list) and 0 < len(routes) <= 32 and all(
+            set(r) == {"path", "transports"} and check_places(r["path"], 1, 66) and is_count(r["transports"])
+            for r in routes)):
+        return False
+    if "pending" in v and not (set(v["pending"]) == {"path"} and check_places(v["pending"]["path"], 1, 66)):
+        return False
+    return "moving" not in v or (set(v["moving"]) == {"links", "start"} and check_places(v["moving"]["links"], 0, 2)
+                                 and isinstance(v["moving"]["start"], bool))
+
+def check_firezones(v):
+    if not isinstance(v, dict) or not v or set(v) - {"zones", "landings"}:
+        return False
+    zones = v.get("zones")
+    if "zones" in v and not (isinstance(zones, list) and 0 < len(zones) <= 32 and all(
+            set(z) == {"rect", "color", "newtons"} and len(z["rect"]) == 4 and len(z["color"]) == 3
+            and all(0 <= c <= 1 for c in z["color"]) and len(z["newtons"]) <= 64 and all(map(is_count, z["newtons"]))
+            for z in zones)):
+        return False
+    return "landings" not in v or check_places(v["landings"], 1, 32)
+
 def check_start(msg):
     """game.start: only before the match; countdown exactly with its stage; waiting never empty."""
     v = msg["start"]
@@ -134,6 +162,15 @@ def check_start(msg):
     return "waiting" not in v or v["stage"] != "starting" and isinstance(waiting, list) and bool(waiting) and all(
         isinstance(w, dict) and set(w) == {"name", "state"} and isinstance(w["name"], str)
         and w["state"] in ("notready", "missing") for w in waiting)
+
+def check_features(v):
+    number = lambda n: isinstance(n, NUM) and not isinstance(n, bool)
+    return (isinstance(v, dict) and set(v) == {"full", "add", "remove"} and isinstance(v["full"], bool)
+            and isinstance(v["add"], list) and len(v["add"]) <= 200
+            and isinstance(v["remove"], list) and all(map(is_count, v["remove"]))
+            and all(isinstance(e, list) and len(e) == 6 and is_count(e[0]) and isinstance(e[1], str)
+                    and re.fullmatch(r"[a-z0-9_.\-]+", e[1]) and all(map(number, e[2:])) and e[5] > 0
+                    for e in v["add"]))
 
 def check(msg, name):
     version = msg.get("protocol_version")
@@ -173,9 +210,12 @@ def check(msg, name):
         if msg.get("result", "won") not in ("won", "lost", "draw"): errs.append("%s: result" % name)
         if "start" in msg and not check_start(msg): errs.append("%s: start" % name)
         if "havens" in msg and not check_havens(msg["havens"]): errs.append("%s: havens" % name)
+        if "ferry" in msg and not check_ferry(msg["ferry"]): errs.append("%s: ferry" % name)
+        if "firezones" in msg and not check_firezones(msg["firezones"]): errs.append("%s: firezones" % name)
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)
+        if "features" in msg and not check_features(msg["features"]): errs.append("%s: features" % name)
         if "economy" in msg and any({"current", "storage", "income", "expense", "pull"} - msg["economy"].get(r, {}).keys()
                                     for r in ("metal", "energy")):
             errs.append("%s: economy" % name)
@@ -261,6 +301,10 @@ def test_examples_match_mock():
     b = mb.create("sight")
     assert all_["hello_sight"] == json.loads(mb.line(b.hello()))
     assert sight_diff(b) == all_["snapshot_sight"]
+    b = mb.create("wrecks")
+    assert all_["snapshot_features"] == json.loads(mb.line(b.tick()[-1]))
+    assert b.tick()[-1]["features"] == {"full": False, "add": [], "remove": [502]}
+    assert "features" not in b.tick()[-1]
 
 def sight_diff(b):
     """Erste Meldung mit geaenderten Zeilen der Szene sight (Beispiel snapshot_sight)."""
@@ -293,6 +337,15 @@ def test_spec_codes_and_types():
     assert all("`%s`" % c in table for c in EXTRA)
     commands = SPEC.split("## Message client to bridge")[1].split("## Rules")[0]
     assert set(re.findall(r"^\| `(\w+)` \|", commands, re.M)) - {"type"} == set(COMMAND) == set(mb.COMMANDS)
+
+def test_check_rejects_features():
+    msg = examples()["snapshot_features"]
+    good, entry = msg["features"], msg["features"]["add"][0]
+    assert not check(msg, "x")
+    for bad in (dict(good, full=1), dict(good, remove=[-1]), dict(good, add=[entry[:5]]),
+                dict(good, add=[[entry[0], "A/b"] + entry[2:]]), dict(good, add=[entry] * 201),
+                {k: v for k, v in good.items() if k != "remove"}):
+        assert check(dict(msg, features=bad), "x"), bad
 
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]

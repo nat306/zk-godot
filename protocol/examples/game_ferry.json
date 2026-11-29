@@ -1,0 +1,1 @@
+{"protocol_version":6,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"ferry":{"routes":[{"path":[[1000,1200],[1400,1250],[1800,1300]],"transports":1}],"pending":{"path":[[2000,2000]]},"moving":{"links":[[1400,1250]],"start":false}},"firezones":{"zones":[{"rect":[3000,3000,3400,3200],"color":[1,0,0],"newtons":[412,413]}],"landings":[[3100,3100]]}}

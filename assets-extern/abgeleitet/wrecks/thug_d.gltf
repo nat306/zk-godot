@@ -1,0 +1,184 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "zk-godot tools/zk_assets"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "head",
+   "translation": [
+    -0.0,
+    8.0,
+    -15.0
+   ],
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "head",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "thug_d",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "emissiveTexture": {
+    "index": 2
+   },
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "tex/wreck.png"
+  },
+  {
+   "uri": "tex/wreck.png"
+  },
+  {
+   "uri": "tex/wreck.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "thug_d.bin",
+   "byteLength": 135720
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 31320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 31320,
+   "byteLength": 31320,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 62640,
+   "byteLength": 41760,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 104400,
+   "byteLength": 20880,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 125280,
+   "byteLength": 10440,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 2610,
+   "type": "VEC3",
+   "min": [
+    -25.140573501586914,
+    -12.159780502319336,
+    -4.259127616882324
+   ],
+   "max": [
+    16.817039489746094,
+    8.086068153381348,
+    33.018672943115234
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 2610,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 2610,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 2610,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 2610,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "radius": 15.0,
+  "height": 20.0,
+  "mid": [
+   -0.0,
+   2.0,
+   0.0
+  ],
+  "teamcolor": "color.png alpha (Zero-K tex1.a)"
+ }
+}

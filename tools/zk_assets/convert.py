@@ -10,7 +10,7 @@ Eingaben sind fremde Daten: mit `python3 -I` starten, Ausgabe in einen eigenen O
 import argparse, csv, datetime, hashlib, io, json, os, re, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dae, icons, images, rapid, s3o, smf, spots  # noqa: E402
+import dae, icons, images, rapid, s3o, smf, spots, wrecks  # noqa: E402
 
 TOOL = "tools/zk_assets/convert.py"
 FOREIGN = ("original/ambientcg/",)  # added by hand (CC0, ambientCG), see assets-extern/README.md
@@ -104,6 +104,11 @@ def safe_name(name):
 def unitdef_value(text, key):
     m = re.search(r"\b%s\s*=\s*\[\[([^\]]*)\]\]" % key, text)
     return m.group(1) if m else None
+
+
+def unit_files(defids=None):
+    """UnitDef file names (units/<name>.lua) behind the unit types of UNITS."""
+    return sorted({UNITS[d].get("unitdef", d) for d in (defids or UNITS)})
 
 
 def _read_texture(out, pkg, orig, name):
@@ -258,6 +263,12 @@ def main(argv=None):
         manifest["models"][defid] = convert_unit(out, pkg, version, defid, UNITS[defid])
         manifest["units"][defid] = defid
     manifest["icons"] = icons.add(out.put, pkg, version)
+
+    def put_once(rel, data, **origin):  # wreck files may be unit files too
+        if rel not in out.files:
+            out.put(rel, data, **origin)
+
+    manifest["wrecks"] = wrecks.add(put_once, pkg, version, unit_files([u for u in a.units.split(",") if u]))
     out.put("manifest.json", json.dumps(manifest, indent=1, sort_keys=True).encode(), quelle="eigen",
             autor="zk-godot", lizenz="wie Repo", art="eigen", werkzeug=TOOL)
     out.files["HERKUNFT.csv"] = manifest_csv(out.rows + kept_rows(a.out))

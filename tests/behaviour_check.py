@@ -100,6 +100,8 @@ TARGETS_JUMPERS = ("jumpraid", 10, 3000, 2000)  # unit, count, wanted area; the 
 GESTURES_OWN = [("cloakcon", 4300, 2300), ("cloakcon", 4500, 2500), ("cloakcon", 2400, 1950),
                 ("cloakcon", 3300, 1300), ("cloakcon", 3300, 1650), ("cloakcon", 1500, 3000)]
 
+FERRY_OWN = [("gunshiptrans", 3000, 2200), ("turretimpulse", 3400, 2700)]
+
 def scene_lua(name="basic"):
     def block(units):
         return "".join('    { "%s", %d, %d },\n' % u for u in units)
@@ -111,6 +113,9 @@ def scene_lua(name="basic"):
         # queue_limit: the whole queue of a dragged patrol path
         return "return {\n  queues = true,\n  queue_limit = 64,\n  own = {\n%s  },\n  targets = {},\n  marks = {},\n}\n" % (
             block(GESTURES_OWN))
+    if name == "ferry":  # positions as UNITS in client/ferry_couple_test.gd
+        return "return {\n  queues = true,\n  own = {\n%s  },\n  targets = {},\n  marks = {},\n}\n" % (
+            block(FERRY_OWN))
     own, targets, marks = SCENES[name]
     spots = "".join("    { %d, %d },\n" % m for m in marks.values())
     return "return {\n  own = {\n%s  },\n  targets = {\n%s  },\n  marks = {\n%s  },\n}\n" % (

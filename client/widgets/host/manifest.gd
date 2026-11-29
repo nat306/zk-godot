@@ -27,6 +27,8 @@ const SLOTS := {
 	"camera": Control.PRESET_TOP_RIGHT,
 	"retreat": Control.PRESET_TOP_RIGHT,
 	"behaviour": Control.PRESET_TOP_RIGHT,
+	"ferry": Control.PRESET_TOP_RIGHT,
+	"firezone": Control.PRESET_TOP_RIGHT,
 	"preselection": Control.PRESET_CENTER,
 	"camera_motion": Control.PRESET_CENTER,
 	"camera_positions": Control.PRESET_CENTER,

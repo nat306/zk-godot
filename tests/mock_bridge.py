@@ -922,7 +922,27 @@ class Targets(Skirmish):
             out["jumps"] = [list(t) for t in self.jumps.get(u["id"], ())]
         return out
 
+# Wreck, debris heap and a feature the client has no model for: [id, model, x, z, dir, footprint side]
+WRECKS = [[501, "mbot_d", 1350.0, 2990.0, 1.57, 32], [502, "debris2x2a", 1450.0, 3060.0, -0.4, 32],
+          [503, "pinetree", 1500.0, 2900.0, 0.0, 32]]
+
+class Wreckage(Skirmish):
+    """Skirmish with map features: the first snapshot carries them all, the next one removes one."""
+    def __init__(self, spectator=False):
+        super().__init__(spectator)
+        self.features_sent = 0
+
+    def tick(self):
+        out = super().tick()
+        if self.features_sent < 2:
+            full = self.features_sent == 0
+            next(m for m in out if m["msg"] == "snapshot")["features"] = {
+                "full": full, "add": WRECKS if full else [], "remove": [] if full else [502]}
+            self.features_sent += 1
+        return out
+
 def create(scene=None, assets=None, spectator=False):
+    if scene == "wrecks": return Wreckage(spectator)
     if scene == "targets": return Targets(spectator)
     if scene == "showcase": return Showcase(assets, spectator)
     if scene == "battle": return Battle(assets, spectator)
@@ -1050,7 +1070,7 @@ if __name__ == "__main__":
     ap.add_argument("--port", type=int, default=47800)
     ap.add_argument("--frames", type=int, default=100)
     ap.add_argument("--interval", type=float, default=0.1)
-    ap.add_argument("--scene", choices=["showcase", "battle", "skirmish", "army", "sight", "targets"],
+    ap.add_argument("--scene", choices=["showcase", "battle", "skirmish", "army", "sight", "targets", "wrecks"],
                     help="picture scene, staged battle, skirmish, large group, skirmish with sight grid or with "
                          "targeted commands on Red Comet instead of the basic scene")
     ap.add_argument("--assets", help="assets-extern for terrain heights of the scenes showcase and battle")

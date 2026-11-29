@@ -150,6 +150,14 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 
 `havens` (optional): the retreat zones, `{"radius":160,"zones":[{"team":0,"pos":[1200,3400]}]}`. `radius` in elmos (Zero-K `retreatZoneRadius`), `pos` is `[x, z]` on the map, at most 64 zones: those of the own alliance, for a spectator those of all teams, as Zero-K keeps them in team rules params (`LuaRules/Gadgets/cmd_retreat.lua`, Zero-K v1.14.10.3). Missing: no zone. The bridge sends `game` again whenever the zones change. A zone is placed, and removed by placing inside it, with the widget command `sethaven` (ID 10001) of `command_descs` through `cmd`.
 
+`ferry` (optional): the state of the Zero-K widget "Ferry Points" (`LuaUI/Widgets/cmd_ferry_points.lua`). `routes` (at most 32) lists finished routes with `path` (`[x, z]` places: start, waypoints, end) and the number of assigned `transports`; `pending` is the route being placed (`path` without end); `moving` the point being moved with `links` (its up to two neighbours) and `start` (it is the start). Empty parts are missing. A route is placed with the widget command `setferry` (ID 11000) through `cmd` with `params` `[x, y, z]`; `"params":[]` with `"right":true` discards the route being placed (the right press of the Zero-K widget).
+
+`firezones` (optional): the state of "Newton Firezone" (`cmd_newton_firezone.lua`). `zones` (at most 32) with `rect` `[x1, z1, x2, z2]`, `color` (`[r, g, b]`, 0 to 1) and `newtons` (unit IDs, at most 64); `landings` (at most 32) are the predicted landing places `[x, z]` of thrown units. Commands: `setfirezone` (ID 10283) with `params` `[x1, y1, z1, x2, y2, z2]`, `cancelfirezone` (ID 10284) without. Both fields are read from the widgets in the engine, for the player of the bridge only; the bridge sends `game` again whenever they change.
+
+```json
+{"protocol_version":6,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"ferry":{"routes":[{"path":[[1000,1200],[1800,1300]],"transports":1}],"pending":{"path":[[2000,2000]]}},"firezones":{"zones":[{"rect":[3000,3000,3400,3200],"color":[1,0,0],"newtons":[412]}],"landings":[[3100,3100]]}}
+```
+
 Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
 
 ```json
@@ -250,6 +258,14 @@ Optional `sight`: coverage of the own alliance in the grid `hello.sight_grid`. `
 The bridge always queries `Spring.GetPositionLosState` with the own ally team; without an argument the engine reports everything everywhere to a spectator with full sight. Its values (Recoil 2026.11.06, `tests/couple_run.py sight`): (in sight or radar, in sight, detected by radar, in jammer) for the queried ally team; an enemy jammer does not appear and takes nothing from our own radar coverage. The radar area is not everywhere the full circle from `sensors`. "Already explored" is not part of the protocol; the client can collect it from bit 1.
 
 The bridge may drop to 5 snapshots per second from 200 units; the client does not rely on a fixed rate.
+
+#### Map features `features`
+
+```json
+{"protocol_version":6,"msg":"snapshot","frame":5415,"units":[],"features":{"full":false,"add":[[812,"mbot_d",1350.0,2990.0,1.57,16]],"remove":[640]}}
+```
+
+Optional `features` (new optional field, no version change): wrecks, and debris heaps this player can see, as differences. Source is `Spring.GetAllFeatures`; because the engine does not filter it for a widget with full view (spectator, eliminated player), the bridge then applies the engine rule for the own alliance itself (Gaia features always, all others only with `Spring.IsPosInLos` for `GetMyAllyTeamID()`; a non-Gaia feature that the game marks as always visible is not reported then, the engine has no getter for that mark). `add` entries are `[id, model, x, z, dir, size]`: engine feature id, model name of the feature definition in lower case without folder and suffix (key of `wrecks` in the asset manifest), position, `dir` as for units, footprint side in elmos. An entry with a known `id` replaces it. `remove` lists ids that no longer exist or are no longer visible. `full` `true` (first message per connection with this field): the client drops its features first. Only features whose model name contains `dead`, `wreck`, `debris` or `heap` or ends in `_d` are reported (trees, rocks, geothermal vents and features without a model are not, and do not count against the limit). At most one report per 0.5 s, only on change (the first one always), at most 200 `add` entries each (the rest follows with the next snapshot) and 4000 features at once. A snapshot without `features` means: unchanged.
 
 ### `unit_created`, `unit_removed`
 
@@ -478,4 +494,4 @@ For `cmd` with a unit target, `bad_target_unit` also follows `not_capable`, in p
 
 ## Examples
 
-See `examples/`. The files match the initial state of the mock scene `skirmish`; `hello_sight.json` and `snapshot_sight.json` (first message with changed rows) come from the scene `sight`. `startbox.json` and `startpos.json` belong to the mock bridge with `--startpos`.
+See `examples/`. The files match the initial state of the mock scene `skirmish`; `hello_sight.json` and `snapshot_sight.json` (first message with changed rows) come from the scene `sight`, `snapshot_features.json` is the first snapshot of the scene `wrecks`. `startbox.json` and `startpos.json` belong to the mock bridge with `--startpos`.
