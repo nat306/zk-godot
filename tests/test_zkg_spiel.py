@@ -515,8 +515,8 @@ class Normalfall(Base):
         stand = self.daten + "/stand/assets-extern"
         self.assertEqual(g["argv"][1:4], ["--print-fps", "--path", self.prog + "/client"])
         self.assertEqual(g["argv"][-2:], ["--", "--assets=" + stand])
-        # the icon comes from the program folder, next to the map from the installed setup
-        self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "manifest.json",
+        # icon and wreck model come from the program folder, next to map and model from the installed setup
+        self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "abgeleitet/wrecks/w.gltf", "manifest.json",
                                                "original/maps/red_comet/red_comet.sd7",
                                                "original/zero-k-v1/unitpics/con.png"])
         self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
