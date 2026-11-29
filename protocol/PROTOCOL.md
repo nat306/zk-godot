@@ -236,10 +236,10 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 | Field | Content |
 | --- | --- |
 | `hp` | health fraction 0..1, two decimal places |
-| `build` | build progress 0..1, only while under construction |
-| `stockpile` | own and allied stockpiling units (`customParams.stockpiletime`) while finished and a missile is wanted (`GetUnitStockpile` queued > 0): progress 0..1 of the next one (rules param `gadgetStockpile`), four decimal places |
+| `build` | build progress 0..1, only while under construction, seven decimal places (the build ETA needs the small steps of long constructions) |
+| `stockpile` | own and allied units of the types `staticnuke`, `subtacmissile` and `shipcarrier` (as ZK `gui_build_eta.lua`) while finished and a missile is wanted (`GetUnitStockpile` queued > 0): progress 0..1 of the next one (rules param `gadgetStockpile`), four decimal places |
 | `queue` | own factories only: `{def, count}` in order, identical neighbours combined |
-| `producing` | own factories only with a running build: `{def, build}` |
+| `producing` | own factories only with a running build: `{def, build}`, `build` as above |
 | `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |
 | `idle` | own only, only `true`: finished and without a command (`Spring.GetUnitCommandCount` = 0), factories without build queue; otherwise the field is missing |
 | `jumps` | own jump units only (unit type with `jump` jets): `[[x,z], ...]`, the targets of the jump commands in the engine's command queue in order, `[]` without one. A jump stays listed while the unit approaches, loads its jets and flies, and until the game finishes the command after landing; a target the game rules refuse (impassable ground) never appears although the command is accepted. Missing if the queue is longer than 128 commands. The client ends a jump mark when its target leaves the list, or when it never appeared 90 frames after the accepted command; without the field it falls back to the distance to the target |

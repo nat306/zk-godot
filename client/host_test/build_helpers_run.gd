@@ -87,6 +87,39 @@ func _mouse(at: Vector2, pressed = null) -> void:
 	root.push_input(e, true)
 	await _frames()
 
+# Build progress as the bridge sends it (--samples=<json>: build time -> one value per 6 game frames, from 0.1).
+func _part_eta_sent() -> void:
+	var widget: Node = main.host.widget("build_eta")
+	_check(widget != null, "widget loaded: %s" % [main.host.errors])
+	var Estimate: Script = widget.get_script().get_script_constant_map()["Estimate"]
+	var path := ""
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--samples="):
+			path = a.substr(10)
+	var sent: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_check(sent is Dictionary and sent.size() == 3, "samples read")
+	if not sent is Dictionary:
+		return
+	for key in sent:
+		var total := float(key)
+		var values: Array = sent[key]
+		var e: RefCounted = Estimate.new(0.0, values[0])
+		var unknown := 0
+		var worst := 0.0
+		for i in range(1, values.size()):
+			var time := i * 6 / 30.0
+			e.sample(time, values[i])
+			if time < 2.0:  # the first rate only starts the estimate
+				continue
+			if e.left == null:
+				unknown += 1
+				continue
+			var truth := (1.0 - 0.1) * total - time
+			# The estimate belongs to the last accepted sample, at most 0.6 s ago.
+			worst = maxf(worst, absf(e.left - truth) / truth)
+		_check(unknown == 0, "%s s: never unknown after 2 s: %d" % [key, unknown])
+		_check(worst < 0.01 and not e.negative, "%s s: within 1 %%: %.4f" % [key, worst])
+
 func _part_drag() -> void:
 	_types({"factory": _type({"factory": true, "builder": true, "build_options": ["raider"]}),
 		"raider": _type({}, true)})
