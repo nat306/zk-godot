@@ -70,6 +70,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows of ZKG-157 (`G0` gadget behaviour) cite the same module and take their status from the scene `gadgets` with its counter run `--without-gadgets` (the gadgets behind the results removed). State buttons and orders go through the bridge; units, targets and the extractor of `G0-109` are spawned by the test probe, which also keeps metal and energy filled.
 - Rows of ZKG-161 (teleporter, set target and airpad orders) cite the same module and take their status from the scene `support` with its counter run `--no-commands`. Orders go through the bridge, the Godot client was not in the loop, so every row stays `partial`. `G0-070` (right click on an airpad) cites `tests/test_rightclick.py` (headless client, mock bridge).
 - Rows `G1-017`, `G1-036-1` and `G1-039` (ZKG-158) take their status from `tests/couple_run.py retreat` (real client headless, real engine, with counter run); `G1-022` and `G1-023` from `tests/test_retreat.py` (headless client, mock bridge).
+- Rows `G2-001`, `G2-008`, `G2-010`, `G2-011` and `G2-013` (ZKG-165) take their status from `tests/test_view_controls.py` (headless client without a bridge; the pointer warp of middle button scrolling needs a window system and was not tested).
 
 How the rows were checked:
 
@@ -89,11 +90,11 @@ How the rows were checked:
 | G0 engine states | 10 | 0 | 9 | 1 | 0 |
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 54 | 44 | 0 |
-| G2 mouse, selection, camera | 15 | 0 | 7 | 8 | 0 |
+| G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
 | G3 to G8 | 127 | 0 | 28 | 99 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **12** | **217** | **327** | **19** |
+| **Total** | **575** | **14** | **220** | **322** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

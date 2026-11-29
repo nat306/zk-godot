@@ -85,6 +85,16 @@ EXPECTED = {
 # The only evidence accepted for a row; exactly these rows are partial or done.
 EVIDENCE = {}
 for _evidence, _rows in {
+    "Test: tests/test_view_controls.py::test_preselection":
+        "G2-001",
+    "Test: tests/test_view_controls.py::test_camera_positions":
+        "G2-008",
+    "Test: tests/test_view_controls.py::test_middle_button_scrolling":
+        "G2-010",
+    "Test: tests/test_view_controls.py::test_camera_smoothness":
+        "G2-011",
+    "Test: tests/test_view_controls.py::test_hide_interface":
+        "G2-013",
     "Test: tests/test_client.py::test_formation":
         "G0-A-021 G0-A-029 G0-Z-008 G1-001 G1-002 G1-006 G1-011 G1-075 G3-008 "
         "G1-005 G0-A-077 G1-003 G1-004 G1-007 G1-008 G1-009 G1-010 G1-012 "
@@ -215,7 +225,8 @@ for _evidence, _rows in {
 # Complete and proven rows.
 DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
         "G1-077-2", "G1-084-1", "G1-084-2", "G1-036-1",
-        "G0-031", "G0-032"}
+        "G0-031", "G0-032",
+        "G2-001", "G2-010"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

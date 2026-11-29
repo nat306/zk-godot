@@ -1,0 +1,11 @@
+{
+	"id": "preselection",
+	"api": 1,
+	"platz": "preselection",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {"dateien": ["LuaUI/Widgets/api_preselection.lua"], "version": "v1.14.10.3"}
+}

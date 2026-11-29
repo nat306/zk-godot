@@ -84,7 +84,45 @@ func quit() -> void:
 
 # Confines the mouse pointer to the window (ZK "grabinput"). On focus loss the widget releases it itself.
 func confine_mouse(on: bool) -> void:
-	Input.mouse_mode = Input.MOUSE_MODE_CONFINED if on else Input.MOUSE_MODE_VISIBLE
+	_controls.set_confined(on)
+
+# ---- Pre-selection, camera movement, interface
+
+# Units a click or the running selection box would take (input/controls.gd preselection).
+func preselection() -> Array:
+	return _controls.preselection()
+
+# Rings around these units in the world; replaces the earlier set.
+func highlight(ids: Array) -> void:
+	_controls.highlight(ids)
+
+# Seconds until a camera movement has settled; 0 follows at once.
+func camera_smoothness(seconds: float) -> void:
+	_controls.set_camera_smoothness(seconds)
+
+# Middle button: true scrolls towards the pointer, false drags the map.
+func middle_scroll(on: bool) -> void:
+	_controls.set_middle_scroll(on)
+
+# While middle button scrolling: {"anchor", "pointer"} in screen coordinates, else empty.
+func scroll_mark() -> Dictionary:
+	if not _controls.scrolling:
+		return {}
+	return {"anchor": _controls.scroll_anchor, "pointer": _controls.mouse}
+
+func camera_snapshot() -> Dictionary:
+	return _controls.view.camera.snapshot()
+
+# Back to a camera_snapshot() within seconds (0: at once); without zoom only the point on the map changes.
+func camera_restore(saved: Dictionary, seconds: float, with_zoom := true) -> void:
+	_controls.follow_start = false
+	_controls.view.camera.restore(saved, seconds, with_zoom)
+
+func hide_interface(on: bool) -> void:
+	_controls.set_interface_hidden(on)
+
+func interface_hidden() -> bool:
+	return _controls.interface_hidden
 
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 

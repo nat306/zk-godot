@@ -1,0 +1,11 @@
+{
+	"id": "hud_hide",
+	"api": 1,
+	"platz": "hud_hide",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [{"aktion": "hud_hide.toggle", "taste": "Ctrl+F5", "kontext": "global"}],
+	"einstellungen": [],
+	"vorlage": {"dateien": ["LuaUI/Widgets/gui_hide_interface_action.lua"], "version": "v1.14.10.3"}
+}
