@@ -19,15 +19,16 @@ void fragment() {
 	vec4 o = texture(other_tex, UV);
 	float lum = dot(c, vec3(0.299, 0.587, 0.114));
 	float dust = 1.0 - smoothstep(0.0, 8.0, local.y);
-	// Less saturated and darker than a living unit, so wrecks never read as targets.
-	vec3 albedo = mix(vec3(lum), c, 0.5) * 0.74;
+	// Less saturated than a living unit, so wrecks never read as targets, but light enough to stand out on a
+	// scorch mark at play distance.
+	vec3 albedo = mix(vec3(lum), c, 0.5) * 1.15 + 0.025;
 	ALBEDO = mix(albedo, vec3(0.2, 0.13, 0.1), dust * 0.4);
 	METALLIC = o.g * 0.55;
 	ROUGHNESS = clamp(0.42 + o.b * 0.55, 0.35, 0.95);
 	float soot = 1.0 - smoothstep(0.05, 0.3, lum);
 	float patches = smoothstep(0.25, 0.85, sin(local.x * 0.23) * sin(local.z * 0.19 + local.y * 0.31) * 0.5 + 0.5);
-	EMISSION = vec3(1.0, 0.3, 0.05) * (soot * 2.5 + 0.25) * patches * heat * heat;
+	EMISSION = vec3(1.0, 0.3, 0.05) * (soot * 2.5 + 0.25) * patches * heat * heat + ALBEDO * 0.12; // small lift: readable in shadow too
 	// Faint cool edge so the silhouette stays readable on dark ground.
-	RIM = 0.25;
+	RIM = 0.4;
 	RIM_TINT = 0.4;
 }

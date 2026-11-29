@@ -1,11 +1,15 @@
 """Counterpart for tests/couple_run.py features: checks snapshot.features of the real bridge against the engine.
 Applies the differences like the client and compares the result with the feature list the probe widget logs after
-destroying units and after reclaiming one remain. Ends with the line "ZKGF done" of the probe."""
+destroying units and after reclaiming one remain, and with the list after the player became a spectator with full
+view: then only Gaia remains and remains in the sight of the own alliance may reach the client. Ends with the line
+"ZKGF done" of the probe."""
 import argparse, json, re, socket, sys, time, os
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import test_protocol as tp
+
+DRAWN = re.compile(r"dead|wreck|debris|heap|_d$")  # models the client can draw (PROTOCOL.md)
 
 
 def infolog(path):
@@ -58,18 +62,37 @@ def run(port, log, timeout):
     for line in text.splitlines():
         if "ZKGF" in line:
             print(line)
-    result = re.search(r"ZKGF done target=(\d+) gone=(\w+)", text)
-    if not result:
+    result = re.search(r"ZKGF end target=(\d+) gone=(\w+)", text)
+    if not result or "ZKGF done" not in text:
         failures.append("probe did not finish")
     else:
         target = int(result.group(1))
-        want = {int(i): n.rsplit(".", 1)[0] for i, n in re.findall(r"ZKGF end feature id=(\d+) model=(\S+)", text)}
+        end_list = {int(i): n.rsplit(".", 1)[0]
+                    for i, n in re.findall(r"ZKGF end feature id=(\d+) model=(\S+)", text)}
+        spec = {int(i): (n.rsplit(".", 1)[0], g == "true", s == "true") for i, n, g, s in re.findall(
+            r"ZKGF spec feature id=(\d+) model=(\S+) gaia=(\w+) los=(\w+)", text)}
+        if "ZKGF spec spectator=true fullview=true" not in text:
+            failures.append("untestable: no spectator with full view")
+        new = {i: v for i, v in spec.items() if i not in end_list and DRAWN.search(v[0])}
+        hidden = {i for i, (_, gaia, los) in spec.items() if not gaia and not los}
+        cases = {"not Gaia, out of sight": set(new) & hidden,
+                 "Gaia out of sight": {i for i, v in new.items() if v[1] and not v[2]},
+                 "enemy in sight": {i for i, v in new.items() if not v[1] and v[2]}}
+        print("spectator, engine lists %d features; new: %s" % (len(spec), cases))
+        for name, ids in cases.items():
+            if not ids:
+                failures.append("untestable: no new feature '%s' in the engine list" % name)
+        leaked = hidden & {e[0] for e in history}
+        if leaked:
+            failures.append("features out of sight reported: %s" % sorted(leaked))
+        want = {i: n for i, (n, gaia, los) in spec.items() if (gaia or los) and DRAWN.search(n)}
         remains = {int(i) for i in re.findall(r"ZKGF destroyed feature id=(\d+)", text)} \
             - {int(i) for i in re.findall(r"ZKGF start feature id=(\d+)", text)}
         print("new remains after the destruction: %d, reported to the client: %s" % (
             len(remains), [e for e in history if e[0] in remains][:8]))
         if not remains:
             failures.append("untestable: the destruction left no feature")
+        remains = {i for i in remains if DRAWN.search(end_list.get(i, "dead"))}
         if not remains <= {e[0] for e in history}:
             failures.append("remains never reported: %s" % (remains - {e[0] for e in history}))
         if result.group(2) != "true":

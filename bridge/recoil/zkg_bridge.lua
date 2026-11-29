@@ -101,9 +101,11 @@ local function newSensing()
 end
 local sensing = newSensing()
 
--- Wrecks, heaps and other map features the engine lets this player see (GetAllFeatures filters by sight),
--- reported as differences. One table: the main chunk is limited to 200 locals.
-local Features = { INTERVAL = 0.5, MAX_ADD = 200, MAX = 4000, defs = {} }
+-- Wrecks and debris heaps in the sight of the own alliance, reported as differences. One table: the main
+-- chunk is limited to 200 locals. WORDS: model names the client can draw; trees and rocks are neither sent nor
+-- counted against MAX.
+local Features = { INTERVAL = 0.5, MAX_ADD = 200, MAX = 4000, defs = {},
+                   WORDS = { "dead", "wreck", "debris", "heap", "_d$" } }
 function Features.reset()
   Features.sent, Features.count, Features.wait, Features.full = {}, 0, Features.INTERVAL, true
 end
@@ -1041,6 +1043,28 @@ local function resourceJson(team, kind)
   })
 end
 
+function Features.drawable(model)
+  for _, word in ipairs(Features.WORDS) do
+    if model:find(word) then return true end
+  end
+  return false
+end
+
+-- GetAllFeatures follows the read access of the widget: with full view (spectator, eliminated player) it holds
+-- everything. Then apply the rule of the engine for the own alliance (Zero-K featureVisibility = 1: Gaia
+-- features always, all others only in line of sight). nil: the engine list is already filtered.
+function Features.filter()
+  local spectator, fullView = Spring.GetSpectatingState()
+  if not (spectator or fullView) then return nil end
+  local allyTeam = Spring.GetMyAllyTeamID()
+  local gaia = select(6, Spring.GetTeamInfo(Spring.GetGaiaTeamID(), false))
+  return function(id)
+    if Spring.GetFeatureAllyTeam(id) == gaia then return true end
+    local x, y, z = Spring.GetFeaturePosition(id)
+    return isFinite(x) and isFinite(y) and isFinite(z) and Spring.IsPosInLos(x, y, z, allyTeam) == true
+  end
+end
+
 -- {model name without folder and suffix, footprint in elmos} per feature def; false: nothing to draw.
 function Features.def(defID)
   local known = Features.defs[defID]
@@ -1049,7 +1073,7 @@ function Features.def(defID)
     local model = fd and type(fd.modelname) == "string" and fd.modelname:lower():match("([^/\\]+)$")
     model = model and model:gsub("%.%w+$", "")
     known = false
-    if model and model ~= "" and not fd.geoThermal then
+    if model and Features.drawable(model) and not fd.geoThermal then
       known = { jsonStr(model), jsonNum(8 * math.max(fd.xsize or 2, fd.zsize or 2)) }
     end
     Features.defs[defID] = known
@@ -1063,10 +1087,11 @@ function Features.take(dt)
   if Features.wait < Features.INTERVAL then return nil end
   Features.wait = 0
   local sent, seen, add, remove, rest = Features.sent, {}, {}, {}, false
+  local visible = Features.filter()
   for _, id in ipairs(Spring.GetAllFeatures()) do
     local defID = Spring.GetFeatureDefID(id)
     local def = defID and Features.def(defID)
-    if def then
+    if def and (not visible or visible(id)) then
       if sent[id] == defID then
         seen[id] = true
       elseif #add >= Features.MAX_ADD then

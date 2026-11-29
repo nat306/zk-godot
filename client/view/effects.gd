@@ -25,7 +25,7 @@ const SCORCHES := [0, 32, 56, 56]  # scorch marks per tier
 const SCORCH_LIFE := 90.0
 const SCORCH_MERGE := 0.55         # a hit this close to a mark (share of its radius) renews it
 const SCORCH_COOL := 6.0           # seconds until the embers of a mark are out
-const SCORCH_MIX := 0.78           # overlapping marks stay ground, not a black hole
+const SCORCH_MIX := 0.55           # the ground stays visible, so the dark wrecks stand out on the mark
 
 # {"parts", "age", "life", "pose": Callable(age), "keep", "center", "reach", "hidden"}
 var items := []
@@ -506,7 +506,7 @@ static func _mark_textures() -> Array:
 			var ray := noise.get_noise_2d(dir.x * 2.6, dir.y * 2.6)
 			var n := noise.get_noise_2d(x, y)
 			var a := clampf(1.0 - smoothstep(0.25, 0.95, r + n * 0.42 - maxf(ray, 0.0) * 0.55), 0.0, 1.0)
-			var shade := 0.018 + 0.04 * maxf(n, 0.0)
+			var shade := 0.045 + 0.05 * maxf(n, 0.0)
 			soot.set_pixel(x, y, Color(shade * 1.2, shade, shade * 0.9, a * 0.92))
 			var heat := smoothstep(0.12, 0.45, noise.get_noise_2d(x * 3.1 + 400.0, y * 3.1)) * clampf(1.0 - r * 1.9, 0.0, 1.0)
 			ember.set_pixel(x, y, Color(1.0 * heat, 0.3 * heat, 0.04 * heat, 1.0))
