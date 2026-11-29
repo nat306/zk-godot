@@ -13,6 +13,7 @@ const RECENT := 3.0         # seconds between a destruction and the report of it
 const NEAR := 64.0          # elmos between them
 const FALLBACK := "?"       # key of the own block shape (no usable asset)
 const GENERIC := ["debris", "dead", "wreck", "heap"]
+const SUFFIX := "_d"        # wrecks named like this; GENERIC and SUFFIX select what the bridge sends (Features.WORDS)
 
 var terrain: Object = null  # height_at(x, z)
 var assets: RefCounted = null
@@ -113,7 +114,7 @@ func _model_for(item: Dictionary) -> String:
 	var known: Dictionary = assets.wreck_info(name) if assets != null else {}
 	if not known.is_empty() and _mesh(name) != null:
 		return name
-	if not GENERIC.any(func(word): return name.contains(word)):
+	if not (name.ends_with(SUFFIX) or GENERIC.any(func(word): return name.contains(word))):
 		return ""
 	var side := clampi(roundi(item["size"] / 16.0), 2, 4)
 	for stem in ["debris%dx%da" % [side, side], "debris%dx%dc" % [side, side], "debris2x2a"]:
