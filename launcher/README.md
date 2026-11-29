@@ -25,6 +25,27 @@ Game, map and engine version of a match come from one JSON file. `content.json` 
 }
 ```
 
+### Further maps to choose from
+
+A file may list further maps in `other_maps`; a launcher may then offer them instead of `map`, which stays the default:
+
+```json
+  "other_maps": [{"name": "<name>", "archive": "maps/<file>.sd7", "sha256": "<64 hex digits>"}]
+```
+
+1 to 63 entries with the rules of `map`; without the entry the file means what it meant before. Names must differ, and so must file names (compared without case), `map` included. `content_check.py --map <name>` checks that entry instead of `map`. The file with all its entries stays at most 64 KiB, and only its entries can be chosen.
+
+`map_list.py` writes `other_maps` from a map list and the archives that exist:
+
+```sh
+python3 -I launcher/map_list.py --content launcher/content.json --list launcher/matchmaker_maps.json \
+  --maps <folder with map archives> [--maps <folder> ...] [--out launcher/content.json]
+```
+
+It computes checksums from files in those folders only, prints `ADDED:` and `MISSING:` for each map and, with `--out`, the new checksum of the file (`CONTENT_SUM` of the macOS start file). A map without a file gets no entry. It does not check that an archive holds the map of that name. `matchmaker_maps.json` holds names and archive file names (no checksums) of the 26 Zero-K matchmaker maps as the map download of ZKG-127 reported them; another project passes its own list and ships its own match file.
+
+The committed `content.json` has no `other_maps`: of these maps, the folder allowed as a checksum source (the team's test installation) holds none, only Red Comet.
+
 `name` is the name the match uses (`GameType`, `MapName`), `archive` the path inside a data folder and `sha256` its checksum (`sha256sum <file>`). The game package lies directly in `packages/`, because the engine takes `pool/` from beside that folder; the map lies directly in `maps/`. `content_check.py` compares the archives; it does not compare `engine.version` with an engine program (the macOS start file does).
 
 The values reach file paths and start scripts, so the file is checked strictly, by `content_check.load_expected` and in the same way by the start file:

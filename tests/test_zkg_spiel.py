@@ -447,17 +447,18 @@ class Base(unittest.TestCase):
                 "PATH": "/usr/bin:/bin", "DYLD_INSERT_LIBRARIES": "/boese", "SPRING_WRITEDIR": "/boese",
                 "BASH_ENV": self.T + "/boese.sh"}
 
-    def popen(self):
+    def popen(self, stdin=subprocess.DEVNULL):
         def reset():
             for s in (signal.SIGINT, signal.SIGQUIT, signal.SIGHUP, signal.SIGTERM):
                 signal.signal(s, signal.SIG_DFL)
         write(self.T + "/boese.sh", "touch '%s/boese.lief'\n" % self.T)
-        return subprocess.Popen([BASH, "-p", self.script], env=self.env(), stdout=subprocess.PIPE,
+        return subprocess.Popen([BASH, "-p", self.script], env=self.env(), stdin=stdin, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", preexec_fn=reset)
 
-    def run_start(self):
-        p = self.popen()
-        out = p.communicate(timeout=60)[0]
+    def run_start(self, answers=None):
+        """answers: what is typed into the Terminal; None: the input is closed."""
+        p = self.popen() if answers is None else self.popen(stdin=subprocess.PIPE)
+        out = p.communicate(answers, timeout=60)[0]
         return p.returncode, out
 
     def refused(self, text):
@@ -1412,6 +1413,20 @@ def match_texts(good):
             ("version twice", text.replace('"version": ', '"version": "2026.07.04", "version": '))]
 
 
+def other_map_cases(default):
+    """(what, value of "other_maps") that both readers refuse."""
+    good = {"name": "Second", "archive": "maps/second.sd7", "sha256": "1" * 64}
+    return [("empty list", []), ("not a list", good), ("null", None), ("text entry", ["x"]),
+            ("64 entries", [dict(good, name="M%d" % i, archive="maps/m%d.sd7" % i) for i in range(64)]),
+            ("extra key", [dict(good, x="y")]), ("missing key", [{"name": "Second"}]),
+            ("bad name", [dict(good, name="x;")]), ("package folder", [dict(good, archive="packages/s.sdp")]),
+            ("folder", [dict(good, archive="maps/../s.sd7")]), ("short sum", [dict(good, sha256="1")]),
+            ("default's name", [dict(good, name=default["name"])]),
+            ("default's file", [dict(good, archive=default["archive"].replace("red", "RED"))]),
+            ("name twice", [good, dict(good, archive="maps/b.sd7")]),
+            ("file twice", [good, dict(good, name="B", archive="maps/SECOND.sd7")])]
+
+
 class Partie(Base):
     """ZKG-167: game, map and engine version come from the match file."""
 
@@ -1433,10 +1448,10 @@ class Partie(Base):
         self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
         write(self.portbuild, '{"engine_version": "2027.01.09"}')
 
-    def played(self):
+    def played(self, answers=None):
         self.fake("godot_mode", "closes")
         self.fake("spring_mode", "wait")
-        rc, out = self.run_start()
+        rc, out = self.run_start(answers)
         self.assertEqual(rc, 0, out)
         with open(self.daten + "/script.txt") as f:
             return out, f.read()
@@ -1574,8 +1589,24 @@ class Partie(Base):
             python, r = readers(json.dumps(data, indent=2))
             self.assertEqual(python, data)
             self.assertEqual(r.stdout.split("\n"), ["OK"] + [data[k][n] for k in ("game", "map")
-                             for n in ("name", "archive", "sha256")] + [data["engine"]["version"], "END", ""])
+                             for n in ("name", "archive", "sha256")] + [data["engine"]["version"], "0", "END", ""])
+        more = dict(good, other_maps=[{"name": "Second", "archive": "maps/second.sdz", "sha256": "1" * 64},
+                                      {"name": "Third", "archive": "maps/third.sd7", "sha256": "2" * 64}])
+        for data in (more, dict(good, other_maps=[{"name": "M%d" % i, "archive": "maps/m%d.sd7" % i,
+                                                    "sha256": "3" * 64} for i in range(63)])):
+            python, r = readers(json.dumps(data, indent=2))
+            self.assertEqual(python, data)
+            rows = [entry[n] for entry in [data["map"]] + data["other_maps"] for n in ("name", "archive", "sha256")]
+            self.assertEqual(r.stdout.split("\n"), ["OK"] + [data["game"][n] for n in ("name", "archive", "sha256")]
+                             + rows[:3] + [data["engine"]["version"], str(len(data["other_maps"]))] + rows[3:]
+                             + ["END", ""])
         texts = match_texts(good)
+        extra = []
+        for what, others in other_map_cases(good["map"]):
+            extra.append((what, json.dumps(dict(good, other_maps=others))))
+        twice = json.dumps(more).replace('"name": "Third"', '"name": "Fourth", "name": "Third"')
+        self.assertIn("Fourth", twice)
+        texts += extra + [("key twice in a further map", twice)]
         for what, change in match_cases():
             data = json.loads(json.dumps(good))
             change(data)
@@ -1586,6 +1617,101 @@ class Partie(Base):
                 self.assertIsNone(python)
                 self.assertEqual(r.returncode, 1, r.stdout)
                 self.assertNotIn("END", r.stdout.split("\n"))
+
+
+class Kartenwahl(Base):
+    """ZKG-168: the player picks one of the maps of the match file."""
+
+    played = Partie.played
+
+    def setUp(self):
+        super().setUp()
+        self.match["other_maps"] = [
+            {"name": name, "archive": "maps/%s.sd7" % file, "sha256": hashlib.sha256(file.encode()).hexdigest()}
+            for name, file in (("Second Map", "second"), ("Absent Map", "absent"), ("Third Map", "third"))]
+        self.save_match()
+        for file in ("second", "third"):
+            write(self.zk + "/maps/%s.sd7" % file, file)
+
+    def chosen(self, answers, name, file, text):
+        out, script = self.played(answers)
+        self.assertIn("  MapName=%s;\n" % name, script)
+        self.assertEqual(os.listdir(self.daten + "/zk-write/maps"), [file])
+        with open(self.daten + "/zk-write/maps/" + file) as f:
+            self.assertEqual(f.read(), text)
+        self.assertIn("and the map %s." % name, out)
+        return out
+
+    def test_menu_lists_installed_maps_and_takes_the_number(self):
+        out = self.chosen("3\n", "Third Map", "third.sd7", "third")
+        self.assertIn("Not installed: Absent Map\n", out)
+        self.assertIn("Maps:\n  1) Red Comet (flat terrain)\n  2) Second Map (flat terrain)\n"
+                      "  3) Third Map (flat terrain)\nMap [1]: ", out)
+
+    def test_empty_answer_takes_the_default(self):
+        self.chosen("\n", "Red Comet", "red_comet.sd7", "karte")
+
+    def test_map_with_graphics_has_no_remark(self):
+        data = b'{"maps": {"Second Map": {}}}'
+        self.programm["assets-extern/manifest.json"] = data
+        del self.programm["paket.sha256"]
+        self.programm["paket.sha256"] = paket.liste(self.programm)
+        for name in ("assets-extern/manifest.json", "paket.sha256"):
+            os.chmod(self.prog + "/" + name, 0o600)
+            write(self.prog + "/" + name, self.programm[name].decode(), 0o600)
+        os.chmod(self.script, 0o700)
+        self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
+        out = self.chosen("2\n", "Second Map", "second.sd7", "second")
+        self.assertIn("  2) Second Map\n", out)
+
+    def test_wrong_answers_are_asked_again(self):
+        out = self.chosen("0\n4\nSecond Map\n01\n$(touch %s/x)\n2\n" % self.T, "Second Map", "second.sd7", "second")
+        self.assertEqual(out.count("Enter a number from 1 to 3."), 5)
+        self.assertFalse(os.path.exists(self.T + "/x"))
+
+    def test_closed_input_starts_nothing(self):
+        for answers in (None, "9\n"):
+            with self.subTest(answers):
+                rc, out = self.run_start(answers)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("No map was chosen.", out)
+                self.assertIsNone(self.json("godot.json"), out)
+                self.assertIsNone(self.json("spring.json"), out)
+
+    def test_one_installed_map_is_taken_without_a_question(self):
+        os.remove(self.zk + "/maps/second.sd7")
+        os.remove(self.zk + "/maps/third.sd7")
+        self.assertNotIn("Map [", self.chosen(None, "Red Comet", "red_comet.sd7", "karte"))
+
+    def test_one_installed_further_map_replaces_a_missing_default(self):
+        self.match["map"] = {"name": "Gone", "archive": "maps/gone.sd7", "sha256": "0" * 64}
+        self.save_match()
+        os.remove(self.zk + "/maps/third.sd7")
+        out = self.chosen(None, "Second Map", "second.sd7", "second")
+        self.assertIn("Not installed: Gone, Absent Map, Third Map\n", out)
+
+    def test_no_installed_map_names_the_default(self):
+        self.match["map"] = {"name": "Gone", "archive": "maps/gone.sd7", "sha256": "0" * 64}
+        self.match["other_maps"] = self.match["other_maps"][1:2]
+        self.save_match()
+        self.refused("Map: Gone is not installed. No file gone.sd7")
+
+    def test_chosen_map_with_another_checksum_stops_the_start(self):
+        write(self.zk + "/maps/second.sd7", "changed", 0o600)
+        rc, out = self.run_start("2\n")
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Map: checksum of %s/maps/second.sd7 differs." % self.zk, out)
+        self.assertIsNone(self.json("spring.json"), out)
+        self.chosen("1\n", "Red Comet", "red_comet.sd7", "karte")
+
+    def test_lists_in_the_game_folder_add_no_map(self):
+        write(self.zk + "/maps/planted.sd7", "planted map")
+        planted = dict(self.match, other_maps=[{"name": "Planted Map", "archive": "maps/planted.sd7",
+                                                "sha256": hashlib.sha256(b"planted map").hexdigest()}])
+        for name in ("match.json", "content.json", "maps.json", "matchmaker_maps.json"):
+            write(self.daten + "/" + name, json.dumps(planted), 0o600)
+        out = self.chosen("2\n", "Second Map", "second.sd7", "second")
+        self.assertNotIn("Planted", out)
 
 
 class Einrichtung(Base):
@@ -1984,6 +2110,18 @@ class Paket(unittest.TestCase):
             return self.engine_archive()
         finally:
             self.engine_version = real
+
+    def test_content_binding_of_further_maps(self):
+        with open(os.path.join(REPO, paket.CONTENT), "rb") as f:
+            content = json.loads(f.read())
+        content["other_maps"] = [{"name": "Second", "archive": "maps/second.sd7", "sha256": "1" * 64},
+                                 {"name": "Third", "archive": "maps/third.sd7", "sha256": "2" * 64}]
+        data = json.dumps(content).encode()
+        line = "%s  original/maps/second/second.sd7\n" % ("1" * 64)
+        self.assertEqual(paket.pruefe_inhalt(data, {"daten.sha256": line.encode()}),
+                         [content["map"]["name"], "Third"])
+        with self.assertRaisesRegex(paket.Fehler, "packaged map data .*: Second$"):
+            paket.pruefe_inhalt(data, {"daten.sha256": ("0" * 64 + line[64:]).encode()})
 
     def test_content_binding(self):
         """The match file is valid and the packaged map data holds no other file of that map."""
