@@ -15,7 +15,7 @@ Game, map and engine version are the ones of launcher/content.json of --rev. The
 valid, if the start file binds another one (CONTENT_SUM), if the packaged map data holds another file of one of its maps, or if engine/SOURCE.txt names another engine version.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
-programm/ also holds the ground textures from STAND (TEXTURES).
+programm/ also holds the ground textures (TEXTURES) and the wreck models (WRECKS) from STAND.
 """
 import argparse
 import gzip
@@ -32,15 +32,17 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.append(os.path.join(REPO, "launcher"))
 import content_check  # noqa: E402
 
-STAND = "0368ce647eb677d2b70ab0f6d330a6d9ce5f23e7"
+STAND = "4c8e053e43b3cce20a70e3009e6db41e2a108ca8"
 # Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
 # setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
 ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
 # CC0 ground textures (ambientCG) read by client/view/ground_layers.gd. Without them the client silently draws the
 # plain ground. Like the icons they travel in the archive, because the installed test setup does not have them.
 TEXTURES = ("assets-extern/original/ambientcg",)
+# Converted wreck and debris models (manifest.json "wrecks"), also newer than the installed test setup.
+WRECKS = ("assets-extern/abgeleitet/wrecks",)
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
-            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS + TEXTURES
+            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS + TEXTURES + WRECKS
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
 # Headless engine built by the team (ZKG-80). The archive is bound by its checksum.
 ENGINE_ARCHIV = "89916d2cdaccca205452269e44952e40c9030d2fd428fbe2ad81c8573961c8cb"
@@ -87,7 +89,8 @@ def liste(files):
 def programm(repo):
     """Inhalt von programm/ samt Listen."""
     files = dateien(repo, STAND, PROGRAMM)
-    daten = {n[len("assets-extern/"):]: v for n, v in dateien(repo, STAND, DATEN).items()}
+    daten = {n[len("assets-extern/"):]: v for n, v in dateien(repo, STAND, DATEN).items()
+             if n not in files}  # what travels in the archive is not taken from the installed test setup
     files["daten.sha256"] = liste(daten)
     files["paket.sha256"] = liste(files)
     return files
