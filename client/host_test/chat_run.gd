@@ -107,6 +107,7 @@ func _run() -> void:
 	await _input_line()
 	await _channels()
 	await _lines()
+	await _clicks()
 	host.free()
 	await _frames()
 	_check(finished, "all parts ran")
@@ -241,4 +242,49 @@ func _lines() -> void:
 	_check(box.position.x >= 0 and box.position.y >= 0 and box.end.x <= 400 and box.end.y <= menu_top,
 		"panel above the command and build menu: %s %s" % [box, menu_top])
 	panel.close()
+
+func _click(at: Vector2, button := MOUSE_BUTTON_LEFT) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.button_index = button
+		event.position = at
+		event.global_position = at
+		event.pressed = down
+		root.push_input(event, true)
+	await _frames()
+
+# Mouse presses through the viewport, as the window delivers them.
+func _clicks() -> void:
+	var outside := Vector2(800, 300)
+	for button in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+		await _press(KEY_ENTER)
+		await _type("hi")
+		var before := sent.size()
+		await _click(panel.input.get_global_rect().get_center(), button)
+		_check(panel.is_open() and root.gui_get_focus_owner() == panel.input, "click into the input keeps it: %d" % button)
+		await _click(outside, button)
+		_check(not panel.is_open() and root.gui_get_focus_owner() == null and controls.context() == "global",
+			"click on the world closes the input: %d" % button)
+		_check(sent.slice(before).all(func(m): return m["msg"] != "say"), "nothing said by the click")
+	await _press(KEY_ENTER)
+	await _click(outside, MOUSE_BUTTON_WHEEL_UP)
+	_check(panel.is_open(), "the wheel is no click")
+	await _click(panel.lines.get_global_rect().position + Vector2(2, 2))
+	_check(not panel.is_open(), "click on the chat lines closes the input")
+	await _press(KEY_ENTER)
+	await _click(host.widget("build_menu").panel.get_global_rect().position + Vector2(2, 2))
+	_check(not panel.is_open(), "click on another panel closes the input")
+	controls.commands.shift_pressed = false
+	await _press(KEY_ENTER)
+	await _press(KEY_SHIFT, {"shift": true})
+	_check(not controls.commands.shift_pressed, "Shift while typing is no game key")
+	panel.close()
+	await _press(KEY_SHIFT, {"shift": true})
+	_check(controls.commands.shift_pressed, "Shift outside the input is reported")
+	var url := "see http://example.com/page now"
+	_check(world.chat_message("all", url).get("text") == url, "URL sent unchanged")
+	_check(world.chat_message("all", "u//" + "x".repeat(121)).get("text", "").length() == 124, "fits with the joiner")
+	_check(world.chat_message("all", "u//" + "x".repeat(122)).is_empty(), "too long with the joiner: not sent")
+	_check(world.chat_message("all", "u///" + "x".repeat(118)).is_empty(), "two joiners counted")
+	_check(world.chat_message("all", "//" + "x".repeat(125)).get("text", "").length() == 127, "leading slashes")
 	finished = true

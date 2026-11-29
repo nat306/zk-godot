@@ -38,6 +38,7 @@ const CHAT_CHANNELS := ["all", "allies"]
 const CHAT_HISTORY := 60
 const CHAT_TEXT := 256  # characters of one received line
 const CHAT_INPUT := 127  # bytes of one sent line (UTF-8), the engine cuts there
+const CHAT_JOINER_BYTES := 3  # U+200B of the bridge inside "//" (bridge Chat.JOIN)
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
 # JUMP_MATCH is the horizontal tolerance between both targets, JUMP_QUEUED the game frames after the accepted
@@ -214,15 +215,26 @@ static func plain_line(text: String, limit: int) -> String:
 		out += " " if hidden else text[i]
 	return out
 
-# Message sending a chat line to all or to the allies; empty: not connected, unknown channel or nothing to say.
+# Message sending a chat line to all or to the allies; empty: not connected, unknown channel, nothing to say or
+# a line with "//" which does not fit with the joiners of the bridge (it stays in the input instead of being cut).
 # The bridge cleans the text again before the engine sees it.
 func chat_message(channel: String, text: String) -> Dictionary:
 	var line := plain_line(text, CHAT_INPUT).strip_edges()
 	while line.to_utf8_buffer().size() > CHAT_INPUT:
 		line = line.left(-1).strip_edges()
-	if phase.is_empty() or not channel in CHAT_CHANNELS or line.is_empty():
+	if phase.is_empty() or not channel in CHAT_CHANNELS or line.is_empty() or _wire_bytes(line) > CHAT_INPUT:
 		return {}
 	return {"protocol_version": PROTOCOL_VERSION, "msg": "say", "channel": channel, "text": line}
+
+# Bytes of the line as the engine gets it: the bridge drops leading "/" and spaces and puts CHAT_JOINER_BYTES
+# between two adjacent slashes.
+static func _wire_bytes(line: String) -> int:
+	var sent := line.lstrip("/ ")
+	var size := sent.to_utf8_buffer().size()
+	for i in range(1, sent.length()):
+		if sent[i] == "/" and sent[i - 1] == "/":
+			size += CHAT_JOINER_BYTES
+	return size
 
 # Zero-K's rule for a plain Enter (gui_chili_proconsole_test.lua, default "auto"): spectators and players
 # without an ally team write to the allies channel, players only with more than one team on their side.

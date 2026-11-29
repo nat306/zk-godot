@@ -2733,10 +2733,13 @@ end
 
 -- BEGIN CHAT (tests/test_chat.py runs this block with plain Lua 5.1)
 -- MAX: bytes of an outgoing chat text, where the engine cuts too (measured headless, also inside a character).
+-- JOIN: zero width space (U+200B). The engine drops everything from "//" on in a command (Recoil Action.cpp,
+-- Action::Action), so it goes between two adjacent slashes of outgoing text; received lines lose it again.
 -- IGNORED and INFO are the lists of gui_chili_proconsole_test.lua (v1.14.10.3):
 -- console lines it hides, and engine lines it treats as chat information.
 local Chat = {
   MAX = 127,
+  JOIN = "\226\128\139",
   KINDS = {
     player_to_allies = "allies", spec_to_allies = "allies", replay_spec_to_allies = "allies",
     player_to_specs = "spectators", spec_to_specs = "spectators", replay_spec_to_specs = "spectators",
@@ -2766,10 +2769,13 @@ function Chat.plain(text, limit)
 end
 
 -- Chat text of the client as the engine may get it: one line, never starting like a command ("/..."), and in
--- the channel "all" never redirected by the engine's prefixes "a:" and "s:". nil: nothing left to say.
+-- the channel "all" never redirected by the engine's prefixes "a:" and "s:", with Chat.JOIN inside "//".
+-- nil and a reason: nothing left to say, or too long with the joiners (never cut silently).
 function Chat.outgoing(channel, text)
   text = Chat.plain(text, Chat.MAX):gsub("^[ /]+", ""):gsub(" +$", "")
-  if text == "" then return nil end
+  if text == "" then return nil, "empty text" end
+  text = text:gsub("//+", function(run) return ("/" .. Chat.JOIN):rep(#run - 1) .. "/" end)
+  if #text > Chat.MAX then return nil, "text with // too long" end
   if channel == "allies" then return "say a:" .. text end
   return "say " .. text:gsub("^([aAsS]):", "%1 :")
 end
@@ -2778,8 +2784,8 @@ function Chat.handle(msg)
   if (msg.channel ~= "all" and msg.channel ~= "allies") or type(msg.text) ~= "string" then
     return sendError("bad_param", "say: channel all oder allies und text als Zeichenkette")
   end
-  local command = Chat.outgoing(msg.channel, msg.text)
-  if not command then return sendError("bad_param", "say: leerer Text") end
+  local command, reason = Chat.outgoing(msg.channel, msg.text)
+  if not command then return sendError("bad_param", "say: " .. reason) end
   Spring.SendCommands(command)
 end
 
@@ -2788,8 +2794,9 @@ end
 function Chat.line(msg)
   local kind = Chat.KINDS[msg.msgtype]
   local text = msg.text
-  if not kind or type(text) ~= "string" or text:find("ZKG Bridge", 1, true) then return nil end
+  if not kind or type(text) ~= "string" then return nil end
   if kind == "console" then
+    if text:find("ZKG Bridge", 1, true) then return nil end  -- own log lines, never a player's chat
     if contains(text, Chat.IGNORED) then return nil end
     if contains(text, Chat.INFO) or (text:find("left the game", 1, true) and text:find("Player", 1, true)) then
       kind = "game"
@@ -2802,6 +2809,8 @@ function Chat.line(msg)
     text = msg.argument or text
   end
   text = Chat.plain(text)
+  local joined
+  repeat text, joined = text:gsub("/" .. Chat.JOIN .. "/", "//") until joined == 0
   if not text:find("%S") then return nil end
   return kind, text, name, name and msg.player and msg.player.spec == true
 end

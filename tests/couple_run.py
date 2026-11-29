@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One run with the real engine (Linux headless) and an opponent AI, game and map of the match file.
   python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|gestures|
-  retreat|ferry|avoid|selfd|features --engine <Ordner mit spring-headless> --data <Datenordner mit
+  retreat|ferry|avoid|selfd|features|chat --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
@@ -32,6 +32,8 @@ avoid: tests/avoid_check.py against NullAI (the "Avoid anti air" button and what
 probe with its own scene; --expect none|original for the counter runs with another bridge.
 selfd: tests/selfd_check.py against NullAI with the test widget zkg_selfdprobe.lua (does Stop cancel a running self
 destruct, Zero-K widget "Stop Self-D"); --without-widgets is its counter run.
+chat: tests/chat_check.py against NullAI (chat lines with "//" and leading slashes on the real engine); --bridge
+<older bridge> is its counter run.
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
@@ -80,7 +82,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
                                     "startpos", "pause", "afk",
-                                    "behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid", "selfd", "features"))
+                                    "behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid", "selfd", "features",
+                                    "chat"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -109,7 +112,7 @@ def main():
         a.scene = "orders" if a.mode == "jump" else a.mode
     if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid"):
         a.ai = "NullAI"  # a passive opponent: nothing but the spawned targets disturbs the test units
-    if a.mode == "selfd":
+    if a.mode in ("selfd", "chat"):
         a.ai = "NullAI"
     with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -195,6 +198,9 @@ def main():
                     "--port", str(a.port), "--mode", a.mode]
     elif a.mode == "afk":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "afk_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode == "chat":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "chat_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     elif a.mode == "features":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "features_check.py"),
