@@ -12,7 +12,8 @@ behaviour: tests/behaviour_check.py with the test widget zkg_behaviourprobe.lua 
 movement commands change what Zero-K does); --scene basic (default) or orders (stop, patrol, strafe switch, jump),
 --no-commands is its negative control. --scene units (tests/units_check.py): wait, guard, retreat, keep target and
 other unit automations, further counter runs --no-zone and --without-widgets. --scene gadgets
-(tests/gadgets_check.py): behaviour that Zero-K gadgets add, counter run --without-gadgets.
+(tests/gadgets_check.py): behaviour that Zero-K gadgets add, counter run --without-gadgets. --scene support
+(tests/support_check.py): teleporter, set target and airpad orders, counter run --no-commands.
 jump: Godot client headless with client/jump_couple_test.gd, units from zkg_behaviourprobe.lua (scene orders),
 against NullAI.
 targets: Godot client headless with client/targets_couple_test.gd against NullAI, scene targets of the same probe:
@@ -84,8 +85,8 @@ def main():
     p.add_argument("--bridge", default=os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"))
     p.add_argument("--port", type=int, default=47800)
     p.add_argument("--no-commands", action="store_true", help="behaviour, gestures and retreat: negative control")
-    p.add_argument("--scene", choices=("basic", "orders", "units", "gadgets"), default="basic",
-                   help="behaviour only")
+    p.add_argument("--scene", choices=("basic", "orders", "units", "gadgets", "support"),
+                   default="basic", help="behaviour only")
     p.add_argument("--no-zone", action="store_true", help="behaviour --scene units only: counter run")
     p.add_argument("--without-widgets", action="store_true", help="behaviour --scene units and selfd: counter run")
     p.add_argument("--without-gadgets", action="store_true", help="behaviour --scene gadgets only: counter run")
@@ -125,7 +126,7 @@ def main():
     if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "avoid"):
         shutil.copy(os.path.join(ROOT, "tests", "zkg_behaviourprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
         sys.dont_write_bytecode = True
-        import avoid_check, behaviour_check, gadgets_check, units_check
+        import avoid_check, behaviour_check, gadgets_check, support_check, units_check
         with open(os.path.join(w, "zkg_scene.lua"), "w") as f:
             if a.mode == "avoid":
                 f.write(avoid_check.scene_lua())
@@ -133,6 +134,8 @@ def main():
                 f.write(units_check.scene_lua(a.without_widgets))
             elif a.scene == "gadgets":
                 f.write(gadgets_check.scene_lua())
+            elif a.scene == "support":
+                f.write(support_check.scene_lua())
             else:
                 f.write(behaviour_check.scene_lua("gestures" if a.mode == "retreat" else a.scene))
     if a.mode == "selfd":
@@ -184,7 +187,8 @@ def main():
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "selfd_check.py"),
                     "--infolog", os.path.join(w, "infolog.txt")] + (["--without-widget"] if a.without_widgets else [])
     elif a.mode == "behaviour":
-        script = {"units": "units_check.py", "gadgets": "gadgets_check.py"}.get(a.scene)
+        script = {"units": "units_check.py", "gadgets": "gadgets_check.py",
+                  "support": "support_check.py"}.get(a.scene)
         test_cmd = [sys.executable, "-B", "-u",
                     os.path.join(ROOT, "tests", script or "behaviour_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]

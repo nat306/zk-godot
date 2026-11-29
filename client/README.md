@@ -10,7 +10,7 @@ Godot client (project 4.7.2) for contract v6: displays the state and sends comma
 | Pause | Pause key, tile left of the game clock, or click on the banner (resume); commands remain possible ([README](widgets/pause/README.md)) |
 | Left click, frame, double click | select own units as in Zero-K, with modifier keys and rank filter: [selection](#selection-and-control-groups) |
 | 0 to 9, with Ctrl or Shift; Shift+Q | control groups: [selection](#selection-and-control-groups) |
-| Right click (right button or two fingers) | as in Zero-K, rules under [right click](#right-click): attack, guard, repair, reclaim, metal extractor, otherwise move. Shift appends |
+| Right click (right button or two fingers) | as in Zero-K, rules under [right click](#right-click): attack, guard, repair, reclaim, wait at a teleport beacon, rearm at an airpad, metal extractor, otherwise move. Shift appends |
 | Right drag (with a targeting mode: left drag) | Formation line like Zero-K "Custom Formations": [Line formation](#line-formation) |
 | Command menu: tabs X C V B N, grid keys QWERTY / ASDFGH / ZXCVBN, states K H O Ctrl+R Ctrl+Q | see [build_menu](widgets/build_menu/README.md) and [orders](widgets/orders/README.md) |
 | Command buttons or M A P F R S | move, fight, patrol, attack, repair, stop; target commands wait for a left click, Shift appends |
@@ -85,6 +85,8 @@ Deviations from Zero-K: no automatic groups (Alt+digit), no `selectmissiles`, no
 | --- | --- | --- |
 | enemy or radar contact, selection with weapon | attack | as before |
 | unfinished enemy, no weapon, reclaim offered | reclaim (finished enemies: move) | `unit_default_commands.lua:47-54` |
+| own or allied teleport beacon, selected units can wait there | wait at the beacon (also with Meta at the front) | `unit_teleporter.lua`, `DefaultCommand` |
+| own or allied airpad (airpad, plane factory, carrier), selection with an aircraft that builds nothing | rearm at this pad | `unit_bomber_command.lua`, `DefaultCommand` |
 | finished own or allied factory or finished mobile builder, guard offered (damaged or not) | guard | `unit_default_commands.lua:13-45, 55-69`; undamaged as the engine |
 | otherwise damaged or unfinished own or allied unit, selection with builder | repair | as before |
 | ground at most 60 elmos next to a free metal spot, all selected build extractors | extractor on the spot; if an unfinished own or allied one stands there, continue building it; with Meta nothing (the protocol cannot queue building at the front) | `cmd_mex_placement.lua:357-374, 1322-1347, 1392-1397`, `api_shared_functions.lua:290-316` |
