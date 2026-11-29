@@ -1,17 +1,21 @@
 """Every Lua file the repository ships must compile with a real Lua 5.1, the language version of the engine.
 
-Covered: every .lua file of the checkout (git: tracked, or new and not ignored) and the settings file the Mac start
-file writes into the game folder. Not covered: the files of the commit launcher/macos/paket.py packs. Compiling finds syntax errors and compiler limits, such as more than 200 local variables in one function;
+Covered: every .lua file of the checkout (git: tracked, or new and not ignored), every .lua file of the Mac package
+(taken from the commit launcher/macos/paket.py packs) and the settings file the Mac start file writes into the game
+folder. Compiling finds syntax errors and compiler limits, such as more than 200 local variables in one function;
 nothing is executed. A missing or wrong interpreter is a failure, never a skip.
 
 Interpreter: ZKG_LUAC=<path of luac 5.1>, default DEFAULT_LUAC (set-up: tests/README.md)."""
 import os
 import re
 import subprocess
+import sys
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-START = os.path.join("launcher", "macos", "zkg-spiel.command")
+sys.path.append(os.path.join(REPO, "launcher", "macos"))
+import paket  # noqa: E402
+
 DEFAULT_LUAC = "/home/teamkit/zk-godot-test/lua51/usr/bin/luac5.1"
 
 
@@ -59,15 +63,21 @@ class LuaLoad(unittest.TestCase):
             with open(os.path.join(REPO, name), "rb") as f:
                 self.check(name, f.read())
 
+    def test_mac_package(self):
+        files = {n: v for n, v in paket.programm(REPO).items() if n.lower().endswith(".lua")}
+        self.assertIn("bridge/recoil/zkg_bridge.lua", files)
+        for name, source in sorted(files.items()):
+            self.check("%s at %s" % (name, paket.STAND), source)
+
     def test_settings_file_written_by_the_start_file(self):
-        with open(os.path.join(REPO, START), encoding="utf-8") as f:
+        with open(os.path.join(REPO, paket.START), encoding="utf-8") as f:
             start = f.read()
         # the one printf command (with line continuations) that writes $Z
         commands = re.findall(r"""(?m)^ *(printf '%s\\n' (?:'[^'\n]*'|[ \t]|\\\n)+)> "\$Z" """, start)
         self.assertEqual(len(commands), 1, "the start file no longer writes $Z in the expected way")
         source = subprocess.run(["sh", "-c", commands[0]], check=True, capture_output=True).stdout
         self.assertIn(b"useLocalWidgets", source)
-        self.check("LuaUI/Config/ZK_data.lua of " + START, source)
+        self.check("LuaUI/Config/ZK_data.lua of " + paket.START, source)
 
 
 if __name__ == "__main__":
