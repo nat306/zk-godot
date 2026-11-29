@@ -1,0 +1,11 @@
+{
+	"id": "auto_group",
+	"api": 1,
+	"platz": "auto_group",
+	"ebene": 10,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [{"aktion": "auto_group.set0", "taste": "Alt+0", "kontext": "global"}, {"aktion": "auto_group.set1", "taste": "Alt+1", "kontext": "global"}, {"aktion": "auto_group.set2", "taste": "Alt+2", "kontext": "global"}, {"aktion": "auto_group.set3", "taste": "Alt+3", "kontext": "global"}, {"aktion": "auto_group.set4", "taste": "Alt+4", "kontext": "global"}, {"aktion": "auto_group.set5", "taste": "Alt+5", "kontext": "global"}, {"aktion": "auto_group.set6", "taste": "Alt+6", "kontext": "global"}, {"aktion": "auto_group.set7", "taste": "Alt+7", "kontext": "global"}, {"aktion": "auto_group.set8", "taste": "Alt+8", "kontext": "global"}, {"aktion": "auto_group.set9", "taste": "Alt+9", "kontext": "global"}, {"aktion": "auto_group.remove", "taste": "Alt+QuoteLeft", "kontext": "global"}, {"aktion": "auto_group.remove_nearest", "taste": "Ctrl+QuoteLeft", "kontext": "global"}, {"aktion": "auto_group.clear", "taste": [], "kontext": "global"}],
+	"einstellungen": [{"schluessel": "add_all", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Control Groups", "quelle": "godot"}, {"schluessel": "immediate", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Control Groups", "quelle": "godot"}],
+	"vorlage": {"dateien": ["LuaUI/Widgets/unit_auto_group.lua"], "version": "v1.14.10.3"}
+}
