@@ -101,6 +101,11 @@ class MapList(unittest.TestCase):
         entries = [{"name": r["name"], "archive": "maps/" + r["file"], "sha256": "4" * 64} for r in rows]
         self.put("all.json", json.dumps(dict(self.content, other_maps=entries)))
         content_check.load_expected(self.T + "/all.json")
+        # the committed match file lists exactly these maps beside its default
+        committed = content_check.load_expected(os.path.join(REPO, "launcher", "content.json"))
+        self.assertEqual(committed["map"]["name"], "Red Comet")
+        self.assertEqual([(m["name"], m["archive"]) for m in committed["other_maps"]],
+                         [(r["name"], "maps/" + r["file"]) for r in rows])
 
 
 if __name__ == "__main__":
