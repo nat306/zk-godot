@@ -32,9 +32,9 @@ The stockpile of an enemy cannot be read. The game script of the silo moves the 
 tower as soon as a missile is ready. The widget reads the position of these pieces every 5 game frames and warns when they move away from the closed position.
 
 In the headless engine the first movement is in the same frame as the finished missile (measured with an own silo),
-the warning follows 6 to 7 frames later (about a quarter of a second at normal speed). Even when the enemy's attack
-order is already waiting, the launch comes only when the silo is open: **113 frames (about 3.8 s) after the
-warning**. That is the shortest time you have; it is longer when the enemy waits before firing.
+the warning follows 6 to 10 frames later (at most a third of a second at normal speed). Even when the enemy's attack
+order is already waiting, the launch comes only when the silo is open: **110 to 113 frames (about 3.7 s) after the
+warning** (two runs). That is the shortest time you have; it is longer when the enemy waits before firing.
 
 ## Only what you can see
 
