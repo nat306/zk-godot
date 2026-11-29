@@ -1,7 +1,7 @@
 extends RefCounted
 # Graphics tier of this prototype, "--graphics=low|medium|high|hero" (default high). It is not a quality menu:
 # low keeps the procedural ground and no dynamic lights, medium adds the textured ground and a few lights,
-# high is meant for play, hero only for still pictures (shots.gd).
+# high is meant for play, hero is the most expensive one and made for still pictures (shots.gd).
 
 const TIERS := ["low", "medium", "high", "hero"]
 
@@ -19,3 +19,12 @@ static func tier() -> int:
 
 static func pick(low, medium, high, hero):
 	return [low, medium, high, hero][tier()]
+
+# Anti-aliasing on top of the 4x MSAA of project.godot: from "high" on SMAA, which keeps edges and textures sharper
+# than FXAA and, unlike TAA, does not smear moving units; hero also renders the 3D picture 1.5 times as wide and
+# high and scales it down (2.25 times the pixels).
+static func apply(viewport: Viewport) -> void:
+	if tier() >= 2:
+		viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+	if tier() == 3:
+		viewport.scaling_3d_scale = 1.5
