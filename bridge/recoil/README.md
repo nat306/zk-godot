@@ -82,6 +82,8 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   Zero-K economy window additionally calculates (overdrive, additional consumption) are missing.
 - Events exist only for weapons that the Zero-K gadget observes (light and distortion effects).
   At most 256 per message; impacts displace muzzle flashes.
+- Damage of own units (`events.damaged`) is collected between two `events` messages from `UnitDamaged`,
+  at most 64 units; `game.nuke_warning` follows the game rules parameter `recentNukeLaunch`.
 - Congestion: above a 256 KiB send buffer, snapshots, events and unsolicited `command_descs` are
   dropped; answers to `command`, `select` and `group` continue to go out. Above 4 MiB the bridge
   disconnects.

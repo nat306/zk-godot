@@ -51,12 +51,14 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 | `field_fac_select` | I | not bound: needs a unit target the client cannot aim for this command |
 | `build_field_unit`, `techup` | U | not bound: no handling in the client (U unloads) |
 
+`lastmsgpos` (F3) is bound in part: it moves the camera to the last "under attack" warning (`widgets/attack_warning`).
+
 ## No function in the client or bridge
 
 | Zero-K action | Key |
 | --- | --- |
 | `chatswitch...`, text editing (`edit_...`, `pastetext`) beyond the keys of the Godot text field | Alt/Ctrl variants, editing keys |
-| `drawinmap`, `clearmapmarks`, `lastmsgpos` | backquote and similar, Alt+backquote, F3 |
+| `drawinmap`, `clearmapmarks` | backquote and similar, Alt+backquote |
 | `speedup`, `slowdown`, `singlestep`, `forcestart` | + / -, Alt+O, Alt+F |
 | `specteam 0` to `19` | 0 to 9, Ctrl+0 to 9 (the digits select groups in the client) |
 | `togglecammode`, `movereset`, `movetilt`, `increaseviewradius`, `decreaseviewradius`, `controlunit` | Ctrl/Shift+Backspace, Alt, Ctrl, Home, End, Alt+P |

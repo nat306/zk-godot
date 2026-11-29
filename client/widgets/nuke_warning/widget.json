@@ -1,0 +1,19 @@
+{
+	"id": "nuke_warning",
+	"api": 1,
+	"platz": "nuke_warning",
+	"ebene": 14,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "opacity", "typ": "zahl", "standard": 100, "bereich": [1, 100, 1], "pfad": "Settings/HUD Panels/Nuke Warning", "quelle": "godot"},
+		{"schluessel": "font_size", "typ": "zahl", "standard": 32, "bereich": [32, 250, 1], "pfad": "Settings/HUD Panels/Nuke Warning", "quelle": "godot"},
+		{"schluessel": "y_offset", "typ": "zahl", "standard": 0, "bereich": [0, 1000, 5], "pfad": "Settings/HUD Panels/Nuke Warning", "quelle": "godot"},
+		{"schluessel": "huge", "typ": "bool", "standard": false, "pfad": "Settings/HUD Panels/Nuke Warning", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_nuke_warning.lua"],
+		"version": "v1.14.10.3"
+	}
+}

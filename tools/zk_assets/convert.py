@@ -12,7 +12,7 @@ Eingaben sind fremde Daten: mit `python3 -I` starten, Ausgabe in einen eigenen O
 import argparse, csv, datetime, hashlib, io, json, os, re, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import dae, icons, images, rapid, s3o, smf, spots, wrecks  # noqa: E402
+import dae, icons, images, rapid, s3o, smf, sounds, spots, wrecks  # noqa: E402
 sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "launcher"))
 import content_check  # noqa: E402
 
@@ -281,6 +281,7 @@ def main(argv=None):
         if rel not in out.files:
             out.put(rel, data, **origin)
 
+    manifest["sounds"] = sounds.add(out.put, pkg, version)
     manifest["wrecks"] = wrecks.add(put_once, pkg, version, unit_files([u for u in a.units.split(",") if u]))
     out.put("manifest.json", json.dumps(manifest, indent=1, sort_keys=True).encode(), quelle="eigen",
             autor="zk-godot", lizenz="wie Repo", art="eigen", werkzeug=TOOL)

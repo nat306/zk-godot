@@ -1,0 +1,16 @@
+{
+	"id": "attack_warning",
+	"api": 1,
+	"platz": "attack_warning",
+	"ebene": 12,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [
+		{"aktion": "attack_warning.jump", "taste": "F3", "kontext": "global"}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_attack_warning.lua"],
+		"version": "v1.14.10.3"
+	}
+}

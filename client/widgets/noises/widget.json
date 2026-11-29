@@ -1,0 +1,20 @@
+{
+	"id": "noises",
+	"api": 1,
+	"platz": "noises",
+	"ebene": 0,
+	"default": true,
+	"rechte": ["zustand", "bilder"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "select_volume", "typ": "zahl", "standard": 1.0, "bereich": [0.0, 1.0, 0.02], "pfad": "Settings/Audio", "quelle": "godot"},
+		{"schluessel": "order_volume", "typ": "zahl", "standard": 1.0, "bereich": [0.0, 1.0, 0.02], "pfad": "Settings/Audio", "quelle": "godot"},
+		{"schluessel": "attack_volume", "typ": "zahl", "standard": 1.0, "bereich": [0.0, 1.0, 0.02], "pfad": "Settings/Audio", "quelle": "godot"},
+		{"schluessel": "order_cooldown", "typ": "zahl", "standard": 0.05, "bereich": [0.0, 0.5, 0.005], "pfad": "Settings/Audio", "quelle": "godot"},
+		{"schluessel": "select_cooldown", "typ": "zahl", "standard": 0.3, "bereich": [0.0, 0.5, 0.005], "pfad": "Settings/Audio", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/snd_noises.lua", "LuaUI/Configs/sounds_noises.lua"],
+		"version": "v1.14.10.3"
+	}
+}

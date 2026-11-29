@@ -12,6 +12,8 @@ signal unit_added(id: int)
 signal unit_changed(id: int)
 signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
+signal units_damaged(hits: Array)  # own units: {"unit", "def", "pos": Vector3, "damage", opt. "hp"}
+signal order_sent(build: bool)  # a command of this player went out; build: a construction or factory order
 signal unit_killed(id: int)  # reported destroyed, also if no longer listed
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
@@ -49,6 +51,7 @@ const STALL_TIME := 4.0
 const BUILD_TIMEOUT := 20.0  # Spielregeln koennen einen Bauauftrag nach accepted still verwerfen
 const SITE := 8.0            # Elmos: Einheit steht auf dem Bauplatz
 const MAX_EVENTS := 256
+const MAX_DAMAGED := 64
 const MAX_ID := 9007199254740992.0  # 2^53
 const MAX_COORD := 1.0e6
 const VISIBILITY := ["own", "ally", "enemy", "radar"]
@@ -65,6 +68,7 @@ var phase := ""      # "", pregame, running, over
 var result := ""     # won, lost, draw (nur bei over, opt.)
 var start_phase := {}  # game.start before the match (start_phase.gd), empty: nothing reported
 var paused := false
+var nuke_warning := false  # game.nuke_warning: Zero-K "recentNukeLaunch"
 var spectator := false
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
 var my_ally_team := -1  # -1: unknown
@@ -120,6 +124,7 @@ func handle(msg: Dictionary) -> void:
 				set_frame(int(msg["frame"]))
 			ferry = WidgetOrders.ferry(msg.get("ferry"), map_size)
 			firezones = WidgetOrders.firezones(msg.get("firezones"), map_size)
+			nuke_warning = msg.get("nuke_warning") is bool and msg["nuke_warning"]
 			game_changed.emit()
 		"status":
 			if msg.has("command_id"):
@@ -163,6 +168,7 @@ func handle(msg: Dictionary) -> void:
 				remove_unit(id)
 		"events":
 			_events(msg.get("events"))
+			_damaged(msg.get("damaged"))
 		"chat":
 			_chat(msg)
 
@@ -264,6 +270,24 @@ func _events(v) -> void:
 				clean.append({"k": e["k"], "pos": p, "weapon": _text(e.get("weapon"))})
 	if not clean.is_empty():
 		events_received.emit(clean)
+
+func _damaged(v) -> void:
+	if not v is Array or spectator:
+		return
+	var clean := []
+	for e in v.slice(0, MAX_DAMAGED):
+		if not e is Dictionary or not _is_integer(e.get("unit")) or e["unit"] < 0 or e["unit"] > MAX_ID \
+				or not _is_number(e.get("damage")) or not e["damage"] > 0:
+			continue
+		var p = parse_pos(e.get("pos"))
+		if p == null:
+			continue
+		var hit := {"unit": int(e["unit"]), "def": _text(e.get("def")), "pos": p, "damage": float(e["damage"])}
+		if _is_number(e.get("hp")):
+			hit["hp"] = clampf(e["hp"], 0.0, 1.0)
+		clean.append(hit)
+	if not clean.is_empty():
+		units_damaged.emit(clean)
 
 static func parse_pos(p):
 	if not p is Array or p.size() != 3:
@@ -407,6 +431,7 @@ func clear() -> void:
 	result = ""
 	start_phase = {}
 	paused = false
+	nuke_warning = false
 	spectator = false
 	chat = []
 	my_ally_team = -1

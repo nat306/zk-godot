@@ -36,6 +36,9 @@ const SLOTS := {
 	"hud_hide": Control.PRESET_CENTER,
 	"auto_group": Control.PRESET_CENTER,
 	"build_eta": Control.PRESET_CENTER,
+	"attack_warning": Control.PRESET_CENTER_TOP,
+	"nuke_warning": Control.PRESET_CENTER_TOP,
+	"noises": Control.PRESET_CENTER,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

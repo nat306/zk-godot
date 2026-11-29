@@ -87,6 +87,9 @@ local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local pacedUnits = {}                 -- WANTED_SPEED: units of earlier messages marked "more"
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
+-- Hits on own units since the last events message (events.damaged), one entry per unit.
+local Warn = { MAX = 64, hits = {}, order = {} }
+
 -- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
 -- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
 local function newSight()
@@ -143,6 +146,7 @@ local function resetSession()
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
+  Warn.hits, Warn.order = {}, {}
   sight = newSight()
   sensing = newSensing()
   Features.reset()
@@ -1124,15 +1128,18 @@ function ZkState.read(name)
   return nil
 end
 
--- game on every change of phase, pause, speed, retreat zones, ferry routes, firezones or end of the match.
+-- game on every change of phase, pause, speed, retreat zones, ferry routes, firezones, nuke warning or end of
+-- the match.
 local function updateGame()
   local now = phase()
   local speed, _, paused = Spring.GetGameSpeed()
   local start = now == "pregame" and startField or nil
   local havens = havenField()
   local ferry, firezones = ZkState.read("ferry"), ZkState.read("firezones")
+  -- Set by the Zero-K gadget "unit_gamerules_events" after any nuke launch, without who or where.
+  local nuke = Spring.GetGameRulesParam("recentNukeLaunch") == 1
   local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "", havens or "",
-    ferry or "", firezones or "" }, "|")
+    ferry or "", firezones or "", tostring(nuke) }, "|")
   if key == lastGame then return end
   lastGame = key
   local fields = {
@@ -1145,6 +1152,7 @@ local function updateGame()
   if havens then fields[#fields + 1] = field("havens", havens) end
   if ferry then fields[#fields + 1] = field("ferry", ferry) end
   if firezones then fields[#fields + 1] = field("firezones", firezones) end
+  if nuke then fields[#fields + 1] = field("nuke_warning", jsonBool(true)) end
   if winners then
     local list, set = {}, {}
     for _, allyTeam in ipairs(winners) do
@@ -1505,14 +1513,63 @@ local function addEvent(kind, px, py, pz, weaponID, ownerID)
   if kind == "muzzle" then eventMuzzles[#eventMuzzles + 1] = slot end
 end
 
+-- BEGIN WARN
+-- Own units only (a spectator has none), as the Zero-K widgets "Attack Warning" and "Noises" look at them. The
+-- largest single hit, health and place after the latest one. Over MAX units a commander displaces another unit.
+function Warn.damaged(unitID, unitDefID, unitTeam, damage)
+  if not connected or not catalogSent or #outbuf > OUT_SOFT then return end
+  local team = ownTeam()
+  if not team or unitTeam ~= team or not (damage and damage > 0 and damage < math.huge) then return end
+  local ud = UnitDefs[unitDefID]
+  local x, y, z = Spring.GetUnitPosition(unitID)
+  if not (ud and x) then return end
+  local hit = Warn.hits[unitID]
+  if not hit then
+    hit = { id = unitID, damage = 0,
+      commander = (ud.customParams.commtype or ud.customParams.dynamic_comm) and true or false }
+    local slot = #Warn.order + 1
+    if slot > Warn.MAX then
+      if not hit.commander then return end
+      slot = nil
+      for i = Warn.MAX, 1, -1 do
+        if not Warn.order[i].commander then slot = i break end
+      end
+      if not slot then return end
+      Warn.hits[Warn.order[slot].id] = nil
+    end
+    Warn.order[slot], Warn.hits[unitID] = hit, hit
+  end
+  hit.damage = math.max(hit.damage, damage)
+  hit.def, hit.x, hit.y, hit.z = catalogDef(unitDefID).name, x, y, z
+  local health, maxHealth = Spring.GetUnitHealth(unitID)
+  hit.hp = health and maxHealth and maxHealth > 0 and math.max(0, math.min(health / maxHealth, 1)) or nil
+end
+
+function Warn.take()
+  if #Warn.order == 0 then return nil end
+  local list = {}
+  for i, hit in ipairs(Warn.order) do
+    local fields = { field("unit", jsonNum(hit.id)), field("def", jsonStr(hit.def)),
+      field("pos", jsonPos(hit.x, hit.y, hit.z)), field("damage", jsonNum(hit.damage)) }
+    if hit.hp then fields[#fields + 1] = field("hp", jsonNum(hit.hp)) end
+    list[i] = jsonObj(fields)
+  end
+  Warn.hits, Warn.order = {}, {}
+  return jsonList(list)
+end
+-- END WARN
+
 -- Bei vollem Sendepuffer werden die Ereignisse verworfen, nicht nachgeholt.
 local function sendEvents()
-  if #events == 0 and eventsDropped == 0 then return end
+  local damaged = Warn.take()
+  if #events == 0 and eventsDropped == 0 and not damaged then return end
   if #outbuf <= OUT_SOFT then
-    queueLine(message("events", {
+    local fields = {
       field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))),
       field("events", jsonList(events)), field("dropped", jsonNum(eventsDropped)),
-    }))
+    }
+    if damaged then fields[#fields + 1] = field("damaged", damaged) end
+    queueLine(message("events", fields))
   end
   events, eventMuzzles, eventsDropped = {}, {}, 0
 end
@@ -3094,6 +3151,10 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
   Avoid.guarded("forget", unitID)
+end
+
+function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage)
+  Warn.damaged(unitID, unitDefID, unitTeam, damage)
 end
 
 -- Beide Call-ins liefert das Zero-K-Gadget "Explosion and muzzle fire events".

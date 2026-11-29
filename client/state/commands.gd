@@ -532,6 +532,9 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 	else:
 		outbox.append(msg)
 	print("%s gesendet: id=%s units=%s %s" % [type, id, units, JSON.stringify(extra)])
+	# The group speed is set by a widget after an order, not by the player.
+	if not (type == "cmd" and extra["cmd"] == CMD_WANTED_SPEED):
+		state.order_sent.emit(type in ["build", "factory"] or type == "cmd" and extra["cmd"] < 0)
 	if type == "stop":
 		state.clear_orders(units)
 	elif type == "cmd":
