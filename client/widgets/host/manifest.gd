@@ -39,6 +39,11 @@ const SLOTS := {
 	"unit_status": Control.PRESET_CENTER,
 	"rank_icons": Control.PRESET_CENTER,
 	"state_icons": Control.PRESET_CENTER,
+	"player_list": Control.PRESET_CENTER_RIGHT,
+	"share_menu": Control.PRESET_CENTER,
+	"attack_warning": Control.PRESET_CENTER_TOP,
+	"nuke_warning": Control.PRESET_CENTER_TOP,
+	"noises": Control.PRESET_CENTER,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

@@ -1,0 +1,1 @@
+{"protocol_version":8,"msg":"players","players":[{"player":0,"team":0,"ally_team":0,"name":"tbtest","ai":false,"me":true,"leader":true,"state":"","actions":[],"ping":40,"cpu":20},{"player":-1,"team":1,"ally_team":0,"name":"CAI","ai":true,"me":false,"leader":false,"state":"","actions":["units","metal","energy"]}]}

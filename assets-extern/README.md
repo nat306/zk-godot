@@ -25,6 +25,8 @@ Only re-determine the metal patches of an existing folder (writes the manifest a
 
 To add only build pictures, command and rank icons to an existing folder: `python3 -I tools/zk_assets/icons.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
 
+To add only the reply sounds: `python3 -I tools/zk_assets/sounds.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
+
 To add only the wreck and debris models: `python3 -I tools/zk_assets/wrecks.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
 
 `.gdignore` prevents the import by the Godot editor; the client loads at runtime.

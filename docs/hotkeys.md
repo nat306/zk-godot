@@ -51,23 +51,25 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 | `field_fac_select` | I | not bound: needs a unit target the client cannot aim for this command |
 | `build_field_unit`, `techup` | U | not bound: no handling in the client (U unloads) |
 
+`lastmsgpos` (F3) is bound in part: it moves the camera to the last "under attack" warning (`widgets/attack_warning`).
+
 ## No function in the client or bridge
 
 | Zero-K action | Key |
 | --- | --- |
 | `chatswitch...`, text editing (`edit_...`, `pastetext`) beyond the keys of the Godot text field | Alt/Ctrl variants, editing keys |
-| `drawinmap`, `clearmapmarks`, `lastmsgpos` | backquote and similar, Alt+backquote, F3 |
+| `drawinmap`, `clearmapmarks` | backquote and similar, Alt+backquote |
 | `speedup`, `slowdown`, `singlestep`, `forcestart` | + / -, Alt+O, Alt+F |
 | `specteam 0` to `19` | 0 to 9, Ctrl+0 to 9 (the digits select groups in the client) |
 | `togglecammode`, `movereset`, `movetilt`, `increaseviewradius`, `decreaseviewradius`, `controlunit` | Ctrl/Shift+Backspace, Alt, Ctrl, Home, End, Alt+P |
 | `showelevation`, `showpathtraversability`, `showeco`, `togglestatsgraph`, `luaui showhealthbars` | F1, F2, F4, Alt+F1, Alt+F9 |
 | `savegame`, `createvideo`, `screenshot png` / `jpg` | Ctrl+Shift+F8, Ctrl+Shift+F10, F12, Ctrl+F12 |
-| `viewlobby`, `luaui tweakgui`, widget list, console, share menu, `gameinfo` | F11, Ctrl+F11, Alt+F11, F8, Tab, Ctrl+Alt+I |
+| `viewlobby`, `luaui tweakgui`, widget list, console, `gameinfo` | F11, Ctrl+F11, Alt+F11, F8, Ctrl+Alt+I |
 | `debug`, `debugcolvol` | Ctrl+Alt+N, Ctrl+Alt+B |
 
 ## Keys only the client has
 
-Alt+Left/Right (camera rotation), Ctrl+Shift+B (frame rate), Alt+0 to 9, Alt+backquote and Ctrl+backquote (automatic groups; Zero-K defines them in the widget, not in `zk_keys.lua`).
+Tab opens and closes the share menu (Zero-K shows it while Tab is held). Alt+Left/Right (camera rotation), Ctrl+Shift+B (frame rate), Alt+0 to 9, Alt+backquote and Ctrl+backquote (automatic groups; Zero-K defines them in the widget, not in `zk_keys.lua`).
 
 ## Tests
 

@@ -17,7 +17,7 @@ LINES = ["see http://example.com/page now", "a//b", "a///b", "x ////// y //", "h
 COMMANDS = [("/cheat", "cheat"), ("//cheat", "cheat"), ("/ //cheat //give", "cheat //give")]
 
 def say(b, channel, text):
-    b.conn.sendall(json.dumps({"protocol_version": 7, "msg": "say", "channel": channel, "text": text},
+    b.conn.sendall(json.dumps({"protocol_version": 8, "msg": "say", "channel": channel, "text": text},
                               ensure_ascii=False).encode() + b"\n")
 
 def echo(b, channel, text, want):

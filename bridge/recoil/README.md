@@ -1,4 +1,4 @@
-# Recoil bridge (protocol v7)
+# Recoil bridge (protocol v8)
 
 `zkg_bridge.lua` is a LuaUI widget of Zero-K. It connects to the Godot client at
 `127.0.0.1:47800`, delivers the state and accepts commands for own units. Contract:
@@ -48,6 +48,9 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   the player ready, and the game stays in the pre-game phase (PROTOCOL.md, `startbox`).
 - Chat: `widget:AddConsoleMessage` forwards console lines as `chat`; `say` is cleaned (one line, no leading `/`, no
   recipient prefix for `all`, U+200B inside `//` because the engine cuts there) before `say` resp. `say a:` ([contract](../../protocol/PROTOCOL.md)).
+- Players and sharing: the block `SHARE` builds the `players` rows from the engine's player and team data and accepts
+  a `share` line only if the row offers the action; units and resources go through `Spring.ShareResources`, squad
+  control through `sharemode` messages to `game_share_mode.lua`.
 - Pause: `pause` sets `/pause 1` or `/pause 0` in the running game (spectators: `spectator`);
   whether the match accepts it shows in the next `game` message. During the pause, messages
   continue and commands are accepted; they are executed after resuming.
@@ -82,6 +85,8 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   Zero-K economy window additionally calculates (overdrive, additional consumption) are missing.
 - Events exist only for weapons that the Zero-K gadget observes (light and distortion effects).
   At most 256 per message; impacts displace muzzle flashes.
+- Damage of own units (`events.damaged`) is collected between two `events` messages from `UnitDamaged`,
+  at most 64 units; `game.nuke_warning` follows the game rules parameter `recentNukeLaunch`.
 - Congestion: above a 256 KiB send buffer, snapshots, events and unsolicited `command_descs` are
   dropped; answers to `command`, `select` and `group` continue to go out. Above 4 MiB the bridge
   disconnects.

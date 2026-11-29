@@ -13,6 +13,8 @@ signal unit_changed(id: int)
 signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
 signal events_received(events: Array)
+signal units_damaged(hits: Array)
+signal order_sent(build: bool)
 signal selection_changed
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)
@@ -20,6 +22,7 @@ signal commanders_changed
 signal startbox_changed
 signal commands_changed
 signal chat_changed
+signal players_changed
 
 var _world: RefCounted
 var _links: Array = []  # [Signalname, Weiterleitung]
@@ -36,10 +39,16 @@ var result: String:
 	get: return _world.result
 var paused: bool:
 	get: return _world.paused
+var nuke_warning: bool:
+	get: return _world.nuke_warning
+var double_click_ms: int:  # engine DoubleClickTime of the player, -1: not reported
+	get: return _world.double_click_ms
 var spectator: bool:
 	get: return _world.spectator
 var chat: Array:
 	get: return _world.chat.duplicate(true)
+var players: Array:  # copy: rows of state/players.gd
+	get: return _world.players.duplicate(true)
 var my_ally_team: int:
 	get: return _world.my_ally_team
 var ally_starts: Dictionary:  # copy: ally_team -> opt. "origin", "area", "start_box" (state/ally_starts.gd)
@@ -66,6 +75,8 @@ func _init(world: RefCounted) -> void:
 	_link("unit_removed", func(id): unit_removed.emit(id))
 	_link("unit_destroyed", func(position): unit_destroyed.emit(position))
 	_link("events_received", func(events): events_received.emit(events.duplicate(true)))
+	_link("units_damaged", func(hits): units_damaged.emit(hits.duplicate(true)))
+	_link("order_sent", func(build): order_sent.emit(build))
 	_link("selection_changed", func(): selection_changed.emit())
 	_link("orders_changed", func(unit): orders_changed.emit(unit))
 	_link("command_answered", func(command,  accepted,  code): command_answered.emit(command,  accepted,  code))
@@ -73,6 +84,7 @@ func _init(world: RefCounted) -> void:
 	_link("startbox_changed", func(): startbox_changed.emit())
 	_link("commands_changed", func(): commands_changed.emit())
 	_link("chat_changed", func(): chat_changed.emit())
+	_link("players_changed", func(): players_changed.emit())
 
 func close() -> void:
 	for link in _links:

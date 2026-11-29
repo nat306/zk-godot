@@ -78,7 +78,7 @@ func _starts(own := OWN, enemy := ENEMY) -> Array:
 # A new connection: hello as the bridge sends it, then the catalog.
 func _session(starts = null, spectator := false, ally := 0) -> void:
 	world.clear()
-	var hello := {"protocol_version": 7, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y], "my_team": ally,
+	var hello := {"protocol_version": 8, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y], "my_team": ally,
 		"my_ally_team": ally, "spectator": spectator, "teams": []}
 	if starts != null:
 		hello["ally_starts"] = starts

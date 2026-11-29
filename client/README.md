@@ -1,4 +1,4 @@
-Godot client (project 4.7.2) for contract v7: displays the state and sends commands.
+Godot client (project 4.7.2) for contract v8: displays the state and sends commands.
 
 ## Controls
 
@@ -8,6 +8,7 @@ Godot client (project 4.7.2) for contract v7: displays the state and sends comma
 | Start position before the match starts (if the match requires it) | left click on the ground chooses, another choice chooses again; the world shows the area, recommended points and the confirmed spot ([README](widgets/start_position/README.md)) |
 | Menu: button at the top right, F10, Shift+Esc | resume, keep mouse in window (on by default, off on macOS), quit with confirmation; Shift+Esc also cancels a drag gesture, target selection or placement; Ctrl+Shift+Esc quits at once. The end screen has a button to quit ([README](widgets/menu/README.md)) |
 | Chat | Enter opens the input (allies or all by the team), Alt+Enter allies, Ctrl+Enter all, Escape closes ([chat](widgets/chat/README.md)) |
+| Players and sharing | list at the right edge with a button that gives the selected units ([player list](widgets/player_list/README.md)); Tab opens the share menu ([share menu](widgets/share_menu/README.md)) |
 | Pause | Pause key, tile left of the game clock, or click on the banner (resume); commands remain possible ([README](widgets/pause/README.md)) |
 | Left click, frame, double click | select own units as in Zero-K, with modifier keys and rank filter: [selection](#selection-and-control-groups) |
 | 0 to 9, with Ctrl or Shift; Shift+Q | control groups: [selection](#selection-and-control-groups) |

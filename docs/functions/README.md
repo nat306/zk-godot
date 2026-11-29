@@ -60,6 +60,7 @@ The check script holds fixed lists, so that changes show up in review:
 - ZKG-115 (menu bar) was merged after that check; no row takes a status from it.
 - Line formation rows (`G1-001` to `G1-015` of Custom Formations, `G0-A-021`, `-050`, `-052`, `-055`, `-074`, `-077`, `-079`) were compared again on the ZKG-119 branch (main `7ade937` merged) with `client/formation_test.gd`: headless with a mock bridge, not the real engine.
 - Target command rows (`G0-A-014`, `-025`, `-052`, `-074`, `-079`, `G0-027`, `G0-028`, `G6-017`) were compared on the ZKG-130 branch with `client/targets_test.gd`: headless with a mock bridge. `tests/couple_run.py targets` (headless real engine, ZKG-130) additionally covers jump, load and unload, manual fire on the ground and from the air, area reclaim, area resurrect and area mex; area guard and set target did not run on the real engine.
+- Warning rows (`G8-002`, `G8-006`, `G8-009`) were rebuilt in ZKG-186 as the widgets `nuke_warning`, `noises` and `attack_warning`, compared with the Zero-K files of the installed game and checked with `tests/test_warnings.py`: headless client without a bridge, not the real engine.
 - `ablage/docs/inventur/abgleich-2026-11-27.md` (ZKG-110) is older than ZKG-113 and was only used as a hint, not as evidence.
 - Ctrl click selects the units of a type **in camera view** (Zero-K `gui_selection_modkeys.lua`); the inventory text "whole map" is wrong (row G2-004).
 
@@ -74,6 +75,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G2-001`, `G2-008`, `G2-010`, `G2-011` and `G2-013` (ZKG-165) take their status from `tests/test_view_controls.py` (headless client without a bridge; the pointer warp of middle button scrolling needs a window system and was not tested, so `G2-010` is `partial`; `G2-001` is `partial` because the minimap pre-selection and the suppression by the right button are missing).
 - Rows `G0-A-018`, `-019`, `-026`, `-053`, `-061` and `G0-Z-001` (ZKG-67, key bindings) take their status from `tests/test_hotkeys.py` (headless client, mock bridge). `G0-Z-001` was cited with `tests/test_engine_behaviour.py::test_fire_state` before; that run is named in its note. All bindings compared with Zero-K: [hotkeys.md](../hotkeys.md).
 - Row `G7-008` (ZKG-179, chat) takes its status from `tests/test_chat.py` (headless client without a bridge; the chat code of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine in the repository.
+- Rows `G7-007` and `G7-010` (ZKG-183, player list and sharing) take their status from `tests/test_share.py` (headless client without a bridge; bridge with a stubbed engine). `tests/couple_run.py share` gives units, metal and energy to an allied AI on the real engine; squad control is not run there.
 - Rows `G6-008`, `-009`, `-010`, `-013` and `-016` (ZKG-178) take their status from `tests/test_reach.py` (headless client without a bridge, one run with graphics). One headless engine run showed the catalog fields and the commander ranges of the bridge; the `cloak` field and the previews in a match were not checked.
 - Rows `G3-016`, `G3-021`, `G6-014` and `G6-015` (ZKG-182) take their status from `tests/test_build_helpers.py` (headless client without a bridge; the stockpile function of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine.
 - Rows `G6-004` to `G6-006` (ZKG-185) take their status from `tests/test_unit_status.py` (headless client without a bridge; the bridge fields with plain Lua 5.1 and a stubbed engine). No test with the real engine.
@@ -97,10 +99,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 41 | 86 | 0 |
+| G3 to G8 | 127 | 0 | 46 | 81 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **243** | **299** | **19** |
+| **Total** | **575** | **14** | **248** | **294** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

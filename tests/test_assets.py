@@ -303,7 +303,7 @@ def test_convert_keeps_ambientcg_rows():
     rel = "original/ambientcg/Ground054/Color.jpg"
     line = rel + ",abc,ambientCG Ground054,a.zip/Color.jpg,ambientCG (Lennart Demes),CC0-1.0,original,,,2026-11-27"
     stale = "original/old/gone.dds,def,x,y,z,unknown,original,,,2026-11-26"
-    saved = (convert.rapid.Rapid, convert.convert_map, convert.icons.add)
+    saved = (convert.rapid.Rapid, convert.convert_map, convert.icons.add, convert.sounds.add)
 
     class Package:
         def __init__(self, *a): pass
@@ -322,7 +322,8 @@ def test_convert_keeps_ambientcg_rows():
         with open(manifest, "w", encoding="utf-8") as f:
             f.write(before)
         args = ["--install", root, "--sdp", "x", "--map-dir", root, "--map-archive", "x", "--out", root, "--units", ""]
-        convert.rapid.Rapid, convert.convert_map, convert.icons.add = Package, fake_map, lambda *a: {}
+        convert.rapid.Rapid, convert.convert_map = Package, fake_map
+        convert.icons.add = convert.sounds.add = lambda *a: {}
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 convert.main(args + ["--dry-run"])
@@ -330,7 +331,7 @@ def test_convert_keeps_ambientcg_rows():
                 convert.main(args)
                 convert.main(args)  # again: no duplicates
         finally:
-            convert.rapid.Rapid, convert.convert_map, convert.icons.add = saved
+            convert.rapid.Rapid, convert.convert_map, convert.icons.add, convert.sounds.add = saved
         lines = open(manifest, encoding="utf-8").read().splitlines()
         assert lines.count(line) == 1, lines
         assert [l.split(",")[0] for l in lines[1:]] == ["manifest.json", rel, "original/maps/new.sd7"], lines

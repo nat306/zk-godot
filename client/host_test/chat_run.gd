@@ -76,18 +76,18 @@ func _type(text: String) -> void:
 		await _press(code, {}, c)
 
 func _game(phase: String) -> void:
-	world.handle({"protocol_version": 7, "msg": "game", "frame": 1, "phase": phase, "paused": false, "speed": 1.0})
+	world.handle({"protocol_version": 8, "msg": "game", "frame": 1, "phase": phase, "paused": false, "speed": 1.0})
 
 func _hello(allies: int, spectator := false) -> void:
 	var teams := [{"id": 0, "ally_team": 0, "color": [1, 0, 0], "name": "me", "ai": false},
 		{"id": 1, "ally_team": 1, "color": [0, 1, 0], "name": "foe", "ai": false}]
 	for i in allies:
 		teams.append({"id": 2 + i, "ally_team": 0, "color": [0, 0, 1], "name": "friend", "ai": false})
-	world.handle({"protocol_version": 7, "msg": "hello", "map": "Test Map", "map_size": [4096, 4096], "my_team": 0,
+	world.handle({"protocol_version": 8, "msg": "hello", "map": "Test Map", "map_size": [4096, 4096], "my_team": 0,
 		"my_ally_team": 0, "spectator": spectator, "teams": teams})
 
 func _line(kind: String, text: String, extra := {}) -> void:
-	world.handle({"protocol_version": 7, "msg": "chat", "frame": 1, "kind": kind, "text": text}.merged(extra))
+	world.handle({"protocol_version": 8, "msg": "chat", "frame": 1, "kind": kind, "text": text}.merged(extra))
 
 func _texts() -> Array:
 	return panel.lines.get_children().map(func(label): return label.text)
@@ -129,7 +129,7 @@ func _input_line() -> void:
 	_check(panel.input.text == "stop it" and sent.is_empty(), "typed keys go into the input only: %s %s"
 		% [panel.input.text, sent])
 	await _press(KEY_ENTER)
-	_check(sent.size() == 1 and _last() == {"protocol_version": 7, "msg": "say", "channel": "all", "text": "stop it"},
+	_check(sent.size() == 1 and _last() == {"protocol_version": 8, "msg": "say", "channel": "all", "text": "stop it"},
 		"Enter sends to all without allies: %s" % [sent])
 	_check(not panel.is_open() and controls.context() == "global", "sending closes the input")
 	await _press(KEY_ENTER)
@@ -146,6 +146,8 @@ func _input_line() -> void:
 	online = false
 	await _press(KEY_ENTER)
 	_check(panel.is_open() and panel.input.text == "kept", "a line that cannot be sent stays")
+	await _type("x")
+	_check(panel.input.is_editing() and panel.input.text == "keptx", "and takes keys without another Enter")
 	online = true
 	panel.input.release_focus()
 	await _frames()
@@ -218,7 +220,7 @@ func _lines() -> void:
 	_line("shout", "x")
 	_line("all", "   ")
 	_line("all", "", {"name": "x"})
-	world.handle({"protocol_version": 7, "msg": "chat", "kind": "all", "text": 5})
+	world.handle({"protocol_version": 8, "msg": "chat", "kind": "all", "text": 5})
 	world.handle({"protocol_version": 6, "msg": "chat", "kind": "all", "text": "old"})
 	_check(world.chat.size() == count and _texts().size() == count, "invalid lines dropped: %s" % [_texts()])
 	_line("console", "engine noise")

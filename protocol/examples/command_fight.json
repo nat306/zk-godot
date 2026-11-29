@@ -1,1 +1,1 @@
-{"protocol_version":7,"msg":"command","id":"g1764180000-2","seq":2,"type":"fight","units":[312,313,318],"target":[2000.0,30.0,1900.0]}
+{"protocol_version":8,"msg":"command","id":"g1764180000-2","seq":2,"type":"fight","units":[312,313,318],"target":[2000.0,30.0,1900.0]}

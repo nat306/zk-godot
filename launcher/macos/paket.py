@@ -15,7 +15,8 @@ Game, map and engine version are the ones of launcher/content.json of --rev. The
 valid, if the start file binds another one (CONTENT_SUM), if the packaged map data holds another file of one of its maps, or if engine/SOURCE.txt names another engine version.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
-programm/ also holds the ground textures (TEXTURES) and the wreck models (WRECKS) from STAND.
+programm/ also holds the ground textures (TEXTURES), the wreck models (WRECKS) and the
+unit sounds (SOUNDS) from STAND.
 """
 import argparse
 import gzip
@@ -32,7 +33,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.append(os.path.join(REPO, "launcher"))
 import content_check  # noqa: E402
 
-STAND = "0478f217c00bc8399ea663e29cc53e5258bd2db9"
+STAND = "9efbe2ed90c51d2381a71d66a4a460fb12fbc9cc"
 # Build pictures, command icons, rank icons and the license notice of the package (manifest.json "icons"). The
 # installed test setup does not have them, so they travel in the archive and not through DATEN (it must match it).
 ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p
@@ -42,8 +43,11 @@ ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p
 TEXTURES = ("assets-extern/original/ambientcg",)
 # Converted wreck and debris models (manifest.json "wrecks"), also newer than the installed test setup.
 WRECKS = ("assets-extern/abgeleitet/wrecks",)
+# Reply and alert sounds of the units (manifest.json "sounds"), newer than the installed test setup. Without them the
+# warning and reply sound widgets are silent.
+SOUNDS = ("assets-extern/original/zero-k-v1.14.10.3/sounds",)
 PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore", "assets-extern/HERKUNFT.csv",
-            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS + TEXTURES + WRECKS
+            "assets-extern/README.md", "assets-extern/manifest.json") + ICONS + TEXTURES + WRECKS + SOUNDS
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
 # Headless engine built by the team (ZKG-80). The archive is bound by its checksum.
 ENGINE_ARCHIV = "89916d2cdaccca205452269e44952e40c9030d2fd428fbe2ad81c8573961c8cb"

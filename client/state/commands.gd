@@ -85,6 +85,10 @@ func start_at(at: Vector2) -> bool:
 func say(channel: String, text: String) -> bool:
 	return _direct(state.chat_message(channel, text))
 
+# Give units, metal or energy to an ally or change the squad (state.share_message).
+func share(action: String, team: int, player: int, amount := 0, ids := []) -> bool:
+	return _direct(state.share_message(action, team, player, amount, ids))
+
 func _direct(msg: Dictionary) -> bool:
 	return not msg.is_empty() and send.is_valid() and send.call(msg)
 
@@ -532,6 +536,9 @@ func _message(type: String, units: Array, extra: Dictionary, queue: bool, order:
 	else:
 		outbox.append(msg)
 	print("%s gesendet: id=%s units=%s %s" % [type, id, units, JSON.stringify(extra)])
+	# The group speed is set by a widget after an order, not by the player.
+	if not (type == "cmd" and extra["cmd"] == CMD_WANTED_SPEED):
+		state.order_sent.emit(type in ["build", "factory"] or type == "cmd" and extra["cmd"] < 0)
 	if type == "stop":
 		state.clear_orders(units)
 	elif type == "cmd":

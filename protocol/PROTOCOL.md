@@ -1,6 +1,6 @@
-# Bridge contract v7
+# Bridge contract v8
 
-Status: draft. `protocol_version` is 7. Decision on scope: ADR 0002; on the command path, selection and command catalog: ADR 0011 (W12).
+Status: draft. `protocol_version` is 8. Decision on scope: ADR 0002; on the command path, selection and command catalog: ADR 0011 (W12).
 
 The reference counterpart for tests is the mock bridge (`tests/mock_bridge.py`). Engine names in this document come from the source text. Points marked **[open]** are unchecked.
 
@@ -15,7 +15,7 @@ A message is one JSON object per line (UTF-8, line end `\n`). Every message has 
 
 ## Versioning
 
-`protocol_version` is an integer (ADR 0008). New optional fields are allowed without a version jump; new message types, new command types, changed or new required fields and changed meaning raise the version. v2 adds `select`, `command_descs` and the command type `cmd`; `status` `accepted` names `via`, and `units` is missing there when a widget takes over. v3 adds the commander choice before the match starts (`commanders`, `commander`). v4 adds pause (`pause`) and the choice of the start position (`startbox`, `startpos`). v5 adds the life sign (`afk`); factories no longer list `repair` in `orders`. v6 adds the control groups (`group`). v7 adds chat (`chat`, `say`). v7 is not compatible with v6, v6 is not compatible with v5, v5 with v4, v4 with v3, v3 with v2 and v2 with v1; bridge and client are shipped together. Both reject any other `protocol_version` (bridge: `error` `bad_version`; client: warning, discard the message). The field `protocol` in `hello` from v0 is dropped.
+`protocol_version` is an integer (ADR 0008). New optional fields are allowed without a version jump; new message types, new command types, changed or new required fields and changed meaning raise the version. v2 adds `select`, `command_descs` and the command type `cmd`; `status` `accepted` names `via`, and `units` is missing there when a widget takes over. v3 adds the commander choice before the match starts (`commanders`, `commander`). v4 adds pause (`pause`) and the choice of the start position (`startbox`, `startpos`). v5 adds the life sign (`afk`); factories no longer list `repair` in `orders`. v6 adds the control groups (`group`). v7 adds chat (`chat`, `say`). v8 adds the player list and sharing (`players`, `share`). v8 is not compatible with v7, v7 is not compatible with v6, v6 is not compatible with v5, v5 with v4, v4 with v3, v3 with v2 and v2 with v1; bridge and client are shipped together. Both reject any other `protocol_version` (bridge: `error` `bad_version`; client: warning, discard the message). The field `protocol` in `hello` from v0 is dropped.
 
 ## Coordinates
 
@@ -81,7 +81,7 @@ The examples are abridged; complete messages are in `examples/`.
 ### `hello`
 
 ```json
-{"protocol_version":7,"msg":"hello","engine":"Recoil 2026.07.04","game":"Zero-K v1.14.10.3","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}],"sight_grid":{"cell":64,"size":[96,64]}}
+{"protocol_version":8,"msg":"hello","engine":"Recoil 2026.07.04","game":"Zero-K v1.14.10.3","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}],"sight_grid":{"cell":64,"size":[96,64]}}
 ```
 
 Required: `engine`, `game`, `map` (strings), `map_size`, `my_team` (-1 for spectators), `my_ally_team`, `spectator`, `teams`. `teams` contains all teams without Gaia, with `id`, `ally_team`, `color` ([r,g,b], 0..1), `name`, `ai`.
@@ -93,7 +93,7 @@ Optional `double_click_ms`: the engine setting `DoubleClickTime` of the player i
 Optional `ally_starts`: where the alliances start, one entry for every alliance with a team besides Gaia (`examples/hello_starts.json`):
 
 ```json
-{"protocol_version":7,"msg":"hello","ally_starts":[{"ally_team":0,"origin":[900.0,3300.0],"area":[0.0,2600.0,2048.0,4096.0],"start_box":[0.0,2048.0,2048.0,4096.0]},{"ally_team":1,"start_box":[4096.0,0.0,6144.0,2048.0]}],"engine":"Recoil-mock","game":"Zero-K","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}]}
+{"protocol_version":8,"msg":"hello","ally_starts":[{"ally_team":0,"origin":[900.0,3300.0],"area":[0.0,2600.0,2048.0,4096.0],"start_box":[0.0,2048.0,2048.0,4096.0]},{"ally_team":1,"start_box":[4096.0,0.0,6144.0,2048.0]}],"engine":"Recoil-mock","game":"Zero-K","map":"Red Comet","map_size":[6144,4096],"my_team":0,"my_ally_team":0,"spectator":false,"teams":[{"id":0,"ally_team":0,"color":[0.1,0.4,1.0],"name":"tbtest","ai":false},{"id":1,"ally_team":1,"color":[1.0,0.2,0.1],"name":"CAI","ai":true}]}
 ```
 
 | Field | Content |
@@ -110,7 +110,7 @@ The bridge leaves out what it does not know, including values it may not read fo
 Static data on unit and weapon types. Measured 228,690 bytes with 235 unit types (headless engine, ZKG-179); it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.
 
 ```json
-{"protocol_version":7,"msg":"catalog","units":{"shieldcon":{"human":"Convict","metal":120,"energy":120,"buildtime":120,"health":780,"footprint":[32,32],"mobile":true,"builder":true,"factory":false,"extractor":false,"build_range":128,"build_options":["staticmex"],"orders":["move","fight","patrol","stop","repair"],"weapons":[],"rank":2,"commander":false,"aircraft":false,"transport":false}},"weapons":{"shieldraid_laser":{"type":"LaserCannon","aoe":8,"color":[1.0,0.8,0.2]}},"menu":{"staticmex":{"tab":"economy","row":1,"col":1}}}
+{"protocol_version":8,"msg":"catalog","units":{"shieldcon":{"human":"Convict","metal":120,"energy":120,"buildtime":120,"health":780,"footprint":[32,32],"mobile":true,"builder":true,"factory":false,"extractor":false,"build_range":128,"build_options":["staticmex"],"orders":["move","fight","patrol","stop","repair"],"weapons":[],"rank":2,"commander":false,"aircraft":false,"transport":false}},"weapons":{"shieldraid_laser":{"type":"LaserCannon","aoe":8,"color":[1.0,0.8,0.2]}},"menu":{"staticmex":{"tab":"economy","row":1,"col":1}}}
 ```
 
 `units` (key `defid`): all types that at least one team can build, plus the commander types.
@@ -146,7 +146,7 @@ Units with `visibility` `own` may carry (opt.): `cloak` `{"on", "radius"}` while
 ### `mex_spots`
 
 ```json
-{"protocol_version":7,"msg":"mex_spots","spots":[[1024.0,95.0,768.0,2.1],[1888.0,80.5,2240.0,1.8]]}
+{"protocol_version":8,"msg":"mex_spots","spots":[[1024.0,95.0,768.0,2.1],[1888.0,80.5,2240.0,1.8]]}
 ```
 
 Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as these are missing, the bridge checks again every second and sends nothing yet; a map without points yields an empty list. Whether a point is occupied follows only from visible `staticmex`.
@@ -154,9 +154,11 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 ### `game`
 
 ```json
-{"protocol_version":7,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0}
-{"protocol_version":7,"msg":"game","frame":40210,"phase":"over","paused":false,"speed":1.0,"winners":[0],"result":"won"}
+{"protocol_version":8,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0}
+{"protocol_version":8,"msg":"game","frame":40210,"phase":"over","paused":false,"speed":1.0,"winners":[0],"result":"won"}
 ```
+
+`nuke_warning` (optional, only `true`): Zero-K announces a launched nuclear missile (game rules parameter `recentNukeLaunch`), for any team and without saying whose, from where or when it hits; missing otherwise.
 
 `phase`: `pregame` (before the match starts), `running`, `over`. For `over`, optional `winners` (ally-team IDs) and `result`: `won` (own ally team wins), `lost`, `draw` (Zero-K reports the Gaia ally team). If the bridge connects again only after the end of the match, both are missing.
 
@@ -167,14 +169,14 @@ Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as thes
 `firezones` (optional): the state of "Newton Firezone" (`cmd_newton_firezone.lua`). `zones` (at most 32) with `rect` `[x1, z1, x2, z2]`, `color` (`[r, g, b]`, 0 to 1) and `newtons` (unit IDs, at most 64); `landings` (at most 32) are the predicted landing places `[x, z]` of thrown units. Commands: `setfirezone` (ID 10283) with `params` `[x1, y1, z1, x2, y2, z2]`, `cancelfirezone` (ID 10284) without. Both fields are read from the widgets in the engine, for the player of the bridge only; the bridge sends `game` again whenever they change.
 
 ```json
-{"protocol_version":7,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"ferry":{"routes":[{"path":[[1000,1200],[1800,1300]],"transports":1}],"pending":{"path":[[2000,2000]]}},"firezones":{"zones":[{"rect":[3000,3000,3400,3200],"color":[1,0,0],"newtons":[412]}],"landings":[[3100,3100]]}}
+{"protocol_version":8,"msg":"game","frame":5400,"phase":"running","paused":false,"speed":1.0,"ferry":{"routes":[{"path":[[1000,1200],[1800,1300]],"transports":1}],"pending":{"path":[[2000,2000]]}},"firezones":{"zones":[{"rect":[3000,3000,3400,3200],"color":[1,0,0],"newtons":[412]}],"landings":[[3100,3100]]}}
 ```
 
 Before the match starts, `game` may carry `start`: what Zero-K shows in the middle of its window (`LuaRules/Gadgets/init_auto_ready.lua`, Zero-K v1.14.10.3), taken from the engine's `GameSetup` call-in. The bridge sends `game` again whenever it changes, during a countdown once per second.
 
 ```json
-{"protocol_version":7,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"countdown","countdown":12}}
-{"protocol_version":7,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"choose","waiting":[{"name":"anna","state":"notready"},{"name":"bert","state":"missing"}]}}
+{"protocol_version":8,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"countdown","countdown":12}}
+{"protocol_version":8,"msg":"game","frame":0,"phase":"pregame","paused":false,"speed":1.0,"start":{"stage":"choose","waiting":[{"name":"anna","state":"notready"},{"name":"bert","state":"missing"}]}}
 ```
 
 | `start` field | Content |
@@ -190,8 +192,8 @@ A client shows the reported value and does not count down on its own. `start` is
 Commander choice before the match starts, according to `LuaUI/Widgets/init_startup_info_selector.lua` (Zero-K v1.14.10.3).
 
 ```json
-{"protocol_version":7,"msg":"commanders","open":true,"options":[{"id":"dyntrainer_assault","name":"Guardian","def":"dyntrainer_assault_base","chassis":"assault"},{"id":"dyntrainer_recon","name":"Recon","def":"dyntrainer_recon_base","chassis":"recon"},{"id":"dyntrainer_strike","name":"Strike","def":"dyntrainer_strike_base","chassis":"strike"},{"id":"dyntrainer_support","name":"Engineer","def":"dyntrainer_support_base","chassis":"support"}],"default":"dyntrainer_strike"}
-{"protocol_version":7,"msg":"commanders","open":false,"options":[]}
+{"protocol_version":8,"msg":"commanders","open":true,"options":[{"id":"dyntrainer_assault","name":"Guardian","def":"dyntrainer_assault_base","chassis":"assault"},{"id":"dyntrainer_recon","name":"Recon","def":"dyntrainer_recon_base","chassis":"recon"},{"id":"dyntrainer_strike","name":"Strike","def":"dyntrainer_strike_base","chassis":"strike"},{"id":"dyntrainer_support","name":"Engineer","def":"dyntrainer_support_base","chassis":"support"}],"default":"dyntrainer_strike"}
+{"protocol_version":8,"msg":"commanders","open":false,"options":[]}
 ```
 
 Required: `open`, `options`. The choice is open as long as the player is not a spectator, no replay is running, `phase` is `pregame` and their commander has not yet been placed (team rules param `commSpawned`), and there is at least one option. With a fixed commander of the team (`staticcomm`) and in missions there is none. Without an open choice the bridge sends nothing; when a reported choice closes, `open` = false with an empty `options` follows once.
@@ -208,7 +210,7 @@ Per option (sorted by `id`): `id` (profile ID from `WG.ModularCommAPI.GetPlayerC
 Choice of the start position before the match starts. The match requires it only if the game start lets the players choose the position (`startPosType` = 2 in the start script, as the Zero-K lobby starts it) and the mod option `fixedstartpos` is not `1`. Otherwise, after the start of the match, for spectators and in replays, no `startbox` comes.
 
 ```json
-{"protocol_version":7,"msg":"startbox","open":true,"boxes":[[[0.0,0.0],[2048.0,0.0],[2048.0,2048.0]],[[0.0,0.0],[2048.0,2048.0],[0.0,2048.0]]],"points":[[1024.0,1024.0]],"chosen":[900.0,80.5,1100.0]}
+{"protocol_version":8,"msg":"startbox","open":true,"boxes":[[[0.0,0.0],[2048.0,0.0],[2048.0,2048.0]],[[0.0,0.0],[2048.0,2048.0],[0.0,2048.0]]],"points":[[1024.0,1024.0]],"chosen":[900.0,80.5,1100.0]}
 ```
 
 | Field | Content |
@@ -227,7 +229,7 @@ Limit: with `startPosType` = 2 and mod option `fixedstartpos` = `1`, the bridge 
 Complete sight state: what is missing is no longer visible.
 
 ```json
-{"protocol_version":7,"msg":"snapshot","frame":5400,"economy":{"metal":{"current":212.5,"storage":500,"income":4.2,"expense":3.1,"pull":5.0},"energy":{"current":340.0,"storage":500,"income":6.0,"expense":4.8,"pull":6.5}},"units":[{"id":140,"defid":"factoryshield","team":0,"pos":[1008.0,50.0,3200.0],"dir":0.0,"visibility":"own","hp":1.0,"queue":[{"def":"shieldcon","count":1},{"def":"shieldraid","count":4}],"producing":{"def":"shieldcon","build":0.35}},{"id":233,"defid":"","team":-1,"pos":[2400.0,0.0,2100.0],"dir":0.0,"visibility":"radar"}]}
+{"protocol_version":8,"msg":"snapshot","frame":5400,"economy":{"metal":{"current":212.5,"storage":500,"income":4.2,"expense":3.1,"pull":5.0},"energy":{"current":340.0,"storage":500,"income":6.0,"expense":4.8,"pull":6.5}},"units":[{"id":140,"defid":"factoryshield","team":0,"pos":[1008.0,50.0,3200.0],"dir":0.0,"visibility":"own","hp":1.0,"queue":[{"def":"shieldcon","count":1},{"def":"shieldraid","count":4}],"producing":{"def":"shieldcon","build":0.35}},{"id":233,"defid":"","team":-1,"pos":[2400.0,0.0,2100.0],"dir":0.0,"visibility":"radar"}]}
 ```
 
 Required: `frame`, `units`. Optional `economy` (own team only; `metal` and `energy` with `current`, `storage`, `income`, `expense`, `pull` from `GetTeamResources`; whether `income` contains the overdrive metal is [open]).
@@ -251,7 +253,7 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 #### Runtime sensor values `sensors`
 
 ```json
-{"protocol_version":7,"msg":"snapshot","frame":5412,"units":[{"id":101,"defid":"dyntrainer_strike_base","team":0,"pos":[898.0,52.1,3314.0],"dir":1.57,"visibility":"own","hp":0.82,"sensors":{"radar":1800}}]}
+{"protocol_version":8,"msg":"snapshot","frame":5412,"units":[{"id":101,"defid":"dyntrainer_strike_base","team":0,"pos":[898.0,52.1,3314.0],"dir":1.57,"visibility":"own","hp":0.82,"sensors":{"radar":1800}}]}
 ```
 
 Ranges in elmos, as the engine currently has them for this unit (`Spring.GetUnitSensorRadius`: `los`, `radar`, `radarJammer` as `jammer`, `sonar`). It is compared with `sensors` of the catalog entry for `defid`; a missing entry or key counts as 0; differences below 1 elmo do not count. The field contains only the deviating keys, at least one; 0 means: currently no sensor of this kind.
@@ -263,7 +265,7 @@ The bridge queries each unit at most once per second: the next round over all ow
 #### Sight grid `sight`
 
 ```json
-{"protocol_version":7,"msg":"snapshot","frame":5409,"units":[],"sight":{"rows":[[12,"AAJJbbAA"],[13,"AJbbbbJA"]],"full":false}}
+{"protocol_version":8,"msg":"snapshot","frame":5409,"units":[],"sight":{"rows":[[12,"AAJJbbAA"],[13,"AJbbbbJA"]],"full":false}}
 ```
 
 Optional `sight`: coverage of the own alliance in the grid `hello.sight_grid`. `rows` contains `[row, text]` in ascending order; row 0 lies at the north edge (z = 0), column 0 at the west edge. (The example is shortened: a real row has `ceil(columns / 2)` characters.) Each character from `A–Z a–z 0–9 + /` stands for two cells: position in the alphabet = 8 × western cell + eastern cell; with an odd number of columns the last eastern cell is 0. Cell value (bits): 1 in sight, 2 detected by radar, 4 in our own jammer; measured at the cell centre on the ground (y = 0).
@@ -277,7 +279,7 @@ The bridge may drop to 5 snapshots per second from 200 units; the client does no
 #### Map features `features`
 
 ```json
-{"protocol_version":7,"msg":"snapshot","frame":5415,"units":[],"features":{"full":false,"add":[[812,"mbot_d",1350.0,2990.0,1.57,16]],"remove":[640]}}
+{"protocol_version":8,"msg":"snapshot","frame":5415,"units":[],"features":{"full":false,"add":[[812,"mbot_d",1350.0,2990.0,1.57,16]],"remove":[640]}}
 ```
 
 Optional `features` (new optional field, no version change): wrecks, and debris heaps this player can see, as differences. Source is `Spring.GetAllFeatures`; because the engine does not filter it for a widget with full view (spectator, eliminated player), the bridge then applies the engine rule for the own alliance itself (Gaia features always, all others only with `Spring.IsPosInLos` for `GetMyAllyTeamID()`; a non-Gaia feature that the game marks as always visible is not reported then, the engine has no getter for that mark). `add` entries are `[id, model, x, z, dir, size]`: engine feature id, model name of the feature definition in lower case without folder and suffix (key of `wrecks` in the asset manifest), position, `dir` as for units, footprint side in elmos. An entry with a known `id` replaces it. `remove` lists ids that no longer exist or are no longer visible. `full` `true` (first message per connection with this field): the client drops its features first. Only features whose model name contains `dead`, `wreck`, `debris` or `heap` or ends in `_d` are reported (trees, rocks, geothermal vents and features without a model are not, and do not count against the limit). At most one report per 0.5 s, only on change (the first one always), at most 200 `add` entries each (the rest follows with the next snapshot) and 4000 features at once. A snapshot without `features` means: unchanged.
@@ -291,17 +293,19 @@ Optional `features` (new optional field, no version change): wrecks, and debris 
 ### `events`
 
 ```json
-{"protocol_version":7,"msg":"events","frame":5402,"events":[{"k":"muzzle","pos":[1200.0,60.0,3100.0],"weapon":"shieldraid_laser","unit":312},{"k":"impact","pos":[1350.0,48.0,2990.0],"weapon":"shieldraid_laser"}],"dropped":0}
+{"protocol_version":8,"msg":"events","frame":5402,"events":[{"k":"muzzle","pos":[1200.0,60.0,3100.0],"weapon":"shieldraid_laser","unit":312},{"k":"impact","pos":[1350.0,48.0,2990.0],"weapon":"shieldraid_laser"}],"dropped":0}
 ```
 
 Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not delivered later. Not every weapon triggers events [open].
+
+`damaged` (optional): units of the own team of the bridge that took damage since the previous message, what the Zero-K widgets learn from `UnitDamaged`: `{"unit":312,"def":"shieldraid","pos":[1200.0,60.0,3100.0],"damage":42.5,"hp":0.8}`. One entry per unit with its largest damage and its latest type, position and health fraction `hp` (optional); at most 64 entries, a commander displaces another unit. Paralysis counts as damage. Nothing about the attacker. Never sent for spectators (they have no own team). A message may carry only `damaged` with an empty `events` list.
 
 ### `command_descs`
 
 Command and state catalog of the mirrored selection from the engine (`GetUnitCmdDescs` per unit) including the widget-own buttons from `widgetHandler.customCommands`. The bridge sends it as an answer to `select`, checks it afterwards every 0.5 s and sends only on change. Without a selected own unit, `commands` is empty.
 
 ```json
-{"protocol_version":7,"msg":"command_descs","frame":5400,"units":[101],"commands":[{"id":34220,"name":"Priority","action":"priority","type":"icon_mode","tooltip":"Priority","hidden":false,"disabled":false,"source":"unit","units":[101],"states":["Low Priority","Normal Priority","High Priority"],"value":1,"mixed":false},{"id":10001,"name":"Retreat Zone","action":"sethaven","type":"icon_map","tooltip":"Retreat Zone","hidden":false,"disabled":false,"source":"widget","units":[101]}]}
+{"protocol_version":8,"msg":"command_descs","frame":5400,"units":[101],"commands":[{"id":34220,"name":"Priority","action":"priority","type":"icon_mode","tooltip":"Priority","hidden":false,"disabled":false,"source":"unit","units":[101],"states":["Low Priority","Normal Priority","High Priority"],"value":1,"mixed":false},{"id":10001,"name":"Retreat Zone","action":"sethaven","type":"icon_map","tooltip":"Retreat Zone","hidden":false,"disabled":false,"source":"widget","units":[101]}]}
 ```
 
 Required: `frame`, `units` (mirrored own units), `commands`. Per command:
@@ -337,7 +341,7 @@ At most 128 commands per message. Texts come from the game; the client treats th
 | `widget` | `offered` | a widget took over the command in `CommandNotify`; it was offered for this many units. Which of them received anything, whether any at all and when, is unknown. Example: `cmd_mex_placement.lua` takes over a mex even when no place is buildable (for example on an earlier seen enemy mex out of sight); the display client discards its target if nothing is created there, it is older than 20 s and the unit stands still |
 
 ```json
-{"protocol_version":7,"msg":"status","text":"accepted","command_id":"g1764180000-8","frame":5400,"via":"engine","units":1,"pos":[1888.0,80.5,2240.0]}
+{"protocol_version":8,"msg":"status","text":"accepted","command_id":"g1764180000-8","frame":5400,"via":"engine","units":1,"pos":[1888.0,80.5,2240.0]}
 ```
 
 `error`: `code`, `text`; opt. `command_id`, if it refers to a command.
@@ -345,10 +349,25 @@ At most 128 commands per message. Texts come from the game; the client treats th
 ### `chat`
 
 ```json
-{"protocol_version":7,"msg":"chat","frame":900,"kind":"allies","name":"Player","spectator":false,"text":"attack the north spot"}
+{"protocol_version":8,"msg":"chat","frame":900,"kind":"allies","name":"Player","spectator":false,"text":"attack the north spot"}
 ```
 
 One line of the Zero-K console (`widget:AddConsoleMessage`, after mute and ignore of the game). `kind`: `all`, `allies`, `spectators`, `private` (whisper), `host` (autohost), `game` (game events) or `console` (other engine output). `name` and `spectator` only for lines with a sender; for sent whispers `text` names the receiver and `name` is missing. `text` is one line of plain text of at most 256 bytes, without colour codes and control characters; it is data of other players, never markup. Not sent: map points and labels, the lines the Zero-K console hides, the bridge's own log lines. No history: only lines while connected, and lines are dropped while the send buffer is full.
+
+### `players`
+
+Sent after connecting and then on every change, looked at once a second: one row per player that is not a spectator and one per non-Gaia team without such a player (AI, or gone); no row for a team left empty because its player joined a squad. `players`: list of rows with `player` (player ID, -1 for a row without a player), `team`, `ally_team`, `name` (foreign text, at most 64 bytes), `ai`, `me`, `leader` (leads its team), `state` (`""`, `dead`, `waiting`, `lagging` from 2 s ping, `afk`), `actions`; only for rows with a player opt. `ping` (milliseconds, steps of 10), `cpu` (percent, steps of 5) and `invite` (seconds left of an invitation from this player). `actions` lists what `share` accepts for the row now; it is empty for spectators, outside a running match, for enemies and for dead rows.
+
+| Row | `actions` |
+| --- | --- |
+| own, not leader, squad of two or more, mod option `sharemode` `invite` | `leave` |
+| other player of the own team, this player leads, `sharemode` `invite` | `kick` |
+| allied AI team | `units`, `metal`, `energy` |
+| leader of another allied team | `units`, `metal`, `energy`; unless `sharemode` is `none` also `invite`, or `accept` while an invitation from this player is open |
+
+```json
+{"protocol_version":8,"msg":"players","players":[{"player":0,"team":0,"ally_team":0,"name":"tbtest","ai":false,"me":true,"leader":true,"state":"","actions":[],"ping":40,"cpu":20},{"player":-1,"team":1,"ally_team":0,"name":"CAI","ai":true,"me":false,"leader":false,"state":"","actions":["units","metal","energy"]}]}
+```
 
 ## Message client to bridge: `command`
 
@@ -382,16 +401,16 @@ Two commands have no button and are accepted by `cmd` although no unit lists the
 * `38825` (Zero-K wanted speed, speed cap of a group): for all own units in `units`; `params` is empty or `[value]` (more values: `bad_param`). Empty `params` with `ctrl` true: the bridge caps the units to the slowest of them (UnitDef speed times the rules parameter `totalMoveSpeedChange`, ignoring immobile units; 99999 if none moves); empty `params` without `ctrl`: the cap is cleared (`-1`). `more` true: the units are collected and nothing is given yet; the next message without `more` gives one value to all collected units, so groups above 256 units get a common speed. The order takes the usual command path (selection mirrored, `CommandNotify` first); the engine's return value is ignored because the game rules consume the command. Answer: `status` with `via` `engine` and `units` = own units of this message.
 
 ```json
-{"protocol_version":7,"msg":"command","id":"g1764180000-7","seq":7,"type":"attack","units":[312,313,318],"target_unit":205}
-{"protocol_version":7,"msg":"command","id":"g1764180000-8","seq":8,"type":"build","units":[101],"def":"staticmex","target":[1890.0,80.5,2240.0],"facing":0,"queue":true}
-{"protocol_version":7,"msg":"command","id":"g1764180000-9","seq":9,"type":"factory","units":[140],"def":"shieldraid","count":5}
-{"protocol_version":7,"msg":"command","id":"g1764180000-11","seq":11,"type":"cmd","units":[101],"cmd":34220,"params":[2]}
+{"protocol_version":8,"msg":"command","id":"g1764180000-7","seq":7,"type":"attack","units":[312,313,318],"target_unit":205}
+{"protocol_version":8,"msg":"command","id":"g1764180000-8","seq":8,"type":"build","units":[101],"def":"staticmex","target":[1890.0,80.5,2240.0],"facing":0,"queue":true}
+{"protocol_version":8,"msg":"command","id":"g1764180000-9","seq":9,"type":"factory","units":[140],"def":"shieldraid","count":5}
+{"protocol_version":8,"msg":"command","id":"g1764180000-11","seq":11,"type":"cmd","units":[101],"cmd":34220,"params":[2]}
 ```
 
 ## Message client to bridge: `select`
 
 ```json
-{"protocol_version":7,"msg":"select","units":[101,140]}
+{"protocol_version":8,"msg":"select","units":[101,140]}
 ```
 
 `units`: 0 to 256 distinct integers from 0, the complete selection of the client. The bridge mirrors the own living units from it into the engine selection (it skips others) and answers with `command_descs`. `select` has neither `id` nor `seq`; errors (`bad_units`, `not_running` for spectators) come without `command_id` and leave the previous mirroring in place. Widgets may change the selection in the process (e.g. a rank filter); the bridge then sets it again. Zero-K's rank filter is therefore applied by the client itself before it sends `select`.
@@ -399,7 +418,7 @@ Two commands have no button and are accepted by `cmd` although no unit lists the
 ## Message client to bridge: `group`
 
 ```json
-{"protocol_version":7,"msg":"group","units":[101,140],"group":1,"add":false}
+{"protocol_version":8,"msg":"group","units":[101,140],"group":1,"add":false}
 ```
 
 Manages the control groups of the engine (`Spring.SetUnitGroup`); they remain the only state, Zero-K widgets also change them (`unit_start_state.lua`: factory group only with the ZK option «Inherit Factory Control Group»; a conversion keeps the group). `group`: integer from -1 to 9. `add`: bool. `units`: up to 256 distinct integers from 0; empty only for `group` from 0 with `add` = `false`. Effect on the own living units from `units`; the bridge skips others:
@@ -415,7 +434,7 @@ A unit is in at most one group. Neither `id` nor `seq`. An accepted line gets no
 ## Message client to bridge: `commander`
 
 ```json
-{"protocol_version":7,"msg":"commander","commander":"dyntrainer_recon"}
+{"protocol_version":8,"msg":"commander","commander":"dyntrainer_recon"}
 ```
 
 Chooses the commander of the own player; `commander` is an `id` from `commanders.options`. The bridge sends, like the Zero-K widget, the message `customcomm:<id>` to the game rules (`SendLuaRulesMsg`, effective only for the sender) and the chat line `I choose: <name>!` to the allies. Neither `id` nor `seq`. An accepted choice gets no answer of its own: it is confirmed as soon as `commanders.chosen` names it. Choosing again is allowed as long as the choice is open. Errors: `no_choice` (choice not open, spectator), `bad_commander` (no offered `id`).
@@ -423,7 +442,7 @@ Chooses the commander of the own player; `commander` is an `id` from `commanders
 ## Message client to bridge: `startpos`
 
 ```json
-{"protocol_version":7,"msg":"startpos","target":[900.0,0.0,1100.0]}
+{"protocol_version":8,"msg":"startpos","target":[900.0,0.0,1100.0]}
 ```
 
 Sets the start position of the own team. `target`: three finite numbers, x and z within the map; y is replaced by the bridge with the terrain height. The bridge passes the position to the engine with `Spring.RequestStartPosition(x, y, z, false)`. Neither `id` nor `seq`. An accepted line gets no answer of its own: it is confirmed as soon as `startbox.chosen` names it. If it lies outside the start area, the game rules discard it without answer, `chosen` then stays unchanged. Choosing again is allowed as long as the choice is open; sending the same position several times changes nothing. Errors: `no_choice` (choice not open), `bad_target`.
@@ -431,7 +450,7 @@ Sets the start position of the own team. `target`: three finite numbers, x and z
 ## Message client to bridge: `pause`
 
 ```json
-{"protocol_version":7,"msg":"pause","paused":true}
+{"protocol_version":8,"msg":"pause","paused":true}
 ```
 
 Pauses the game (`true`) or lets it continue (`false`), like the pause key in the Zero-K window (`Spring.SendCommands("pause 1"` resp. `"pause 0")`). The value is absolute: sending the same value repeatedly changes nothing. Neither `id` nor `seq`. An accepted line gets no answer of its own: it is confirmed as soon as `game.paused` names the value; this also applies to a pause that others triggered. If the game server rejects it, `game.paused` stays unchanged. Only with `phase` = `running` and not as a spectator, otherwise `not_running`; if `paused` is not a bool, `bad_param`. During the pause the bridge keeps reporting and accepts commands.
@@ -439,15 +458,23 @@ Pauses the game (`true`) or lets it continue (`false`), like the pause key in th
 ## Message client to bridge: `say`
 
 ```json
-{"protocol_version":7,"msg":"say","channel":"allies","text":"attack the north spot"}
+{"protocol_version":8,"msg":"say","channel":"allies","text":"attack the north spot"}
 ```
 
 A chat line to everyone (`channel` = `all`) or to the allies (`allies`; the engine sends the line of a spectator to the spectators). Allowed in every phase and for spectators. Neither `id` nor `seq`. An accepted line gets no answer of its own: it comes back as `chat` when the engine reports it (the mock answers with that line at once). The bridge does not trust `text`: it removes colour codes, replaces control characters, line separators and direction overrides with spaces, cuts it between characters to 127 bytes (the engine cuts there, also inside a character), drops leading `/` and spaces (no engine command) and, for `all`, separates a leading `a:` or `s:` (the engine would change the recipients). The engine drops everything from `//` on in a command, so the bridge puts U+200B (3 bytes) between two adjacent slashes; if the text then exceeds 127 bytes it is rejected instead of cut. In `chat` texts the bridge removes U+200B between two slashes again; other receivers see the same text but keep the invisible character. Then it runs `Spring.SendCommands("say <text>")` resp. `"say a:<text>"`. Send non-ASCII characters as raw UTF-8: the decoder of the bridge turns `\u` escapes above ASCII into `?`. Errors: `bad_param` (`channel` unknown, `text` not a string, nothing left to say or too long with the characters inside `//`).
 
+## Message client to bridge: `share`
+
+`action` (one of the values of `players.actions`), `team` and `player` of the row it comes from; `amount` (integer 1 to 10000000) for `metal` and `energy`, of which at most the stored amount is given; `units` (1 to 256 distinct own living units) for `units`. Neither `id` nor `seq`, no answer of its own: the effect shows in the following `snapshot` and `players` messages. The bridge builds the rows again and accepts only an action the row offers then. `units` selects exactly these units in the engine, gives them only if the engine selection matches, and takes them out of the mirrored selection. Units and resources go through `Spring.ShareResources`, squad control through the lines `sharemode invite|accept|kick <player ID>` and `sharemode unmerge` to the gadget `game_share_mode.lua`, which decides; free text of the client never enters a command. The bridge writes the notes of Zero-K to the allies chat (names cleaned like `say`). Errors: `not_running` (spectator or no running match), `bad_units`, `bad_param` (unknown action, wrong values, action not offered, nothing to give); rejected lines change nothing.
+
+```json
+{"protocol_version":8,"msg":"share","action":"metal","team":1,"player":-1,"amount":100}
+```
+
 ## Message client to bridge: `afk`
 
 ```json
-{"protocol_version":7,"msg":"afk"}
+{"protocol_version":8,"msg":"afk"}
 ```
 
 Life sign for the Zero-K lag monitor: the engine does not see inputs in the display client; without a message the player counts as absent after 38 game seconds (`game_lagmonitor.lua`, PlayerRulesParam `lagmonitor_lagging`; only if the match uses absence detection). The bridge sends for this, like `api_lag_monitor.lua`, `Spring.SendLuaRulesMsg("AFK" .. Spring.GetGameSeconds())`, at most once per game second. Neither `id` nor `seq`, no answer and no error, also before the match starts, during the pause and as a spectator.
@@ -499,8 +526,8 @@ Check order; the first applicable code applies:
 | Code | Reason |
 | --- | --- |
 | `bad_json` | line is not a JSON object |
-| `bad_version` | `protocol_version` is not 7 |
-| `bad_message` | `msg` is not a message type of the client (`command`, `select`, `group`, `commander`, `startpos`, `pause`, `say`, `afk`) |
+| `bad_version` | `protocol_version` is not 8 |
+| `bad_message` | `msg` is not a message type of the client (`command`, `select`, `group`, `commander`, `startpos`, `pause`, `say`, `share`, `afk`) |
 | `no_choice` | `commander`, `startpos`: choice not open (match running, placed, replay, spectator, nothing offered resp. the match requires no start position) |
 | `bad_commander` | `commander` missing or not an offered `id` |
 | `bad_id` | `id` missing or invalid |

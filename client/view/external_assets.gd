@@ -16,6 +16,7 @@ const MAX_PNG := 257 * 1024 * 1024
 const MAX_GLTF := 4 * 1024 * 1024
 const MAX_ICON := 512 * 1024  # same limit as tools/zk_assets/icons.py
 const MAX_ICON_SIDE := 512
+const MAX_SOUND := 2 * 1024 * 1024  # same limit as tools/zk_assets/sounds.py
 const PNG_MAGIC: PackedByteArray = [137, 80, 78, 71, 13, 10, 26, 10]
 
 var root := ""
@@ -23,6 +24,7 @@ var manifest := {}
 var scenes := {}    # defid -> Node3D (Vorlage, wird dupliziert)
 var textures := {}  # Pfad -> Texture2D
 var icons := {}     # [group, name] -> Texture2D or null (failures too: tiles ask every frame)
+var sounds := {}    # name -> AudioStreamWAV or null
 
 # Die Modellvorlagen sind Knoten ausserhalb des Baums: ohne free() blieben sie samt Netzen im Speicher.
 func _notification(what: int) -> void:
@@ -33,6 +35,7 @@ func _notification(what: int) -> void:
 		scenes.clear()
 		textures.clear()
 		icons.clear()
+		sounds.clear()
 
 static func open(path: String, disabled: bool) -> RefCounted:
 	var a = load("res://view/external_assets.gd").new()
@@ -178,6 +181,69 @@ func _load_icon(group: String, name: String) -> Texture2D:
 		return null
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
+
+## Reply sound by its name (manifest.json "sounds".files), null without mapping or usable file.
+func sound(name: String) -> AudioStream:
+	if not sounds.has(name):
+		sounds[name] = _load_sound(name)
+	return sounds[name]
+
+## {"select"|"ok"|"build"|"underattack": [sound name, volume]} of a unit type, {} if unknown. Commanders that
+## are only created in game share the entry "commander".
+func unit_sounds(defid: String, commander := false) -> Dictionary:
+	var m = manifest.get("sounds")
+	if not m is Dictionary:
+		return {}
+	var entry = m.get("units", {}).get(defid) if m.get("units") is Dictionary else null
+	if entry == null and commander:
+		entry = m.get("commander")
+	var out := {}
+	if entry is Dictionary:
+		for kind in ["select", "ok", "build", "underattack"]:
+			var v = entry.get(kind)
+			if v is Array and v.size() == 2 and v[0] is String and _num(v[1]) and v[1] >= 0 and v[1] <= 8:
+				out[kind] = [v[0], float(v[1])]
+	return out
+
+func _load_sound(name: String) -> AudioStream:
+	var m = manifest.get("sounds")
+	if not m is Dictionary or not m.get("files") is Dictionary:
+		return null
+	var file = m["files"].get(name)
+	if not file is String or not (file as String).to_lower().ends_with(".wav"):
+		return null
+	var path := _path(m, file)
+	if path == "":
+		return null
+	var bytes := _read_bytes(path, MAX_SOUND)
+	var stream: AudioStreamWAV = AudioStreamWAV.load_from_buffer(bytes) if _wav_fits(bytes) else null
+	if stream == null:
+		push_warning("Assets: sound missing or rejected: " + path)
+	return stream
+
+# Checked before decoding: RIFF WAVE with uncompressed PCM, one or two channels, 8 or 16 bit, and chunks that
+# stay inside the file (the same rule as tools/zk_assets/sounds.py).
+static func _wav_fits(bytes: PackedByteArray) -> bool:
+	if bytes.size() < 44 or bytes.slice(0, 4).get_string_from_ascii() != "RIFF" \
+			or bytes.slice(8, 12).get_string_from_ascii() != "WAVE":
+		return false
+	var at := 12
+	var format := false
+	while at + 8 <= bytes.size():
+		var tag := bytes.slice(at, at + 4).get_string_from_ascii()
+		var size := bytes.decode_u32(at + 4)
+		if size > bytes.size() - at - 8:
+			return false
+		if tag == "fmt ":
+			if size < 16 or bytes.decode_u16(at + 8) != 1 or not bytes.decode_u16(at + 10) in [1, 2] \
+					or bytes.decode_u32(at + 12) < 1000 or bytes.decode_u32(at + 12) > 192000 \
+					or not bytes.decode_u16(at + 22) in [8, 16]:
+				return false
+			format = true
+		elif tag == "data":
+			return format and size > 0
+		at += 8 + size + (size & 1)
+	return false
 
 # The sides are in the header: checked before decoding, else a small PNG can claim any amount of memory.
 static func _load_png(path: String, limit: int, max_side: int) -> Image:

@@ -116,6 +116,8 @@ for _evidence, _rows in {
     "Test: tests/test_selection.py::test_auto_group": "G2-007",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_chat.py::test_widget": "G7-008",
+    "Test: tests/test_share.py::test_widgets": "G7-007",
+    "Test: tests/test_share.py::test_bridge": "G7-010",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
     "Code: client/widgets/orders/state_tile.gd::_draw":
@@ -249,6 +251,9 @@ for _evidence, _rows in {
     "Test: tests/test_unit_status.py::test_icon_row": "G6-004",
     "Test: tests/test_unit_status.py::test_rank_icons": "G6-005",
     "Test: tests/test_unit_status.py::test_state_icons": "G6-006",
+    "Test: tests/test_warnings.py::test_attack_warning": "G8-009",
+    "Test: tests/test_warnings.py::test_nuke_warning": "G8-002",
+    "Test: tests/test_warnings.py::test_noises": "G8-006",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 
@@ -262,7 +267,7 @@ APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/
 APPROVED = ids("G9", "17-34 37")
 
 # Rows the inventory proposes to drop (or to ask about) without a user decision.
-ASKED = ids("G0", "99-103") | ids("G1", "93-96") | {"G4-016", "G6-025", "G8-005", "G8-006", "G8-008", "G8-010"}
+ASKED = ids("G0", "99-103") | ids("G1", "93-96") | {"G4-016", "G6-025", "G8-005", "G8-008", "G8-010"}
 
 
 def read(path):

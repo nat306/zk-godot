@@ -33,6 +33,13 @@ func command_icon(action: String, value := -1, count := 0) -> Texture2D:
 func rank_icon(file: String) -> Texture2D:
 	return assets.icon("ranks", file) if assets != null else null
 
+## Reply sounds of a unit type and one of them, from the foreign assets; {} and null without.
+func unit_sounds(def: String, commander: bool) -> Dictionary:
+	return assets.unit_sounds(def, commander) if assets != null else {}
+
+func sound(name: String) -> AudioStream:
+	return assets.sound(name) if assets != null else null
+
 func clear() -> void:
 	for view in cache.values():
 		view.queue_free()

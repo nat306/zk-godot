@@ -18,14 +18,14 @@ export LC_ALL
 umask 077
 
 # --- feste Orte und gebundener Stand ---
-# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 0478f217c00bc8399ea663e29cc53e5258bd2db9,
+# MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 9efbe2ed90c51d2381a71d66a4a460fb12fbc9cc,
 # Protokoll v7), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
 # aus launcher/macos/paket.py.
 # CONTENT_SUM: SHA-256 of content.json beside this file (launcher/content.json of the commit of this file).
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
-PAKET_SUM=ee2864ba37f78f07ff7d195a46d3638238f03cb43ad7d857bbf81f11fdaa2444
+PAKET_SUM=b90a86c83daceca867817b862452c6be2a1179614d9daf27485ff20270b6fa68
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
 CONTENT_SUM=cba8b6e564e5c7466c8544911ecb000edea878e3783ea6c19d676aaaef001a22
 GODOT_TEAM=6K46PWY5DM
@@ -537,8 +537,8 @@ say "Pruefsumme dieser Startdatei: $(cat "$LOG/startdatei.sha256")"
 : > "$LOG/marke" || die "Protokoll nicht beschreibbar."
 
 # Asset-Ordner fuer das 3D-Fenster bei jedem Start neu: unveraenderte Daten aus dem Testaufbau, Asset-Liste
-# aus dem Programmordner. daten.sha256 bindet die kopierten Daten. Build pictures, command icons and ground
-# textures come from the program folder (bound by PAKET_SUM, checked above); the installed test setup lacks them.
+# aus dem Programmordner. daten.sha256 bindet die kopierten Daten. Build pictures, command icons, ground
+# textures and unit sounds come from the program folder (bound by PAKET_SUM, checked above); the installed test setup lacks them.
 say "Stelle die Grafikdaten zusammen ..."
 rm -rf "$OWN/stand" && mkdir -p "$STAND" \
   && cp -R "$SHARE/assets-extern/abgeleitet" "$SHARE/assets-extern/original" "$STAND/" \

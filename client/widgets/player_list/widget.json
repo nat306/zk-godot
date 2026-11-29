@@ -1,0 +1,16 @@
+{
+	"id": "player_list",
+	"api": 1,
+	"platz": "player_list",
+	"ebene": 12,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "folded", "typ": "bool", "standard": false, "pfad": "Interface/Player list", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_crudeplayerlist.lua"],
+		"version": "v1.14.10.3"
+	}
+}
