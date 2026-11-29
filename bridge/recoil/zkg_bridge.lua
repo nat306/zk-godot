@@ -50,7 +50,7 @@ local SAMPLE_BUDGET = 0.001           -- Sekunden Abtastzeit je Update: Sensoren
 local SENSOR_BUDGET = 0.0002          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
 local SENSOR_INTERVAL = 1.0           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
 local SENSOR_REPORT = 10              -- Messzeile ins infolog nach so vielen Runden je Verbindung
--- Grouped in tables: Lua allows at most 200 locals in the main chunk (tests/test_bridge_limits.py counts them).
+-- Grouped in tables: Lua allows at most 200 locals in the main chunk (tests/test_lua_load.py compiles the file).
 local SIGHT_GRID = {
   MIN_CELL = 64,   -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
   MAX_CELLS = 128, -- bei dem keine Achse mehr Zellen hat
