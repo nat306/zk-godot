@@ -3,6 +3,7 @@ extends RefCounted
 # Liegt der Ordner nicht vor oder ist er fehlerhaft, liefern alle Abfragen leer (Platzhalter greifen).
 # Inhalte gelten als fremde Daten: Typen, Groessen und Pfade werden geprueft, Pfade bleiben im Ordner.
 
+const TexturePack := preload("res://view/texture_pack.gd")
 const MAX_MANIFEST := 1024 * 1024
 const MAX_HEIGHTS_SIDE := 4097
 # Colour texture, both as in tools/zk_assets/maps.py: 16384 pixels per side (a 32x32 map) is the largest texture of
@@ -91,7 +92,8 @@ func heights(m: Dictionary) -> PackedFloat32Array:
 		out[i] = lo + bytes.decode_u16(i * 2) * scale
 	return out
 
-func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
+## "packed" keeps the texture block compressed in memory (view/texture_pack.gd); for model textures.
+func texture(m: Dictionary, key: String, mipmaps := true, packed := false) -> Texture2D:
 	var path := _path(m, m.get(key))
 	if path == "":
 		return null
@@ -112,6 +114,8 @@ func texture(m: Dictionary, key: String, mipmaps := true) -> Texture2D:
 		return null
 	if mipmaps and not image.has_mipmaps() and not image.is_compressed():
 		image.generate_mipmaps()
+	if packed:
+		TexturePack.pack(image, TexturePack.source_of(key))
 	var tex := ImageTexture.create_from_image(image)
 	textures[path] = tex
 	return tex

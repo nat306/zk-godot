@@ -5,8 +5,11 @@ extends RefCounted
 # Without the files the terrain keeps the procedural shader (terrain.gdshader) and a warning says why.
 
 const LAYERS := ["Ground054", "Gravel022", "Rock023", "Rock029"]  # dust, gravel, bedrock, cliff
-const MAPS := {"layer_albedo": ["Color", Image.FORMAT_RGB8], "layer_normal": ["NormalGL", Image.FORMAT_RGB8],
-	"layer_height": ["Displacement", Image.FORMAT_R8]}
+const TexturePack := preload("res://view/texture_pack.gd")
+# Per shader parameter: file, format after loading, kind of data for the block compression.
+const MAPS := {"layer_albedo": ["Color", Image.FORMAT_RGB8, Image.COMPRESS_SOURCE_SRGB],
+	"layer_normal": ["NormalGL", Image.FORMAT_RGB8, Image.COMPRESS_SOURCE_NORMAL],
+	"layer_height": ["Displacement", Image.FORMAT_R8, Image.COMPRESS_SOURCE_GENERIC]}
 const SIDE := 1024
 const MAX_BYTES := 8 * 1024 * 1024
 # Art direction, per layer in the order of LAYERS: tint on top of the ground colour that the shader derives from
@@ -36,6 +39,7 @@ static func textures(root: String) -> Dictionary:
 				means.append(_linear_mean(image))
 			image.generate_mipmaps()
 			images.append(image)
+		TexturePack.pack_layers(images, MAPS[key][2])
 		var array := Texture2DArray.new()
 		if array.create_from_images(images) != OK:
 			return {}

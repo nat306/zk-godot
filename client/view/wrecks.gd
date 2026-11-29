@@ -171,9 +171,9 @@ func _material(info: Dictionary) -> Material:
 	if not materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = SHADER
-		m.set_shader_parameter("color_tex", assets.texture(info, "color"))
+		m.set_shader_parameter("color_tex", assets.texture(info, "color", true, true))
 		if info.has("other"):
-			m.set_shader_parameter("other_tex", assets.texture(info, "other"))
+			m.set_shader_parameter("other_tex", assets.texture(info, "other", true, true))
 		m.set_shader_parameter("cooling", COOLING)
 		m.set_shader_parameter("now", clock)
 		materials[key] = m
