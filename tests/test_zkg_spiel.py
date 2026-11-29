@@ -383,28 +383,38 @@ class Base(unittest.TestCase):
         self.enginefiles["engine.sha256"] = paket.liste(self.enginefiles)
         for rel, data in self.enginefiles.items():
             write(self.engine + "/" + rel, data.decode(), 0o700 if rel == "spring-headless" else 0o600)
-        self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
         self.match = {"game": {"name": "Zero-K v1.14.10.3", "archive": "packages/game.sdp", "sha256": self.index},
                       "map": {"name": "Red Comet", "archive": "maps/red_comet.sd7",
                               "sha256": hashlib.sha256(b"karte").hexdigest()},
                       "engine": {"version": "2026.07.04"}}
         self.packed = self.hier + "/content.json"
-        self.save_match()
+        self.save_match(bind=False)
+        self.install_copy(self.script, sha(self.share + "/zkg-manifest.sha256"))
         self.fake("uchg", self.hier, self.script, self.prog, self.engine, self.packed)
 
-    def save_match(self, text=None, path=None):
+    def save_match(self, text=None, path=None, bind=True):
+        """Writes a match file. bind: the start file binds the packaged one, as if built with it."""
         path = path or self.packed
         if os.path.lexists(path):
             os.chmod(path, 0o600)
         write(path, json.dumps(self.match) if text is None else text, 0o400)
+        if bind and path == self.packed:
+            with open(self.script) as f:
+                start, n = re.subn(r"(?m)^CONTENT_SUM=.*$", "CONTENT_SUM=" + sha(path), f.read())
+            self.assertEqual(n, 1)
+            os.chmod(self.script, 0o700)
+            write(self.script, start, 0o500)
 
     def install_copy(self, dest, manifest_sum):
         with open(START) as f:
             text = f.read()
+        # without a game folder (setup tests) the package will hold the test values
+        match_sum = (sha(self.packed) if os.path.exists(self.packed)
+                     else hashlib.sha256(json.dumps(self.match).encode()).hexdigest())
         subst = {"PATH": self.T + "/bin:/usr/bin:/bin:/usr/sbin:/sbin", "SHARE": self.share, "APP": self.app,
                  "MANIFEST_SUM": manifest_sum, "PAKET_SUM": hashlib.sha256(self.programm["paket.sha256"]).hexdigest(),
                  "ENGINE_SUM": hashlib.sha256(self.enginefiles["engine.sha256"]).hexdigest(),
-                 "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3, "GEDULD": 3}
+                 "CONTENT_SUM": match_sum, "PORT": self.port, "HOSTPORT": 8452, "WARTE": 6, "NACHLAUF": 3, "GEDULD": 3}
         for k, v in subst.items():
             text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
             self.assertEqual(n, 1, k)
@@ -1409,18 +1419,43 @@ class Partie(Base):
         self.assertEqual(os.listdir(maps), ["other-map_v2.sdz"])
         self.assertEqual(sha(maps + "/other-map_v2.sdz"), self.match["map"]["sha256"])
 
-    def test_file_in_the_game_folder_comes_first(self):
-        packed = json.dumps(self.match)
-        self.other_match()
-        self.save_match(packed)
+    def test_file_in_the_game_folder_has_no_effect(self):
+        # a complete, valid other match whose files are installed, writable for everyone
+        write(self.zk + "/maps/planted.sd7", "planted map")
+        shutil.copyfile(self.zk + "/packages/game.sdp", self.zk + "/packages/planted.sdp")
+        planted = {"game": {"name": "Planted Game", "archive": "packages/planted.sdp", "sha256": self.index},
+                   "map": {"name": "Planted Map", "archive": "maps/planted.sd7",
+                           "sha256": hashlib.sha256(b"planted map").hexdigest()},
+                   "engine": self.match["engine"]}
         own = self.daten + "/match.json"
-        self.save_match(path=own)
+        write(own, json.dumps(planted), 0o666)
         out, script = self.played()
-        self.assertIn("Match file: " + own, out)
-        self.assertIn("  MapName=Other_Map v2+;\n", script)
+        self.assertIn("Match file: " + self.packed, out)
+        self.assertNotIn("Planted", out)
+        self.assertIn("  GameType=Zero-K v1.14.10.3;\n  MapName=Red Comet;\n", script)
+        self.assertEqual(os.listdir(self.daten + "/zk-write/maps"), ["red_comet.sd7"])
         logs = self.daten + "/logs"
         with open("%s/%s/match.json" % (logs, os.listdir(logs)[0])) as f:
             self.assertEqual(json.load(f), self.match)
+
+    def test_broken_things_in_the_game_folder_have_no_effect(self):
+        own = self.daten + "/match.json"
+        write(own, "not json", 0o600)
+        self.assertIn("Match file: " + self.packed, self.played()[0])
+        os.remove(own)
+        os.mkdir(own, 0o700)
+        self.assertIn("Match file: " + self.packed, self.played()[0])
+
+    def test_changed_packed_file_is_refused(self):
+        good = json.dumps(self.match)
+        changed = dict(self.match, map=dict(self.match["map"], name="Other Map"))
+        for text in (json.dumps(changed), good + "\n"):
+            with self.subTest(text[-40:]):
+                self.save_match(text, bind=False)  # locked and protected as before
+                self.unusable("differs from the one this start file was built for")
+        self.save_match(good, bind=False)
+        self.fake("godot_mode", "closes")
+        self.assertEqual(self.run_start()[0], 0)
 
     def test_longest_name_is_accepted(self):
         self.match["map"]["name"] = "x" * 80
@@ -1448,14 +1483,8 @@ class Partie(Base):
                 self.match[what][key] = value
                 self.save_match()
                 self.unusable("cannot be used (check ended with code 1)", reason)
-        # a file in the game folder is never skipped in favour of the packed one
-        self.save_match(good)
-        for text in ("", "{}"):
-            with self.subTest(own=text):
-                self.save_match(text, self.daten + "/match.json")
-                self.unusable("daten/match.json cannot be used")
-        os.remove(self.daten + "/match.json")
-        os.mkdir(self.daten + "/match.json")
+        os.remove(self.packed)
+        os.mkdir(self.packed, 0o700)
         self.unusable("is not a file")
 
     def test_check_that_cannot_run_or_says_too_little_refuses(self):
@@ -1938,6 +1967,18 @@ class Paket(unittest.TestCase):
         paket.pruefe_inhalt(json.dumps(other).encode(), prog)
         with self.assertRaisesRegex(paket.Fehler, "content.json: expected"):
             paket.pruefe_inhalt(b"{}", prog)
+
+    def test_start_file_binds_the_committed_match_file(self):
+        with open(START) as f:
+            start = f.read()
+        self.assertEqual(paket.wert(start, "CONTENT_SUM"), sha(os.path.join(REPO, paket.CONTENT)))
+
+    def test_build_refuses_a_match_file_the_start_file_does_not_bind(self):
+        # the start file of HEAD, like the other build tests; a valid match file with another map name
+        self.committed(lambda m: m["map"].update(name="Other Map"))
+        with self.assertRaisesRegex(paket.Fehler, "binds another launcher/content.json; CONTENT_SUM=[0-9a-f]{64}$"):
+            paket.bauen(REPO, "HEAD", self.T + "/e", self.T + "/kein-archiv")
+        self.assertFalse(os.path.exists(self.T + "/e"))
 
     def test_build_checks_the_content_binding(self):
         echt = paket.pruefe_inhalt

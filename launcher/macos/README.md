@@ -78,17 +78,15 @@ If Zero-K or another engine is already running, the start aborts with a message.
 
 ## Match file
 
-Game, map and engine version are not written into the start file. It reads them at every start from a match file in the form of `launcher/content.json` (fields and allowed characters: `launcher/README.md`, "Match file"):
+Game, map and engine version are not written into the start file. It reads them at every start from one match file, `ZKG-Spiel/content.json` from the package (form of `launcher/content.json`; fields and allowed characters: `launcher/README.md`, "Match file"). The file is locked like the start file, and the start file holds its SHA-256 (`CONTENT_SUM`) because the lists `paket.sha256` and `engine.sha256` do not cover it. No other match file is read; in particular a `daten/match.json` has no effect.
 
-- `ZKG-Spiel/daten/match.json`, if there is such a file, for example one written for a single match;
-- otherwise `ZKG-Spiel/content.json` from the package (locked like the start file).
-
-The Terminal shows which one is used (`Match file:`), and a copy goes into the log folder. A file that cannot be used stops the start with `The match file ... cannot be used`; the packaged file is then not used instead of a broken `daten/match.json`. Remove that file to return to the packaged match.
+The Terminal shows the file (`Match file:`), and a copy goes into the log folder. A file that is not the one of the start file stops the start with `The match file ... differs`. Repeat the setup step then.
 
 - The map file is taken from the test setup or from a `maps` folder of Zero-K or its app; every copy found must have the checksum of the match file.
 - `engine.version` must be the version of the engine in the package (first line of `engine/SOURCE.txt`) and of Zero-K.app. The window mode uses the engine of the app and does not compare versions.
 - Not part of the match file: the places of Zero-K.app and the Zero-K data folder, opponent AI, faction (`Cybernetic`) and the widget setting for Zero-K. The 3D window has graphics only for the converted maps and units of the package; another game or map has not been tried with it.
-- Whoever can change the match file decides which content counts as expected. The checksum of the start file no longer covers these values; the packaged file is covered by the checksum of the package and the lock, `daten/match.json` by neither.
+- Whoever delivers the start file decides which content counts as expected: the start file binds the match file, and the setup block compares the checksums of start file and package.
+- The names are not checked against the archives. `Zero-K content OK: <game> ... and the map <map>` proves only that the files have the expected checksums; the names are copied from the match file. It does not show that the engine loads exactly these archives under these names.
 
 ## Zero-K content check
 
@@ -234,7 +232,7 @@ The engine in the folder `engine` is Recoil (Spring), free software under the GN
 Delivering a new version:
 
 1. If client, widget or asset list change: set `STAND` in `launcher/macos/paket.py` to the new commit, and in the start file update `PAKET_SUM` (`paket.py` prints the value) together with commit and protocol version in the comment above it. `paket.py` also puts the folders named in `ICONS` (build pictures, command icons, `legal.txt`) and `TEXTURES` (ground textures) into the package. An asset folder that the client newly reads below `original/` or `abgeleitet/` belongs into these lists; `python3 tests/test_zkg_spiel.py -k AssetList` fails for a missing one.
-   A new game version or map: change only `launcher/content.json` (for a single match: `daten/match.json` on the Mac). `paket.py` aborts if the file is not valid or the packaged map data holds another file of that map. A map that the package and test setup lack must lie in a `maps` folder of Zero-K, and the 3D window needs its converted graphics.
+   A new game version or map: change `launcher/content.json`, set `CONTENT_SUM` in the start file (`paket.py` prints the value) and check by hand that each `name` belongs to its archive. `paket.py` aborts if the file is not valid, the start file binds another one or the packaged map data holds another file of that map. A map that the package and test setup lack must lie in a `maps` folder of Zero-K, and the 3D window needs its converted graphics.
 2. Commit, then `python3 launcher/macos/paket.py <new folder> --engine <spring-headless-<version>-macos-arm64.tar.gz from ZKG-80> --installiert <folder branch/ from zkg-bundle.sh>`. The engine version comes from `content.json`. A new engine binary cannot come from that file alone: it needs its archive, `ENGINE_ARCHIV` in `paket.py`, `ENGINE_SUM` in the start file, `engine/SOURCE.txt` (first line names the version) and `engine.version` in `content.json`. The folder holds package, checksums, user block and this guide (`ANLEITUNG.md`).
 3. If a copy script sits next to the package, compare `sha256sum kopieren.sh` with the sum in the copy plan before the first call: `SHA256SUMS` covers neither script nor plan. Copy `zkg-spiel-paket.tar.gz` to `/Users/teambuild/zk-godot-test/start/` and read the checksum back there (copy plan; addition to ADR 0007 in ADR 0009, the user has agreed to this location).
 4. Send the user `nutzer-block.sh` in the chat, plus the section "Before you use it" word for word.
@@ -251,4 +249,4 @@ Checks during the first play test on the Mac (can only be settled there):
 - Commander and start position selection are verified only with the Linux engine without a window. If the game does not start after the click in the 3D window, tell the team.
 - Game menu: "Keep mouse in window" is off at the first start (unless a choice was stored) and the pointer moves smoothly. Only with the setting switched on: whether it releases the pointer on Cmd+Tab and grabs it again on return.
 
-The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed. The expected content is in the match file and needs no new start file.
+The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM`, the folder `engine` through `ENGINE_SUM` and the match file `content.json` through `CONTENT_SUM`. If any of them changes, a new start file is needed.

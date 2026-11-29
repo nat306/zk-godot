@@ -1,6 +1,6 @@
 #!/bin/bash -p
 # zkg-spiel: one game against a bot, started by double click in your own Mac account, without sudo (ZKG-57).
-# Game, map and engine version come from the match file: daten/match.json if present, else content.json (ZKG-167).
+# Game, map and engine version come from the match file content.json of the package, bound by CONTENT_SUM (ZKG-167).
 # Liest: Zero-K.app (Grunddaten, Gegner-KI) und Zero-K-Datenordner (Spiel), root-eigener Baum von zkg-gui (nur
 # Godot, Karte und Modelle, ZKG-15) und neben dieser Datei die Ordner "programm" (3D-Fenster, Widget,
 # Asset-Liste) und "engine" (vom Team gebaute Zero-K-Engine ohne Fenster, ZKG-80/131).
@@ -21,11 +21,13 @@ umask 077
 # MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 0368ce647eb677d2b70ab0f6d330a6d9ce5f23e7,
 # Protokoll v6), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
 # aus launcher/macos/paket.py.
+# CONTENT_SUM: SHA-256 of content.json beside this file (launcher/content.json of the commit of this file).
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
 PAKET_SUM=44b6328c863665f74ffac404bb03eaeb34db495adb88dd84c2cc2a66cdc58522
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
+CONTENT_SUM=ae87178a16ce796864e6531da7283c080f48bfb8337fde93db1e7b017f7babd0
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -130,7 +132,7 @@ SELBST=$HIER/$(basename "$0")
 OWN=$HIER/daten
 PROG=$HIER/programm
 ENGINE=$HIER/engine
-PACKED_MATCH=$HIER/content.json
+MATCH=$HIER/content.json
 HEADLESS=$ENGINE/spring-headless
 CLIENT=$PROG/client
 WIDGET=$PROG/bridge/recoil/zkg_bridge.lua
@@ -139,14 +141,14 @@ EINRICHTEN="Bitte den Einrichtungsschritt aus der Anleitung wiederholen."
 
 erlaubende_acl() { ls -lde "$@" 2>/dev/null | grep -Eq '^ *[0-9]+: .* allow '; }
 # Eigener, geschuetzter Ort: sonst koennte ein anderes Konto Datei oder Spielordner austauschen.
-for p in "$HIER" "$SELBST" "$OWN" "$PROG" "$ENGINE" "$PACKED_MATCH"; do
+for p in "$HIER" "$SELBST" "$OWN" "$PROG" "$ENGINE" "$MATCH"; do
   [ -e "$p" ] && [ ! -L "$p" ] || die "$p fehlt oder ist eine Verknuepfung. $EINRICHTEN"
   [ "$(stat -f %u "$p")" = "$ICH" ] || die "$p gehoert nicht dir. $EINRICHTEN"
   [ $(( 8#$(stat -f %Lp "$p") & 8#022 )) -eq 0 ] || die "$p ist fuer andere schreibbar. $EINRICHTEN"
   ls -lde "$p" >/dev/null 2>&1 || die "Rechte nicht lesbar: $p"
   if erlaubende_acl "$p"; then die "$p hat Zusatzrechte fuer andere Konten. $EINRICHTEN"; fi
 done
-for p in "$HIER" "$SELBST" "$PROG" "$ENGINE" "$PACKED_MATCH"; do
+for p in "$HIER" "$SELBST" "$PROG" "$ENGINE" "$MATCH"; do
   case ",$(stat -f %Sf "$p")," in *,uchg,*) ;; *) die "$p ist nicht gesperrt. $EINRICHTEN" ;; esac
 done
 # Einzige erlaubte Verknuepfungen (ZKG-75): fontconfig der Engine (belegt mit 2.18.3) legt in zk-write/fontcache
@@ -273,9 +275,11 @@ while ($text =~ /"(?:[^"\\]|\\.)*"(\s*:)?/g) { $strings++; $keys++ if defined $1
 bad("a key appears twice or a value is not a text") unless $keys == 10 && $strings == 17;
 print "$_\n" for "OK", @out, $engine->{version}, "END";
 '
-MATCH=$OWN/match.json
-if [ ! -e "$MATCH" ] && [ ! -L "$MATCH" ]; then MATCH=$PACKED_MATCH; fi
-[ -f "$MATCH" ] && [ ! -L "$MATCH" ] || die "The match file $MATCH is not a file."
+# Only the file of the package counts. paket.sha256 and engine.sha256 do not list it, so it is bound here.
+[ -f "$MATCH" ] || die "The match file $MATCH is not a file."
+ist=$(shasum -a 256 < "$MATCH" | cut -d' ' -f1)
+[ "$ist" = "$CONTENT_SUM" ] || die "The match file $MATCH differs from the one this start file was built for.
+Please repeat the setup step of the guide."
 werte=$(env -i PATH="$PATH" LC_ALL=C perl -e "$MATCH_PL" "$MATCH" 2>&1)
 mrc=$?
 { IFS= read -r ok; IFS= read -r SPIEL; IFS= read -r SPIEL_INDEX; IFS= read -r SPIEL_SUM; IFS= read -r KARTE_NAME

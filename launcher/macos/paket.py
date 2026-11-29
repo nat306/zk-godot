@@ -12,7 +12,7 @@ fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Gr
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
 Game, map and engine version are the ones of launcher/content.json of --rev. The build aborts if that file is not
-valid, if the packaged map data holds another file of that map, or if engine/SOURCE.txt names another engine version.
+valid, if the start file binds another one (CONTENT_SUM), if the packaged map data holds another file of that map, or if engine/SOURCE.txt names another engine version.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
 programm/ also holds the ground textures from STAND (TEXTURES).
@@ -220,6 +220,9 @@ def bauen(repo, rev, out, engine_archiv, installiert=None):
     if wert(start.decode(), "PAKET_SUM") != summe:
         raise Fehler("Startdatei bindet eine andere Dateiliste; PAKET_SUM=%s" % summe)
     pruefe_inhalt(quelle[CONTENT], prog)
+    inhalt_summe = sha(quelle[CONTENT])
+    if wert(start.decode(), "CONTENT_SUM") != inhalt_summe:
+        raise Fehler("the start file binds another %s; CONTENT_SUM=%s" % (CONTENT, inhalt_summe))
     eng = engine(repo, rev, engine_archiv)
     engine_summe = sha(eng["engine.sha256"])
     if wert(start.decode(), "ENGINE_SUM") != engine_summe:
@@ -237,7 +240,7 @@ def bauen(repo, rev, out, engine_archiv, installiert=None):
         os.chmod(os.path.join(out, n), 0o644)
     return {"rev": git(repo, "rev-parse", rev + "^{commit}").decode().strip(), "PAKET_SUM": summe,
             "startdatei": sha(start), "paket": sha(paket), "bytes": len(paket), "programmdateien": len(prog),
-            "ENGINE_SUM": engine_summe, "enginedateien": len(eng),
+            "ENGINE_SUM": engine_summe, "CONTENT_SUM": inhalt_summe, "enginedateien": len(eng),
             "daten_geprueft": geprueft}
 
 

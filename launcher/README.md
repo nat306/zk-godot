@@ -7,7 +7,7 @@ python3 -I launcher/content_check.py --expected launcher/content.json --engine <
     --data <data folder> [--data <write folder>] --game "Zero-K v1.14.10.3" --map "Red Comet"
 ```
 
-Name the write folder of the engine and every folder of its `SPRING_DATADIR`, and run the check with the environment the engine will get (`content_check.check(..., env=...)` from Python). Exit 0 prints `CONTENT OK` lines, exit 1 prints one `CONTENT REFUSED` line per reason, exit 2 is a wrong call. Used by `tests/join_run.py` (Linux). The macOS start file cannot rely on Python; it reads the same match file at every start and applies a port of its rules and a narrower port of the content check (`macos/README.md`, "Match file" and "Zero-K content check").
+Name the write folder of the engine and every folder of its `SPRING_DATADIR`, and run the check with the environment the engine will get (`content_check.check(..., env=...)` from Python). Exit 0 prints `CONTENT OK` lines, exit 1 prints one `CONTENT REFUSED` line per reason, exit 2 is a wrong call. Used by `tests/join_run.py` (Linux). The macOS start file cannot rely on Python; it reads the `content.json` of its package at every start (bound by a checksum in the start file) and applies a port of its rules and a narrower port of the content check (`macos/README.md`, "Match file" and "Zero-K content check").
 
 ## Folders the engine adds itself
 
@@ -33,9 +33,11 @@ The values reach file paths and start scripts, so the file is checked strictly, 
 | --- | --- |
 | file | at most 64 KiB, printable ASCII, tabs and line ends; exactly the keys shown, none twice, every value a text |
 | `name` | 1 to 80 of `A-Z a-z 0-9`, space and `. _ + ( ) -`; begins with a letter or digit, no space at the end |
-| `archive` | `packages/` with `.sdp`, or `maps/` with `.sd7` or `.sdz`; file name of at most 100 plus 4 characters of `A-Z a-z 0-9 . _ -`, beginning with a letter or digit |
+| `archive` | `packages/` with `.sdp`, or `maps/` with `.sd7` or `.sdz`; file name of at most 100 characters, ending included, of `A-Z a-z 0-9 . _ -`, beginning with a letter or digit |
 | `sha256` | 64 lower case hex digits |
 | `engine.version` | `NNNN.NN.NN` (digits) |
+
+`name` is not checked against the archive: `CONTENT OK` proves only that the archive has the expected checksum, not that the engine loads this archive under that name. Whoever writes the file has to make sure that both belong together.
 
 A game or map whose name or file name needs other characters cannot be used without widening these rules in both places.
 
