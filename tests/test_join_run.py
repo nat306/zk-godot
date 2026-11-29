@@ -2,8 +2,9 @@
 """ZKG-156: the verdicts of tests/join_run.py about the end of a run, with stand-ins for engine, server and client.
 
 The stand-ins only write the log lines the runner looks for and end as each fault says; they prove nothing about
-the engine. Linux only (Landlock, ss); uses the loopback ports of join_run.py. Takes some minutes."""
-import contextlib, gzip, io, json, os, re, struct, sys, tempfile, unittest
+the engine. Linux only (Landlock, ss); uses the loopback ports of join_run.py (ZKG_TEST_PORT to choose another).
+Takes some minutes."""
+import contextlib, gzip, io, json, os, re, socket, struct, sys, tempfile, unittest
 from unittest import mock
 
 import demo_file
@@ -12,6 +13,9 @@ from test_content_check import content
 
 RECORDED_LAST = 40
 CASES = ("ok", "badpass", "nolocal", "nohelper", "diffgame")
+# the rejected stand-in engine quits this long after its start: later than the runner's HOLD and the client test
+# together, so that a runner that does not wait for the quit fails in every run, not only on a slow host
+REJECTED_QUITS_AFTER = 7
 ENGINE = """#!%(python)s
 import os, signal, sys, time
 write = lambda line: print(line, flush=True)
@@ -58,7 +62,7 @@ if case == "diffgame":
           "copy (checksum cd34)")
 quits = {"ok": 0, "badpass": 21}.get(case)
 # a case in which the engine quits on its own ends after the client test; every other fault comes before the stop
-time.sleep(0.5 if early or quits is None else 4)
+time.sleep(0.5 if early or quits is None else {"ok": 4, "badpass": %(rejected_after)d}[case])
 if fault == "client_crash":
     die()
 if early:
@@ -70,7 +74,8 @@ time.sleep(600)
 SERVER = """#!%(python)s
 import gzip, os, signal, socket, sys, time
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-s.bind(("127.0.0.1", 47933))
+with open(sys.argv[-1]) as script:
+    s.bind(("127.0.0.1", int(script.read().split("HostPort=", 1)[1].split(";", 1)[0])))
 case, fault = os.environ.get("ZKG_CASE"), os.environ.get("ZKG_FAULT")
 folder = os.path.dirname(sys.argv[-1])
 os.makedirs(folder + "/demos")
@@ -180,7 +185,8 @@ class Runs(unittest.TestCase):
         self.folder = tempfile.TemporaryDirectory()
         self.addCleanup(self.folder.cleanup)
         self.root = self.folder.name
-        values = {"python": sys.executable, "last": RECORDED_LAST, "short": RECORDED_LAST - 1}
+        values = {"python": sys.executable, "last": RECORDED_LAST, "short": RECORDED_LAST - 1,
+                  "rejected_after": REJECTED_QUITS_AFTER}
         os.makedirs(self.root + "/engine")
         for name, source in (("engine/spring-headless", ENGINE), ("engine/spring-dedicated", SERVER),
                              ("godot", GODOT)):
@@ -293,6 +299,18 @@ class Runs(unittest.TestCase):
             f.write(b"x")
         code, verdicts, text = self.join("diffmap", "none")
         self.assertEqual((code, verdicts), (1, {"other_map_refused": False}), text)
+
+    def test_ports_from_the_environment(self):
+        for environ, ports in (({}, (47933, 47934)), ({"ZKG_TEST_PORT": ""}, (47933, 47934)),
+                               ({"ZKG_TEST_PORT": "47946"}, ("47946", "47946"))):
+            self.assertEqual(join_run.default_ports(environ), ports, environ)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        code, verdicts, text = self.join("ok", "none", ZKG_TEST_PORT=str(port))
+        self.assertEqual(code, 0, text)
+        for name, protocol in (("dedicated", "udp"), ("godot", "tcp")):
+            self.assertIn("('%s', '%s', '127.0.0.1:%d')" % (name, protocol, port), text)
 
     def matrix(self, case):
         """Every fault must fail the verdict about the process that has it, and only that one."""
