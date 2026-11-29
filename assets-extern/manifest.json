@@ -1943,6 +1943,2337 @@
   }
  },
  "note": "Fremde Assets fuer den privaten Prototyp; vor Veroeffentlichung entfernen oder klaeren.",
+ "sounds": {
+  "commander": {
+   "build": [
+    "builder_start",
+    1.243
+   ],
+   "ok": [
+    "heavy_bot_move",
+    0.2373
+   ],
+   "select": [
+    "bot_select",
+    0.226
+   ],
+   "underattack": [
+    "alarm",
+    0.8
+   ]
+  },
+  "dir": "original/zero-k-v1.14.10.3/",
+  "files": {
+   "adv_fusion_select": "sounds/reply/adv_fusion_select.wav",
+   "alarm": "sounds/reply/alarm.wav",
+   "amph_move": "sounds/reply/amph_move.wav",
+   "amph_select": "sounds/reply/amph_select.wav",
+   "bomber_move": "sounds/reply/bomber_move.wav",
+   "bomber_select": "sounds/reply/bomber_select.wav",
+   "bot_move2": "sounds/reply/bot_move2.wav",
+   "bot_select": "sounds/reply/bot_select.wav",
+   "builder_start": "sounds/reply/builder_start.wav",
+   "building_select1": "sounds/reply/building_select1.wav",
+   "building_select2": "sounds/reply/building_select2.wav",
+   "cloaker_select": "sounds/reply/cloaker_select.wav",
+   "crawlie_select": "sounds/reply/crawlie_select.wav",
+   "factory_select": "sounds/reply/factory_select.wav",
+   "faraday_select": "sounds/reply/faraday_select.wav",
+   "fighter_move": "sounds/reply/fighter_move.wav",
+   "fighter_select": "sounds/reply/fighter_select.wav",
+   "fusion_select": "sounds/reply/fusion_select.wav",
+   "geo_select": "sounds/reply/geo_select.wav",
+   "gunship_move2": "sounds/reply/gunship_move2.wav",
+   "gunship_select": "sounds/reply/gunship_select.wav",
+   "heavy_bot_move": "sounds/reply/heavy_bot_move.wav",
+   "heavy_gunship_move": "sounds/reply/heavy_gunship_move.wav",
+   "heavy_gunship_select": "sounds/reply/heavy_gunship_select.wav",
+   "hovercraft_move": "sounds/reply/hovercraft_move.wav",
+   "hovercraft_select": "sounds/reply/hovercraft_select.wav",
+   "light_bot_move": "sounds/reply/light_bot_move.wav",
+   "light_bot_select": "sounds/reply/light_bot_select.wav",
+   "light_bot_select2": "sounds/reply/light_bot_select2.wav",
+   "light_gunship_select": "sounds/reply/light_gunship_select.wav",
+   "light_tank_move2": "sounds/reply/light_tank_move2.wav",
+   "light_turret_select": "sounds/reply/light_turret_select.wav",
+   "medium_bot_select": "sounds/reply/medium_bot_select.wav",
+   "radar_select": "sounds/reply/radar_select.wav",
+   "rumble1": "sounds/reply/rumble1.wav",
+   "rumble2": "sounds/reply/rumble2.wav",
+   "shield_select": "sounds/reply/shield_select.wav",
+   "silo_select": "sounds/reply/silo_select.wav",
+   "sonar_select": "sounds/reply/sonar_select.wav",
+   "spider_move": "sounds/reply/spider_move.wav",
+   "spider_select": "sounds/reply/spider_select.wav",
+   "spider_select2": "sounds/reply/spider_select2.wav",
+   "spy_move": "sounds/reply/spy_move.wav",
+   "spy_select": "sounds/reply/spy_select.wav",
+   "sub_select": "sounds/reply/sub_select.wav",
+   "tank_move": "sounds/reply/tank_move.wav",
+   "tank_select": "sounds/reply/tank_select.wav",
+   "teleport_select": "sounds/reply/teleport_select.wav",
+   "turret_heavy_move2": "sounds/reply/turret_heavy_move2.wav",
+   "turret_move": "sounds/reply/turret_move.wav",
+   "turret_select": "sounds/reply/turret_select.wav",
+   "vehicle_move": "sounds/reply/vehicle_move.wav",
+   "vehicle_select": "sounds/reply/vehicle_select.wav",
+   "windmill": "sounds/reply/windmill.wav"
+  },
+  "units": {
+   "amphaa": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphassault": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphbomb": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "amphcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphfloater": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphimpulse": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphlaunch": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "teleport_select",
+     0.2825
+    ]
+   },
+   "amphraid": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphriot": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphsupport": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "amph_select",
+     0.339
+    ]
+   },
+   "amphtele": {
+    "ok": [
+     "amph_move",
+     0.4407
+    ],
+    "select": [
+     "teleport_select",
+     0.2825
+    ]
+   },
+   "armcom": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "armcom1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "athena": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "light_gunship_select",
+     0.3164
+    ]
+   },
+   "benzcom1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "bomberassault": {
+    "ok": [
+     "heavy_gunship_move",
+     0.8814
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "bomberdisarm": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "bomberheavy": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "bomberprec": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "bomberriot": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "bomberstrike": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "cloakaa": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "medium_bot_select",
+     0.5876
+    ]
+   },
+   "cloakarty": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "medium_bot_select",
+     0.5876
+    ]
+   },
+   "cloakassault": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "medium_bot_select",
+     0.5876
+    ]
+   },
+   "cloakbomb": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "cloakcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "light_bot_select2",
+     0.6215
+    ]
+   },
+   "cloakheavyraid": {
+    "ok": [
+     "spy_move",
+     0.5085
+    ],
+    "select": [
+     "spy_select",
+     0.4859
+    ]
+   },
+   "cloakjammer": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "cloaker_select",
+     0.339
+    ]
+   },
+   "cloakraid": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "light_bot_select",
+     0.6554
+    ]
+   },
+   "cloakriot": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "medium_bot_select",
+     0.5876
+    ]
+   },
+   "cloakskirm": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "medium_bot_select",
+     0.5876
+    ]
+   },
+   "cloaksnipe": {
+    "ok": [
+     "spy_move",
+     0.5085
+    ],
+    "select": [
+     "spy_select",
+     0.4859
+    ]
+   },
+   "commander_egg": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "building_select2",
+     0.6554
+    ]
+   },
+   "commrecon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "commrecon1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "commstrike1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "commsupport": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "commsupport1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "corcom": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "corcom1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "cremcom1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "dynassault1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "dynknight1": {
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "dynrecon1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "dynstrike1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "dynsupport1": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ],
+    "underattack": [
+     "alarm",
+     0.8
+    ]
+   },
+   "empmissile": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "energyfusion": {
+    "select": [
+     "fusion_select",
+     0.4181
+    ]
+   },
+   "energygeo": {
+    "select": [
+     "geo_select",
+     0.4859
+    ]
+   },
+   "energyheavygeo": {
+    "select": [
+     "geo_select",
+     0.4859
+    ]
+   },
+   "energypylon": {
+    "select": [
+     "fusion_select",
+     0.4181
+    ]
+   },
+   "energysingu": {
+    "select": [
+     "adv_fusion_select",
+     0.4181
+    ]
+   },
+   "energysolar": {
+    "select": [
+     "building_select1",
+     0.904
+    ]
+   },
+   "energywind": {
+    "select": [
+     "windmill",
+     0.5424
+    ]
+   },
+   "factoryamph": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factorycloak": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factorygunship": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryhover": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryjump": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryplane": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryshield": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryship": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryspider": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factorytank": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "factoryveh": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "gunshipaa": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "gunship_select",
+     0.3503
+    ]
+   },
+   "gunshipassault": {
+    "ok": [
+     "heavy_gunship_move",
+     0.8814
+    ],
+    "select": [
+     "heavy_gunship_select",
+     0.226
+    ]
+   },
+   "gunshipbomb": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "light_gunship_select",
+     0.3164
+    ]
+   },
+   "gunshipcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "light_gunship_select",
+     0.3164
+    ]
+   },
+   "gunshipemp": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "light_gunship_select",
+     0.3164
+    ]
+   },
+   "gunshipheavyskirm": {
+    "ok": [
+     "heavy_gunship_move",
+     0.8814
+    ],
+    "select": [
+     "heavy_gunship_select",
+     0.226
+    ]
+   },
+   "gunshipheavytrans": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "heavy_gunship_select",
+     0.226
+    ]
+   },
+   "gunshipkrow": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "heavy_gunship_select",
+     0.226
+    ]
+   },
+   "gunshipraid": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "gunship_select",
+     0.3503
+    ]
+   },
+   "gunshipskirm": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "gunship_select",
+     0.3503
+    ]
+   },
+   "gunshiptrans": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "gunship_select",
+     0.3503
+    ]
+   },
+   "hoveraa": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverarty": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverassault": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hovercon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverdepthcharge": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverheavyraid": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverraid": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverriot": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "hoverskirm": {
+    "ok": [
+     "hovercraft_move",
+     0.7119
+    ],
+    "select": [
+     "hovercraft_select",
+     0.9379
+    ]
+   },
+   "jumpaa": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumparty": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpassault": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpblackhole": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpbomb": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "jumpcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "light_bot_select2",
+     0.6215
+    ]
+   },
+   "jumpimpulse": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpraid": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpscout": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "jumpskirm": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "jumpsumo": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "mahlazer": {
+    "ok": [
+     "silo_select",
+     0.339
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "missileslow": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "napalmmissile": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "nebula": {
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "heavy_gunship_select",
+     0.226
+    ]
+   },
+   "obj_artefact": {
+    "select": [
+     "cloaker_select",
+     0.339
+    ]
+   },
+   "planecon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "gunship_move2",
+     0.3955
+    ],
+    "select": [
+     "light_gunship_select",
+     0.3164
+    ]
+   },
+   "planefighter": {
+    "ok": [
+     "fighter_move",
+     0.1921
+    ],
+    "select": [
+     "fighter_select",
+     0.339
+    ]
+   },
+   "planeheavyfighter": {
+    "ok": [
+     "fighter_move",
+     0.1921
+    ],
+    "select": [
+     "fighter_select",
+     0.339
+    ]
+   },
+   "planelightscout": {
+    "ok": [
+     "fighter_move",
+     0.1921
+    ],
+    "select": [
+     "fighter_select",
+     0.339
+    ]
+   },
+   "planescout": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "bomber_select",
+     0.5424
+    ]
+   },
+   "planesupport": {
+    "ok": [
+     "bomber_move",
+     0.2486
+    ],
+    "select": [
+     "fighter_select",
+     0.339
+    ]
+   },
+   "plateamph": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "platecloak": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "plategunship": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "platehover": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "platejump": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "plateplane": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "plateshield": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "plateship": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "platespider": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "platetank": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "plateveh": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "factory_select",
+     0.3164
+    ]
+   },
+   "pw_hq_attacker": {
+    "select": [
+     "building_select1",
+     0.904
+    ]
+   },
+   "raveparty": {
+    "ok": [
+     "silo_select",
+     0.339
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "seismic": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "shieldaa": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldarty": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldassault": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldbomb": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "shieldcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "light_bot_select2",
+     0.6215
+    ]
+   },
+   "shieldfelon": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldraid": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldriot": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldscout": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shieldshield": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "shield_select",
+     0.3616
+    ]
+   },
+   "shieldskirm": {
+    "ok": [
+     "bot_move2",
+     0.2825
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "shipaa": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shiparty": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipassault": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipcarrier": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipheavyarty": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipriot": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipscout": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shipskirm": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "shiptorpraider": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "rumble1",
+     1.582
+    ]
+   },
+   "spideraa": {
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select",
+     0.2034
+    ]
+   },
+   "spiderantiheavy": {
+    "ok": [
+     "spy_move",
+     0.5085
+    ],
+    "select": [
+     "spy_select",
+     0.4859
+    ]
+   },
+   "spiderassault": {
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select",
+     0.2034
+    ]
+   },
+   "spidercon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select2",
+     0.3277
+    ]
+   },
+   "spidercrabe": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "spideremp": {
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select",
+     0.2034
+    ]
+   },
+   "spiderriot": {
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select",
+     0.2034
+    ]
+   },
+   "spiderscout": {
+    "ok": [
+     "light_bot_move",
+     0.904
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "spiderskirm": {
+    "ok": [
+     "spider_move",
+     0.2034
+    ],
+    "select": [
+     "spider_select",
+     0.2034
+    ]
+   },
+   "staticantinuke": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "staticarty": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "staticcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "building_select1",
+     0.904
+    ]
+   },
+   "staticheavyarty": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "staticheavyradar": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "radar_select",
+     0.2938
+    ]
+   },
+   "staticjammer": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "cloaker_select",
+     0.339
+    ]
+   },
+   "staticmex": {
+    "select": [
+     "building_select2",
+     0.6554
+    ]
+   },
+   "staticmissilesilo": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "staticnuke": {
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "staticradar": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "radar_select",
+     0.2938
+    ]
+   },
+   "staticrearm": {
+    "select": [
+     "building_select1",
+     0.904
+    ]
+   },
+   "staticshield": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "shield_select",
+     0.3616
+    ]
+   },
+   "staticsonar": {
+    "select": [
+     "sonar_select",
+     1.13
+    ]
+   },
+   "staticstorage": {
+    "select": [
+     "building_select2",
+     0.6554
+    ]
+   },
+   "statictele": {
+    "select": [
+     "cloaker_select",
+     0.339
+    ]
+   },
+   "statictempshield": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "shield_select",
+     0.3616
+    ]
+   },
+   "striderantiheavy": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "striderarty": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "striderbantha": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "striderdante": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "bot_select",
+     0.226
+    ]
+   },
+   "striderdetriment": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "striderfunnelweb": {
+    "ok": [
+     "heavy_bot_move",
+     0.2373
+    ],
+    "select": [
+     "shield_select",
+     0.3616
+    ]
+   },
+   "striderhub": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "select": [
+     "building_select1",
+     0.904
+    ]
+   },
+   "striderscorpion": {
+    "ok": [
+     "spy_move",
+     0.5085
+    ],
+    "select": [
+     "spy_select",
+     0.4859
+    ]
+   },
+   "subraider": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "sub_select",
+     0.3051
+    ]
+   },
+   "subtacmissile": {
+    "ok": [
+     "rumble2",
+     1.5255
+    ],
+    "select": [
+     "sub_select",
+     0.3051
+    ]
+   },
+   "tacnuke": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "tankaa": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankarty": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankassault": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "light_tank_move2",
+     0.4181
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankheavyarty": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankheavyassault": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankheavyraid": {
+    "ok": [
+     "light_tank_move2",
+     0.4181
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankraid": {
+    "ok": [
+     "light_tank_move2",
+     0.4181
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tankriot": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "tele_beacon": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "teleport_select",
+     0.2825
+    ]
+   },
+   "turretaaclose": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretaafar": {
+    "ok": [
+     "light_turret_select",
+     0.3051
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "turretaaflak": {
+    "ok": [
+     "light_turret_select",
+     0.3051
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "turretaaheavy": {
+    "ok": [
+     "turret_select",
+     0.1865
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   },
+   "turretaalaser": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretantiheavy": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "turretemp": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "faraday_select",
+     0.339
+    ]
+   },
+   "turretgauss": {
+    "ok": [
+     "light_turret_select",
+     0.3051
+    ],
+    "select": [
+     "turret_heavy_move2",
+     0.1808
+    ]
+   },
+   "turretheavy": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "turretheavylaser": {
+    "ok": [
+     "light_turret_select",
+     0.3051
+    ],
+    "select": [
+     "turret_heavy_move2",
+     0.1808
+    ]
+   },
+   "turretimpulse": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretlaser": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretmissile": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretriot": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "turretsunlance": {
+    "ok": [
+     "turret_heavy_move2",
+     0.1808
+    ],
+    "select": [
+     "turret_select",
+     0.1865
+    ]
+   },
+   "turrettorp": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "light_turret_select",
+     0.3051
+    ]
+   },
+   "vehaa": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "veharty": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehassault": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehcapture": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehcon": {
+    "build": [
+     "builder_start",
+     1.243
+    ],
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehheavyarty": {
+    "ok": [
+     "tank_move",
+     0.2938
+    ],
+    "select": [
+     "tank_select",
+     0.4181
+    ]
+   },
+   "vehraid": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehriot": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehscout": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "vehsupport": {
+    "ok": [
+     "vehicle_move",
+     0.3051
+    ],
+    "select": [
+     "vehicle_select",
+     0.7571
+    ]
+   },
+   "wolverine_mine": {
+    "ok": [
+     "turret_move",
+     0.3955
+    ],
+    "select": [
+     "crawlie_select",
+     0.2034
+    ]
+   },
+   "zenith": {
+    "ok": [
+     "silo_select",
+     0.339
+    ],
+    "select": [
+     "silo_select",
+     0.339
+    ]
+   }
+  }
+ },
  "units": {
   "cloakassault": "cloakassault",
   "cloakcon": "cloakcon",
