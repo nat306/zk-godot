@@ -4,7 +4,7 @@ Starter for macOS (test machine).
 
 Status: tested on Linux with imitated Mac commands (`python3 tests/test_zkg_spiel.py`), and the start file once with the real Linux engine without a window (`tests/zkg_spiel_run.py`). Earlier versions ran during play tests on the Mac. About an earlier package, the first with the engine without a window, the user reported on 2026-11-27 that the matter with the window now worked (the team reads this as: the game starts without the Zero-K window) and that the mouse stutters badly while "Keep mouse in window" is on. No logs reached the team, so how much else works there is open. **This version has never been run there.** The team itself has only asked the Mac engine in this package for its version number on the Mac (inside a sandbox).
 
-`zkg-spiel.command` starts a game of 1 against a bot on Red Comet: the 3D window (Godot) and, in the background, the Zero-K engine **without a window of its own** (`spring-headless`, built by the team). The original Zero-K window no longer opens. You start it in your own account, without sudo and without a password. The messages in the Terminal window are in German; this guide quotes them with their meaning.
+`zkg-spiel.command` starts a game of 1 against a bot, on the map of its match file (delivered: Red Comet): the 3D window (Godot) and, in the background, the Zero-K engine **without a window of its own** (`spring-headless`, built by the team). The original Zero-K window no longer opens. You start it in your own account, without sudo and without a password. The messages in the Terminal window are in German; this guide quotes them with their meaning.
 
 ## Before you use it: what you allow by doing this
 
@@ -25,7 +25,7 @@ If a game is already running: quit it first. Open the program "Terminal", copy t
 
 ```bash
 (
-Z="$HOME/ZKG-Spiel"; F="$Z/zkg-spiel.command"; R="$Z/programm"; E="$Z/engine"; A="$Z/paket.tar.gz"
+Z="$HOME/ZKG-Spiel"; F="$Z/zkg-spiel.command"; R="$Z/programm"; E="$Z/engine"; C="$Z/content.json"; A="$Z/paket.tar.gz"
 S=PRUEFSUMME_STARTDATEI
 P=PRUEFSUMME_PAKET
 if [ -e "$Z" ] || [ -L "$Z" ]; then
@@ -41,14 +41,14 @@ chmod -N "$Z" && chmod 700 "$Z" && rm -f "$A" &&
 cp -X /Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz "$A" && chmod -N "$A" && chmod 600 "$A" &&
 [ "$(shasum -a 256 < "$A" | cut -d' ' -f1)" = "$P" ] ||
 { rm -f "$A"; [ ! -f "$F" ] || chflags uchg "$Z"; echo "ABBRUCH: Paket fehlt oder passt nicht zur Pruefsumme. Eine vorhandene Fassung wurde nicht ersetzt. Dem Team melden"; exit 1; }
-{ [ ! -f "$F" ] || chflags nouchg "$F"; } && { [ ! -d "$R" ] || [ -L "$R" ] || chflags -R nouchg "$R"; } &&
+{ [ ! -f "$F" ] || chflags nouchg "$F"; } && { [ ! -f "$C" ] || chflags nouchg "$C"; } && { [ ! -d "$R" ] || [ -L "$R" ] || chflags -R nouchg "$R"; } &&
 { [ ! -d "$E" ] || [ -L "$E" ] || chflags -R nouchg "$E"; } &&
-rm -rf "$F" "$R" "$E" &&
-( umask 077 && tar -xzf "$A" -C "$Z" zkg-spiel.command programm engine ) && rm -f "$A" &&
-chmod -R -N "$F" "$R" "$E" && chmod 400 "$F" &&
+rm -rf "$F" "$R" "$E" "$C" &&
+( umask 077 && tar -xzf "$A" -C "$Z" zkg-spiel.command programm engine content.json ) && rm -f "$A" &&
+chmod -R -N "$F" "$R" "$E" "$C" && chmod 400 "$F" "$C" &&
 { [ -d "$Z/daten" ] || mkdir "$Z/daten"; } && [ ! -L "$Z/daten" ] && [ -O "$Z/daten" ] &&
 chmod -N "$Z/daten" && chmod 700 "$Z/daten" &&
-chflags -R uchg "$R" "$E" && chflags uchg "$F" "$Z" &&
+chflags -R uchg "$R" "$E" && chflags uchg "$C" "$F" "$Z" &&
 [ "$(shasum -a 256 < "$F" | cut -d' ' -f1)" = "$S" ] &&
 chflags nouchg "$F" && chmod 500 "$F" && chflags uchg "$F" &&
 echo "FERTIG: Pruefsummen stimmen ($S)" && open "$Z" ||
@@ -76,6 +76,20 @@ If the Terminal was force-quit or crashed, **first close the old 3D window if it
 
 If Zero-K or another engine is already running, the start aborts with a message. Nothing is ended that the file did not start itself; the one exception is that leftover engine: only the program `ZKG-Spiel/engine/spring-headless`, only in your account and only if the start file that launched it is gone.
 
+## Match file
+
+Game, map and engine version are not written into the start file. It reads them at every start from a match file in the form of `launcher/content.json` (fields and allowed characters: `launcher/README.md`, "Match file"):
+
+- `ZKG-Spiel/daten/match.json`, if there is such a file, for example one written for a single match;
+- otherwise `ZKG-Spiel/content.json` from the package (locked like the start file).
+
+The Terminal shows which one is used (`Match file:`), and a copy goes into the log folder. A file that cannot be used stops the start with `The match file ... cannot be used`; the packaged file is then not used instead of a broken `daten/match.json`. Remove that file to return to the packaged match.
+
+- The map file is taken from the test setup or from a `maps` folder of Zero-K or its app; every copy found must have the checksum of the match file.
+- `engine.version` must be the version of the engine in the package (first line of `engine/SOURCE.txt`) and of Zero-K.app. The window mode uses the engine of the app and does not compare versions.
+- Not part of the match file: the places of Zero-K.app and the Zero-K data folder, opponent AI, faction (`Cybernetic`) and the widget setting for Zero-K. The 3D window has graphics only for the converted maps and units of the package; another game or map has not been tried with it.
+- Whoever can change the match file decides which content counts as expected. The checksum of the start file no longer covers these values; the packaged file is covered by the checksum of the package and the lock, `daten/match.json` by neither.
+
 ## Zero-K content check
 
 Before anything is written or started, the start file compares your Zero-K content with the state this package was built for. It says `Checking the Zero-K game content` and then `Zero-K content OK` with the number of files. It reads the whole game package, so this takes a moment (not measured on a Mac).
@@ -84,16 +98,17 @@ If something differs it aborts with `ABBRUCH: The Zero-K content on this Mac dif
 
 | Message | Meaning |
 | --- | --- |
-| `Game: ... is not installed` | The package index of Zero-K v1.14.10.3 is not in your Zero-K folder (for example only a newer version was downloaded) |
+| `Game: ... is not installed` | The package index of the game of the match is not in your Zero-K folder (for example only a newer version was downloaded) |
 | `Game: checksum of ... differs` | That index file is damaged or was changed |
 | `Game: the files of ... are not as listed` | Files of the game in `pool/` are missing, damaged or changed (at most three are named); `check ended with code` other than 1 means the check itself could not run |
-| `Map: checksum of ... differs` | A `red_comet.sd7` in your Zero-K folder or in the app is not the map used here |
+| `Map: checksum of ... differs` | A copy of the map file (delivered: `red_comet.sd7`) in the test setup, your Zero-K folder or the app is not the expected map |
+| `Map: ... is not installed` | None of these places has the map file |
 
 Send the message to the team. The check changes and repairs nothing, and there is no switch to skip it; the window mode below is checked as well.
 
-The match asks for the game by its name (`Zero-K v1.14.10.3`), no longer for `zk:stable`: newer versions may lie beside it in your folder, but the checked one is played.
+The match asks for the game by its name (delivered: `Zero-K v1.14.10.3`), no longer for `zk:stable`: newer versions may lie beside it in your folder, but the checked one is played.
 
-Limits: only the game package named above and files called `red_comet.sd7` in the `maps` folders are looked at. Another archive that gives itself the same game or map name is not detected (`launcher/content_check.py` refuses every additional archive, which a normal Zero-K folder cannot satisfy). The engine program and base content of the app, widgets and settings are not checked here. The files are bound by MD5 through an index bound by SHA-256, which finds damage and differences, not a deliberately built collision. Files changed after the check are not noticed. The expected values come from the files of the team's Linux test host; they are not published by Zero-K.
+Limits: only the game package of the match file and files with the map's file name in the `maps` folders are looked at. Another archive that gives itself the same game or map name is not detected (`launcher/content_check.py` refuses every additional archive, which a normal Zero-K folder cannot satisfy). The engine program and base content of the app, widgets and settings are not checked here. The files are bound by MD5 through an index bound by SHA-256, which finds damage and differences, not a deliberately built collision. Files changed after the check are not noticed. The delivered values come from the files of the team's Linux test host; they are not published by Zero-K.
 
 ## Back to the Zero-K window (fallback)
 
@@ -157,7 +172,7 @@ At the top: metal and energy in the middle; game clock, pause tile and menu butt
 - Menu bar, game menu and build menu follow Zero-K but are rebuilt, with differences. Build pictures and command icons are Zero-K's originals.
 - There are **no animations from Zero-K**. Walking units show only a simple rebuilt walk cycle; wind generator and radar turn.
 - Of the engine without a window on your Mac, the team only has the short report named at the top. Whether it loads and computes a whole game reliably, whether the opponent bot plays and how much memory it needs there is **not known**. The mouse stutter was reported with "Keep mouse in window" on; the team's explanation (the way Godot 4.7.2 keeps the pointer inside a window on macOS) is read from the code, not measured. In a test on Linux the engine without a window (together with CircuitAI) kept about one processor core busy and used up to about 4.8 GB of memory. **The engine needs a lot of working memory** and the Mac has only 8 GB, which the 3D window and everything else share; the Mac may differ. Tell the team what you see.
-- **Compared with the previous package, the 3D window and the bridge are new** (zk-godot 0368ce6; before: e75470d). The engine and the data taken from the test setup are the same. New are: a new look (photo-scanned ground textures, near-neutral light, effects for shots, hits and destruction with their own light, see-through team shields, clearer team colours; large explosions are limited in brightness and all effects together have a cost limit), the further target commands listed under "Controls in the 3D window" (among them jump with its flight arc) and the button **Avoid anti air** for your own aircraft (see the same table). The new look has been checked on Linux with software rendering only: **how it looks on a Mac, how fast it runs there and how much memory it needs is not known**, and the start file offers no switch for the graphics tier, so the 3D window always uses its default tier `high` (of `low`, `medium`, `high`, `hero`: textured ground, glow, ambient occlusion and up to 32 effect lights; ambient occlusion and scorch marks only if Godot runs with its Forward+ renderer and not with the OpenGL fallback). If the game stutters, report the numbers shown by Control+Shift+B. The game is still played on Red Comet only; other matchmaker maps cannot be chosen.
+- **Compared with the previous package, the 3D window and the bridge are new** (zk-godot 0368ce6; before: e75470d). The engine and the data taken from the test setup are the same. New are: a new look (photo-scanned ground textures, near-neutral light, effects for shots, hits and destruction with their own light, see-through team shields, clearer team colours; large explosions are limited in brightness and all effects together have a cost limit), the further target commands listed under "Controls in the 3D window" (among them jump with its flight arc) and the button **Avoid anti air** for your own aircraft (see the same table). The new look has been checked on Linux with software rendering only: **how it looks on a Mac, how fast it runs there and how much memory it needs is not known**, and the start file offers no switch for the graphics tier, so the 3D window always uses its default tier `high` (of `low`, `medium`, `high`, `hero`: textured ground, glow, ambient occlusion and up to 32 effect lights; ambient occlusion and scorch marks only if Godot runs with its Forward+ renderer and not with the OpenGL fallback). If the game stutters, report the numbers shown by Control+Shift+B. The delivered match is still played on Red Comet only; the 3D window offers no choice of other matchmaker maps.
 - The end screen is visible for only about 10 seconds; then the engine and the 3D window close.
 - The new functions of this and earlier versions (among them the new look, Avoid anti air, the further target commands, the time until the game starts, the extended line formation, roam and return fire, commander and start position selection, pause, range rings, economy warnings, new right-click commands, the away signal to Zero-K, the game menu with its new default for keeping the mouse in the window, the build menu with the original pictures, and a second start) have not been confirmed on your Mac yet. Tell the team what does not work, is too small or stutters (with the numbers shown by Control+Shift+B).
 
@@ -219,8 +234,8 @@ The engine in the folder `engine` is Recoil (Spring), free software under the GN
 Delivering a new version:
 
 1. If client, widget or asset list change: set `STAND` in `launcher/macos/paket.py` to the new commit, and in the start file update `PAKET_SUM` (`paket.py` prints the value) together with commit and protocol version in the comment above it. `paket.py` also puts the folders named in `ICONS` (build pictures, command icons, `legal.txt`) and `TEXTURES` (ground textures) into the package. An asset folder that the client newly reads below `original/` or `abgeleitet/` belongs into these lists; `python3 tests/test_zkg_spiel.py -k AssetList` fails for a missing one.
-   A new game version or map: update `launcher/content.json` and `SPIEL`, `SPIEL_INDEX`, `SPIEL_SUM`, `KARTE_SUM` in the start file (the map also needs `KARTE` in both files and `MapName`); `paket.py` aborts while they disagree.
-2. Commit, then `python3 launcher/macos/paket.py <new folder> --engine <spring-headless-2026.07.04-macos-arm64.tar.gz from ZKG-80> --installiert <folder branch/ from zkg-bundle.sh>`. A new engine archive needs `ENGINE_ARCHIV` and `ENGINE_VERSION` in `paket.py`, `ENGINE_SUM` and `ENGINE_VERSION` in the start file and `engine/SOURCE.txt`. The folder holds package, checksums, user block and this guide (`ANLEITUNG.md`).
+   A new game version or map: change only `launcher/content.json` (for a single match: `daten/match.json` on the Mac). `paket.py` aborts if the file is not valid or the packaged map data holds another file of that map. A map that the package and test setup lack must lie in a `maps` folder of Zero-K, and the 3D window needs its converted graphics.
+2. Commit, then `python3 launcher/macos/paket.py <new folder> --engine <spring-headless-<version>-macos-arm64.tar.gz from ZKG-80> --installiert <folder branch/ from zkg-bundle.sh>`. The engine version comes from `content.json`. A new engine binary cannot come from that file alone: it needs its archive, `ENGINE_ARCHIV` in `paket.py`, `ENGINE_SUM` in the start file, `engine/SOURCE.txt` (first line names the version) and `engine.version` in `content.json`. The folder holds package, checksums, user block and this guide (`ANLEITUNG.md`).
 3. If a copy script sits next to the package, compare `sha256sum kopieren.sh` with the sum in the copy plan before the first call: `SHA256SUMS` covers neither script nor plan. Copy `zkg-spiel-paket.tar.gz` to `/Users/teambuild/zk-godot-test/start/` and read the checksum back there (copy plan; addition to ADR 0007 in ADR 0009, the user has agreed to this location).
 4. Send the user `nutzer-block.sh` in the chat, plus the section "Before you use it" word for word.
 
@@ -236,4 +251,4 @@ Checks during the first play test on the Mac (can only be settled there):
 - Commander and start position selection are verified only with the Linux engine without a window. If the game does not start after the click in the 3D window, tell the team.
 - Game menu: "Keep mouse in window" is off at the first start (unless a choice was stored) and the pointer moves smoothly. Only with the setting switched on: whether it releases the pointer on Cmd+Tab and grabs it again on return.
 
-The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed. The same holds for the expected Zero-K content.
+The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed. The expected content is in the match file and needs no new start file.

@@ -4,13 +4,15 @@
 Aufruf: paket.py <neuer Ausgabeordner> --engine <spring-headless-...-macos-arm64.tar.gz> [--rev HEAD]
         [--installiert <Ordner branch/ aus zkg-bundle.sh>]
 
+The archive also holds content.json, the match file, from --rev like the start file.
+
 Inhalt des Archivs: zkg-spiel.command (aus --rev), engine/ (Programm, Bibliotheken und engine.patch aus dem fest
 gebundenen Engine-Archiv ENGINE_ARCHIV, ZKG-80; Lizenz und Quellstand aus --rev; engine.sha256) und programm/ (3D-Client, Widget, Asset-Liste und Icons aus dem
 fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Grafikdaten sind nicht im Archiv:
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
-The start file also binds the Zero-K content it accepts (SPIEL, SPIEL_INDEX, SPIEL_SUM, KARTE_SUM); the build
-aborts unless these equal launcher/content.json of --rev and the packaged map data has that map checksum.
+Game, map and engine version are the ones of launcher/content.json of --rev. The build aborts if that file is not
+valid, if the packaged map data holds another file of that map, or if engine/SOURCE.txt names another engine version.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
 programm/ also holds the ground textures from STAND (TEXTURES).
@@ -42,15 +44,13 @@ PROGRAMM = ("client", "bridge/recoil/zkg_bridge.lua", "assets-extern/.gdignore",
 DATEN = ("assets-extern/abgeleitet", "assets-extern/original/maps")
 # Headless engine built by the team (ZKG-80). The archive is bound by its checksum.
 ENGINE_ARCHIV = "89916d2cdaccca205452269e44952e40c9030d2fd428fbe2ad81c8573961c8cb"
-ENGINE_VERSION = "2026.07.04"
-ENGINE_ORDNER = "spring-headless-%s-macos-arm64" % ENGINE_VERSION
+ENGINE_ORDNER = "spring-headless-%s-macos-arm64"  # top folder in the engine archive; % engine version
 ENGINE_PROGRAMM = "spring-headless"
 LIZENZ = ("launcher/macos/engine/COPYING", "launcher/macos/engine/SOURCE.txt")
 START = "launcher/macos/zkg-spiel.command"
 ANLEITUNG = "launcher/macos/README.md"
 ARCHIV = "zkg-spiel-paket.tar.gz"
 CONTENT = "launcher/content.json"
-KARTE = "maps/red_comet/red_comet.sd7"  # below original/ of the asset folder; the start file hands it to the engine
 NAME = re.compile(r"[A-Za-z0-9._/-]+")
 ENGINE_NAME = re.compile(r"[A-Za-z0-9._+/-]+")  # libstdc++
 
@@ -99,6 +99,12 @@ def engine(repo, rev, pfad):
         roh = f.read()
     if sha(roh) != ENGINE_ARCHIV:
         raise Fehler("Engine-Archiv hat nicht die gebundene Pruefsumme: " + sha(roh))
+    version = partie(dateien(repo, rev, (CONTENT,))[CONTENT])["engine"]["version"]
+    lizenz = {os.path.basename(n): v for n, v in dateien(repo, rev, LIZENZ).items()}
+    # the same line the start file reads
+    genannt = re.match(rb"[^\n]*, version ([0-9][0-9.]*), ", lizenz["SOURCE.txt"])
+    if not genannt or genannt.group(1).decode() != version:
+        raise Fehler("engine/SOURCE.txt does not name engine version %s of %s" % (version, CONTENT))
     files = {}
     with tarfile.open(fileobj=io.BytesIO(roh), mode="r:gz") as t:
         for m in t:
@@ -106,7 +112,7 @@ def engine(repo, rev, pfad):
             if m.isdir() or teile[-1].startswith("._"):  # AppleDouble entries of the Mac's tar
                 continue
             name = "/".join(teile[1:])
-            if teile[0] != ENGINE_ORDNER or not m.isfile() or not ENGINE_NAME.fullmatch(name) or ".." in teile:
+            if teile[0] != ENGINE_ORDNER % version or not m.isfile() or not ENGINE_NAME.fullmatch(name) or ".." in teile:
                 raise Fehler("unzulaessiger Eintrag im Engine-Archiv: %r" % m.name)
             if name in (ENGINE_PROGRAMM, "engine.patch") or re.fullmatch(r"lib/[^/]+\.dylib", name):
                 if name in files:
@@ -116,7 +122,7 @@ def engine(repo, rev, pfad):
                 raise Fehler("unbekannter Eintrag im Engine-Archiv: " + name)
     if ENGINE_PROGRAMM not in files or "engine.patch" not in files or not any(n.startswith("lib/") for n in files):
         raise Fehler("Engine-Archiv unvollstaendig")
-    files.update({os.path.basename(n): v for n, v in dateien(repo, rev, LIZENZ).items()})
+    files.update(lizenz)
     files["engine.sha256"] = liste(files)
     return files
 
@@ -149,24 +155,26 @@ def wert(start, name):
     return m[0]
 
 
-def pruefe_inhalt(content, start, prog):
-    """The start file accepts exactly the content of content.json, and the packaged map data is that map."""
+def partie(content):
+    """The match file content, checked by the rules of launcher/content_check.py."""
     with tempfile.NamedTemporaryFile(suffix=".json") as f:
         f.write(content)
         f.flush()
         try:
-            expected = content_check.load_expected(f.name)
+            return content_check.load_expected(f.name)
         except content_check.Refused as refused:
             raise Fehler("%s: %s" % (CONTENT, refused))
-    game, karte = expected["game"], expected["map"]
-    for name, value in (("SPIEL", "'%s'" % game["name"]), ("SPIEL_INDEX", game["archive"]),
-                        ("SPIEL_SUM", game["sha256"]), ("KARTE_SUM", karte["sha256"])):
-        if wert(start, name) != value:
-            raise Fehler("start file binds other Zero-K content; %s=%s" % (name, value))
-    # the match and the start file name this one map
-    if karte["archive"] != "maps/" + KARTE.rsplit("/", 1)[1] or "  MapName=%s;\n" % karte["name"] not in start:
-        raise Fehler("%s names another map than the start file" % CONTENT)
-    if "%s  original/%s" % (karte["sha256"], KARTE) not in prog["daten.sha256"].decode().splitlines():
+
+
+def pruefe_inhalt(content, prog):
+    """The match file is valid, and packaged map data of that map is the same file. A map the package lacks is
+    taken from a Zero-K folder by the start file."""
+    karte = partie(content)["map"]
+    datei = karte["archive"].split("/")[1]
+    pfad = "original/maps/%s/%s" % (os.path.splitext(datei)[0], datei)
+    summen = {name: summe for summe, name in
+              (zeile.split("  ", 1) for zeile in prog["daten.sha256"].decode().splitlines())}
+    if summen.get(pfad, karte["sha256"]) != karte["sha256"]:
         raise Fehler("packaged map data lacks the checksum from %s" % CONTENT)
 
 
@@ -196,10 +204,11 @@ def block(anleitung, start_sum, paket_sum):
     return text + "\n"
 
 
-def paketarchiv(start, prog, eng):
+def paketarchiv(start, prog, eng, content):
     entries = {"programm/" + n: v for n, v in prog.items()}
     entries.update({"engine/" + n: v for n, v in eng.items()})
     entries["zkg-spiel.command"] = start
+    entries["content.json"] = content
     return archiv(entries, ("engine/" + ENGINE_PROGRAMM,))
 
 
@@ -210,15 +219,13 @@ def bauen(repo, rev, out, engine_archiv, installiert=None):
     summe = sha(prog["paket.sha256"])
     if wert(start.decode(), "PAKET_SUM") != summe:
         raise Fehler("Startdatei bindet eine andere Dateiliste; PAKET_SUM=%s" % summe)
-    pruefe_inhalt(quelle[CONTENT], start.decode(), prog)
+    pruefe_inhalt(quelle[CONTENT], prog)
     eng = engine(repo, rev, engine_archiv)
     engine_summe = sha(eng["engine.sha256"])
     if wert(start.decode(), "ENGINE_SUM") != engine_summe:
         raise Fehler("Startdatei bindet eine andere Engine; ENGINE_SUM=%s" % engine_summe)
-    if wert(start.decode(), "ENGINE_VERSION") != ENGINE_VERSION:
-        raise Fehler("ENGINE_VERSION der Startdatei passt nicht zum Engine-Archiv")
     geprueft = pruefe_installiert(installiert, start.decode(), prog) if installiert else None
-    paket = paketarchiv(start, prog, eng)
+    paket = paketarchiv(start, prog, eng, quelle[CONTENT])
     nutzer = block(quelle[ANLEITUNG].decode(), sha(start), sha(paket)).encode()
     os.mkdir(out)
     ausgabe = {ARCHIV: paket, "zkg-spiel.command": start, "paket.sha256": prog["paket.sha256"],

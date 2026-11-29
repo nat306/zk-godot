@@ -15,6 +15,12 @@ import argparse, gzip, hashlib, json, os, pwd, re, struct, sys, zlib
 
 KINDS = ("game", "map")
 PLACES = {"game": ("packages/", ".sdp"), "map": ("maps/", (".sd7", ".sdz"))}
+# The values of the match file reach file paths, the engine's start script and the Mac start file, so only these
+# characters pass. launcher/macos/zkg-spiel.command applies the same rules (MATCH_PL).
+NAME = r"[A-Za-z0-9](?:[A-Za-z0-9 ._+()-]{0,78}[A-Za-z0-9._+()-])?"
+FILE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"  # of an archive, ending included
+VERSION = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}"
+MAX_MATCH = 64 * 1024
 SCANNED = ("base", "games", "maps", "packages")  # folders of a data folder in which the engine looks for archives
 ARCHIVES = (".sd7", ".sdz", ".sdp")  # and folders ending in ".sdd"
 MAX_INDEX = 16 * 1024 * 1024  # unpacked size of a package index
@@ -31,20 +37,34 @@ class Refused(Exception):
         self.reasons = list(reasons)
 
 
+def unique(pairs):
+    entry = dict(pairs)
+    if len(entry) != len(pairs):
+        raise ValueError("a key appears twice")
+    return entry
+
+
 def load_expected(path):
-    """{kind: {"name", "archive", "sha256"}} of the expected file."""
+    """The match file: {"game" and "map": {"name", "archive", "sha256"}, "engine": {"version"}}, checked strictly."""
     try:
-        with open(path, encoding="utf-8") as f:
-            expected = json.load(f)
-    except (OSError, ValueError) as error:
+        with open(path, "rb") as f:
+            data = f.read(MAX_MATCH + 1)
+        if len(data) > MAX_MATCH:
+            raise ValueError("file too large")
+        if re.search(rb"[^\t\n\r -~]", data):
+            raise ValueError("only printable ASCII is allowed")
+        expected = json.loads(data.decode("ascii"), object_pairs_hook=unique)
+    except (OSError, ValueError, RecursionError) as error:
         raise Refused(["expected checksums not readable: %s: %s" % (path, error)])
-    if not isinstance(expected, dict) or sorted(expected) != sorted(KINDS):
-        raise Refused(["expected checksums need exactly the entries %s: %s" % (" and ".join(KINDS), path)])
+    if not isinstance(expected, dict) or sorted(expected) != sorted(KINDS + ("engine",)):
+        raise Refused(["expected checksums need exactly the entries game, map and engine: %s" % path])
     for kind in KINDS:
         entry = expected[kind]
         if not isinstance(entry, dict) or sorted(entry) != ["archive", "name", "sha256"] \
                 or not all(isinstance(value, str) and value for value in entry.values()):
             raise Refused(["expected %s needs exactly the texts name, archive and sha256" % kind])
+        if not re.fullmatch(NAME, entry["name"]):
+            raise Refused(["expected %s name has characters that are not allowed: %r" % (kind, entry["name"])])
         folder, endings = PLACES[kind]
         parts = entry["archive"].split("/")
         if not entry["archive"].startswith(folder) or not entry["archive"].endswith(endings) \
@@ -52,10 +72,17 @@ def load_expected(path):
             raise Refused(["expected %s archive must be a file %s...%s, not %r"
                            % (kind, folder, " or ".join([endings] if isinstance(endings, str) else endings),
                               entry["archive"])])
-        if kind == "game" and len(parts) != 2:  # the engine takes pool/ from beside the folder of the index
-            raise Refused(["expected game archive must lie directly in packages/, not %r" % entry["archive"]])
+        if len(parts) != 2:  # the engine takes pool/ from beside the folder of the index
+            raise Refused(["expected %s archive must lie directly in %s, not %r" % (kind, folder, entry["archive"])])
+        if not re.fullmatch(FILE, parts[1]):
+            raise Refused(["expected %s archive file name has characters that are not allowed: %r" % (kind, parts[1])])
         if not re.fullmatch("[0-9a-f]{64}", entry["sha256"]):
             raise Refused(["expected %s sha256 must be 64 lower case hex digits" % kind])
+    engine = expected["engine"]
+    if not isinstance(engine, dict) or list(engine) != ["version"] or not isinstance(engine["version"], str):
+        raise Refused(["expected engine needs exactly the text version"])
+    if not re.fullmatch(VERSION, engine["version"]):
+        raise Refused(["expected engine version must look like NNNN.NN.NN, not %r" % engine["version"]])
     return expected
 
 

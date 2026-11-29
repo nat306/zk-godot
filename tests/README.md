@@ -81,7 +81,7 @@ Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer), `default` (`t
 
 ## With the real engine
 
-The runs need `spring-headless` with a data folder containing Zero-K and the map Red Comet; the engine uses about 5 GB RAM. Only one run at a time (port 47800).
+The runs need `spring-headless` with a data folder containing Zero-K and the map Red Comet; the engine uses about 5 GB RAM. Only one run at a time (port 47800). `couple_run.py` takes game and map of its start script from the match file `launcher/content.json` (`--content <file>`); the client test scenes expect Red Comet.
 
 `python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|gestures|retreat|ferry|avoid|selfd|features --engine <engine folder> --data <data folder> --out <new folder> [--godot <path>] [--libs <folder>] [--ai CircuitAI|CAI] [--timeout 900] [--bridge <file>] [--port <n>] [--no-commands] [--scene basic|orders|units|gadgets|support] [--no-zone] [--without-widgets] [--without-gadgets] [--expect feature|none|original] [--local-widget <file>]`
 

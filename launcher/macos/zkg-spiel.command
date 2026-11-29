@@ -1,5 +1,6 @@
 #!/bin/bash -p
-# zkg-spiel: ein Spiel 1 gegen Bot auf Red Comet, per Doppelklick im eigenen Mac-Konto, ohne sudo (ZKG-57).
+# zkg-spiel: one game against a bot, started by double click in your own Mac account, without sudo (ZKG-57).
+# Game, map and engine version come from the match file: daten/match.json if present, else content.json (ZKG-167).
 # Liest: Zero-K.app (Grunddaten, Gegner-KI) und Zero-K-Datenordner (Spiel), root-eigener Baum von zkg-gui (nur
 # Godot, Karte und Modelle, ZKG-15) und neben dieser Datei die Ordner "programm" (3D-Fenster, Widget,
 # Asset-Liste) und "engine" (vom Team gebaute Zero-K-Engine ohne Fenster, ZKG-80/131).
@@ -19,19 +20,12 @@ umask 077
 # --- feste Orte und gebundener Stand ---
 # MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 0368ce647eb677d2b70ab0f6d330a6d9ce5f23e7,
 # Protokoll v6), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
-# ENGINE_VERSION: dessen Engine-Version; beide aus launcher/macos/paket.py.
+# aus launcher/macos/paket.py.
 SHARE=/usr/local/share/zkg-gui
 APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
 PAKET_SUM=44b6328c863665f74ffac404bb03eaeb34db495adb88dd84c2cc2a66cdc58522
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
-ENGINE_VERSION=2026.07.04
-# Expected Zero-K content, the same values as launcher/content.json (paket.py refuses to build otherwise): name of
-# the game the match loads, its package index in the Zero-K data folder, SHA-256 of that index and of the map.
-SPIEL='Zero-K v1.14.10.3'
-SPIEL_INDEX=packages/ea34cf7623f03a43a2ab5f263f00e849.sdp
-SPIEL_SUM=7eb41bfc8ca9414bbe3f5494a9fceb6f2f9b4d9614bbd8258e4ff249d00d7d25
-KARTE_SUM=56c22d33c1ee9c7b3595c23559ca22ea7f7089013c8b09543a526a2d7d007208
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -43,7 +37,6 @@ GEDULD=300
 SPRING=$APP/Contents/MacOS/spring
 DATA=$APP/Contents/Resources/data
 GODOT=$SHARE/Godot.app/Contents/MacOS/Godot
-KARTE=original/maps/red_comet/red_comet.sd7
 
 LOG=
 LOCK=
@@ -137,6 +130,7 @@ SELBST=$HIER/$(basename "$0")
 OWN=$HIER/daten
 PROG=$HIER/programm
 ENGINE=$HIER/engine
+PACKED_MATCH=$HIER/content.json
 HEADLESS=$ENGINE/spring-headless
 CLIENT=$PROG/client
 WIDGET=$PROG/bridge/recoil/zkg_bridge.lua
@@ -145,14 +139,14 @@ EINRICHTEN="Bitte den Einrichtungsschritt aus der Anleitung wiederholen."
 
 erlaubende_acl() { ls -lde "$@" 2>/dev/null | grep -Eq '^ *[0-9]+: .* allow '; }
 # Eigener, geschuetzter Ort: sonst koennte ein anderes Konto Datei oder Spielordner austauschen.
-for p in "$HIER" "$SELBST" "$OWN" "$PROG" "$ENGINE"; do
+for p in "$HIER" "$SELBST" "$OWN" "$PROG" "$ENGINE" "$PACKED_MATCH"; do
   [ -e "$p" ] && [ ! -L "$p" ] || die "$p fehlt oder ist eine Verknuepfung. $EINRICHTEN"
   [ "$(stat -f %u "$p")" = "$ICH" ] || die "$p gehoert nicht dir. $EINRICHTEN"
   [ $(( 8#$(stat -f %Lp "$p") & 8#022 )) -eq 0 ] || die "$p ist fuer andere schreibbar. $EINRICHTEN"
   ls -lde "$p" >/dev/null 2>&1 || die "Rechte nicht lesbar: $p"
   if erlaubende_acl "$p"; then die "$p hat Zusatzrechte fuer andere Konten. $EINRICHTEN"; fi
 done
-for p in "$HIER" "$SELBST" "$PROG" "$ENGINE"; do
+for p in "$HIER" "$SELBST" "$PROG" "$ENGINE" "$PACKED_MATCH"; do
   case ",$(stat -f %Sf "$p")," in *,uchg,*) ;; *) die "$p ist nicht gesperrt. $EINRICHTEN" ;; esac
 done
 # Einzige erlaubte Verknuepfungen (ZKG-75): fontconfig der Engine (belegt mit 2.18.3) legt in zk-write/fontcache
@@ -236,6 +230,62 @@ if printf '%s\n' "$udp" | awk -v p="$HOSTPORT" '$1 ~ /^udp/ && $4 ~ ("[.:]" p "$
   die "Anschluss $HOSTPORT ist belegt (laeuft schon ein Spiel?)."
 fi
 
+# --- match file (ZKG-167) ---
+# Game, map and engine version of this match, in the form of launcher/content.json. The values are input: they reach
+# file paths and the engine's start script, so only the characters of launcher/content_check.py pass (same rules,
+# ported to /usr/bin/perl with its own JSON::PP; nothing from the file is ever executed). Printable ASCII only.
+# Counting the strings of the text finds repeated keys and values that are not texts.
+MATCH_PL='
+use strict; use warnings;
+use JSON::PP ();
+sub bad { print "$_[0]\n"; exit 1 }
+my $path = $ARGV[0];
+bad("not a file") unless -f $path;
+open(my $f, "<:raw", $path) or bad("not readable");
+my $text = "";
+while (length($text) <= 65536) { my $n = read($f, $text, 65537, length $text); bad("not readable") unless defined $n; last unless $n }
+bad("file too large") if length($text) > 65536;
+bad("only printable ASCII is allowed") if $text =~ /[^\t\n\r\x20-\x7e]/;
+my $m = eval { JSON::PP->new->utf8->decode($text) };
+bad("not valid JSON") unless defined $m;
+sub keys_are { my ($e, @want) = @_; ref($e) eq "HASH" && join(" ", sort keys %$e) eq join(" ", sort @want) }
+bad("it needs exactly the entries game, map and engine") unless keys_are($m, "game", "map", "engine");
+my @out;
+for (["game", "packages", "sdp"], ["map", "maps", "sd7|sdz"]) {
+  my ($kind, $folder, $ending) = @$_;
+  my $e = $m->{$kind};
+  bad("$kind needs exactly the texts name, archive and sha256")
+    unless keys_are($e, "name", "archive", "sha256") && !grep { !defined $_ || ref $_ || $_ eq "" } values %$e;
+  bad("$kind name has characters that are not allowed")
+    unless $e->{name} =~ /\A[A-Za-z0-9](?:[A-Za-z0-9 ._+()-]{0,78}[A-Za-z0-9._+()-])?\z/;
+  my ($file) = $e->{archive} =~ m{\A\Q$folder\E/([A-Za-z0-9][A-Za-z0-9._-]{0,99})\z};
+  bad("$kind archive must be a file directly in $folder/ with an allowed name and ending")
+    unless defined $file && $file =~ /\.(?:$ending)\z/;
+  bad("$kind sha256 must be 64 lower case hex digits") unless $e->{sha256} =~ /\A[0-9a-f]{64}\z/;
+  push @out, @$e{"name", "archive", "sha256"};
+}
+my $engine = $m->{engine};
+bad("engine needs exactly the text version")
+  unless keys_are($engine, "version") && defined $engine->{version} && !ref $engine->{version};
+bad("engine version must look like NNNN.NN.NN") unless $engine->{version} =~ /\A[0-9]{4}\.[0-9]{2}\.[0-9]{2}\z/;
+my ($keys, $strings) = (0, 0);
+while ($text =~ /"(?:[^"\\]|\\.)*"(\s*:)?/g) { $strings++; $keys++ if defined $1 }
+bad("a key appears twice or a value is not a text") unless $keys == 10 && $strings == 17;
+print "$_\n" for "OK", @out, $engine->{version}, "END";
+'
+MATCH=$OWN/match.json
+if [ ! -e "$MATCH" ] && [ ! -L "$MATCH" ]; then MATCH=$PACKED_MATCH; fi
+[ -f "$MATCH" ] && [ ! -L "$MATCH" ] || die "The match file $MATCH is not a file."
+werte=$(env -i PATH="$PATH" LC_ALL=C perl -e "$MATCH_PL" "$MATCH" 2>&1)
+mrc=$?
+{ IFS= read -r ok; IFS= read -r SPIEL; IFS= read -r SPIEL_INDEX; IFS= read -r SPIEL_SUM; IFS= read -r KARTE_NAME
+  IFS= read -r KARTE_ARCHIV; IFS= read -r KARTE_SUM; IFS= read -r ENGINE_VERSION; IFS= read -r ende; } <<< "$werte"
+[ $mrc -eq 0 ] && [ "$ok" = OK ] && [ "$ende" = END ] || die "The match file $MATCH cannot be used (check ended with code $mrc):
+$(printf '%s\n' "$werte" | head -n 3 | cut -c1-300)"
+KARTE_DATEI=${KARTE_ARCHIV##*/}
+# the map inside the test setup and the asset folder, if they have it
+KARTE=original/maps/${KARTE_DATEI%.*}/$KARTE_DATEI
+
 [ -x "$SPRING" ] || die "Zero-K fehlt: $SPRING"
 [ -d "$DATA/base" ] && [ -d "$DATA/fonts" ] || die "Grunddaten der Engine fehlen unter $DATA (base, fonts)."
 [ -f "$APP/Contents/Resources/fontconfig.conf" ] || die "fontconfig.conf fehlt in Zero-K.app."
@@ -263,7 +313,6 @@ say "Pruefe den Testaufbau (dauert einige Sekunden) ..."
 ist=$(shasum -a 256 < "$SHARE/zkg-manifest.sha256" | cut -d' ' -f1)
 [ "$ist" = "$MANIFEST_SUM" ] || die "$NEU (anderer Stand als diese Startdatei; neue Startdatei noetig)"
 (cd "$SHARE" && shasum -a 256 -c zkg-manifest.sha256 >/dev/null 2>&1) || die "$NEU (Pruefsummen weichen ab)"
-[ -s "$SHARE/assets-extern/$KARTE" ] || die "$NEU (Karte fehlt)"
 [ -x "$GODOT" ] || die "$NEU (Godot fehlt)"
 codesign --verify --deep --strict "$SHARE/Godot.app" >/dev/null 2>&1 || die "$NEU (Godot-Signatur ungueltig)"
 sig=$(codesign -dv "$SHARE/Godot.app" 2>&1) || die "$NEU (Godot-Signatur nicht lesbar)"
@@ -295,6 +344,10 @@ if [ $FENSTER = nein ]; then
   ist=$(cd "$ENGINE" && find . -type f ! -name .DS_Store ! -path ./engine.sha256 | sed 's|^\./||' | sort) || die "$KAPUTT_E"
   [ "$ist" = "$soll" ] || die "$KAPUTT_E (zusaetzliche oder fehlende Dateien)"
   [ -x "$HEADLESS" ] || die "$KAPUTT_E (spring-headless nicht ausfuehrbar)"
+  # The version of the bundled engine stands in its source notice (bound by ENGINE_SUM).
+  gebaut=$(sed -n '1s/.*, version \([0-9][0-9.]*\), .*/\1/p' "$ENGINE/SOURCE.txt" 2>/dev/null)
+  [ "$gebaut" = "$ENGINE_VERSION" ] || die "The match needs engine $ENGINE_VERSION, the engine in this package has version ${gebaut:-unknown}. Please tell the team.
+$AUSWEG"
   # Grunddaten und Gegner-KI kommen aus Zero-K.app und muessen zur Version der Engine passen.
   version=$(sed -n 's/.*"engine_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
     "$APP/Contents/Resources/port-build.json" 2>/dev/null | head -n 1)
@@ -347,7 +400,7 @@ bad(join "\n", @faults) if @faults;
 print "OK $count\n";
 '
 inhalt_falsch() {
-  die "The Zero-K content on this Mac differs from what this version of the game was built for ($SPIEL, map Red Comet).
+  die "The Zero-K content on this Mac differs from what this version of the game was built for ($SPIEL, map $KARTE_NAME).
 $1
 Nothing was changed. Zero-K may have updated or damaged its files. Please send this message to the team."
 }
@@ -364,15 +417,19 @@ if [ $prc -ne 0 ] || ! [[ $ergebnis =~ ^OK\ [1-9][0-9]*$ ]]; then
   inhalt_falsch "Game: the files of $SPIEL are not as listed (check ended with code $prc):
 $(printf '%s\n' "$ergebnis" | head -n 3 | cut -c1-300)"
 fi
-# The map for the match comes from the test setup. A copy in a Zero-K folder must be the same file, because the
-# engine could load that one instead.
-for m in "$SHARE/assets-extern/$KARTE" "$ZKDATA/maps/${KARTE##*/}" "$DATA/maps/${KARTE##*/}"; do
-  if [ "$m" != "$SHARE/assets-extern/$KARTE" ] && [ ! -e "$m" ] && [ ! -L "$m" ]; then continue; fi
+# The map comes from the test setup or from a map folder of Zero-K. Every copy that exists must be the expected
+# file, because the engine could load any of them.
+KARTE_QUELLE=
+for m in "$SHARE/assets-extern/$KARTE" "$ZKDATA/maps/$KARTE_DATEI" "$DATA/maps/$KARTE_DATEI"; do
+  if [ ! -e "$m" ] && [ ! -L "$m" ]; then continue; fi
   ist=$(summe "$m")
   [ "$ist" = "$KARTE_SUM" ] || inhalt_falsch "Map: checksum of $m differs.
 Expected sha256 $KARTE_SUM, found ${ist:-nothing (file not readable)}"
+  [ -n "$KARTE_QUELLE" ] || KARTE_QUELLE=$m
 done
-say "Zero-K content OK: $SPIEL (${ergebnis#OK } files) and the map Red Comet."
+[ -n "$KARTE_QUELLE" ] || inhalt_falsch "Map: $KARTE_NAME is not installed. No file $KARTE_DATEI in the test setup,
+in $ZKDATA/maps or in $DATA/maps"
+say "Zero-K content OK: $SPIEL (${ergebnis#OK } files) and the map $KARTE_NAME."
 
 # --- ab hier wird geschrieben, nur unter $OWN ---
 # Bekannte Luecke: Starten zwei Laeufe fast gleichzeitig, kann der zweite die noch leere Sperre des ersten
@@ -395,6 +452,8 @@ mkdir -p "$L" "$W/maps" "$W/LuaUI/Widgets" "$W/LuaUI/Config" "$W/cache" || die "
 LOG=$L
 say "Protokolle: $LOG"
 shasum -a 256 < "$SELBST" | cut -d' ' -f1 > "$LOG/startdatei.sha256"
+say "Match file: $MATCH"
+cp "$MATCH" "$LOG/match.json" || die "The log folder cannot be written."
 say "Pruefsumme dieser Startdatei: $(cat "$LOG/startdatei.sha256")"
 : > "$LOG/marke" || die "Protokoll nicht beschreibbar."
 
@@ -408,7 +467,10 @@ rm -rf "$OWN/stand" && mkdir -p "$STAND" \
   && cat "$PROG/assets-extern/manifest.json" > "$STAND/manifest.json" || die "Grafikdaten nicht kopierbar."
 (cd "$STAND" && shasum -a 256 -c "$PROG/daten.sha256" >/dev/null 2>&1) \
   || die "$NEU (Grafikdaten passen nicht zu diesem Stand)"
-cp -f "$STAND/$KARTE" "$W/maps/red_comet.sd7" || die "Karte nicht kopierbar."
+# the copy just assembled (bound by daten.sha256) if it has this map
+if [ -f "$STAND/$KARTE" ]; then KARTE_QUELLE=$STAND/$KARTE; fi
+# only the map of this match: an earlier one could carry the same map name
+rm -f "$W/maps/"*.sd7 "$W/maps/"*.sdz && cp -f "$KARTE_QUELLE" "$W/maps/$KARTE_DATEI" || die "The map cannot be copied."
 cp -f "$WIDGET" "$W/LuaUI/Widgets/zkg_bridge.lua" || die "Widget nicht kopierbar."
 # Das Spiel schreibt eigene Einstellungen in diese Datei; nur ersetzen, wenn die Freischaltung fehlt.
 Z=$W/LuaUI/Config/ZK_data.lua
@@ -454,7 +516,7 @@ cat > "$OWN/script.txt" <<S || die "Startskript nicht schreibbar."
 [GAME]
 {
   GameType=$SPIEL;
-  MapName=Red Comet;
+  MapName=$KARTE_NAME;
   IsHost=1;
   HostIP=127.0.0.1;
   HostPort=$HOSTPORT;

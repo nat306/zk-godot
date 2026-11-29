@@ -8,5 +8,8 @@
     "name": "Red Comet",
     "archive": "maps/red_comet.sd7",
     "sha256": "56c22d33c1ee9c7b3595c23559ca22ea7f7089013c8b09543a526a2d7d007208"
+  },
+  "engine": {
+    "version": "2026.07.04"
   }
 }
