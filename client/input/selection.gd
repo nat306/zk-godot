@@ -24,6 +24,30 @@ const FILTER_KEYS := {
 	"uikey5": ["Ctrl+T", "all", ["!builder", "!building", "transport", "aircraft"]],
 	"select_vissame": ["Ctrl+X", "visible", ["same"]],
 	"select_same": ["Ctrl+Z", "all", ["same"]],
+	# gui_selectkeys.lua: unbound in Zero-K. "grouped": the unit is in a control group (InHotkeyGroup). A fourth
+	# entry names what happens with the matches, see apply().
+	"select_all_visible": ["", "visible", []],
+	"select_landw": ["", "visible", ["!builder", "!building", "!aircraft", "armed"]],
+	"selectairw": ["", "visible", ["!building", "!transport", "aircraft", "armed"]],
+	"select_visible_constructor": ["", "visible", ["builder", "!building"]],
+	"select_same_except_builder": ["", "all", ["same", "!builder"]],
+	"select_half": ["", "selected", [], "half"],
+	"select_one": ["", "selected", [], "one"],
+	"select_idle": ["", "selected", ["!idle"]],
+	"select_constructor": ["", "selected", ["!builder"]],
+	"select_non_constructor": ["", "selected", ["builder"]],
+	"highhealth_no_rearm_30": ["", "selected", ["healthy:30"]],
+	"lowhealth_60": ["", "selected", ["!healthy:60"]],
+	"highhealth_no_rearm_60": ["", "selected", ["healthy:60"]],
+	"lowhealth_100": ["", "selected", ["!healthy:99"]],
+	"highhealth_no_rearm_100": ["", "selected", ["healthy:99"]],
+	"uikey1": ["", "all", ["!builder", "!building", "!transport", "aircraft", "armed", "!name:Raptor", "!radar"]],
+	"uikey1a": ["", "all", ["name:Athena"]],
+	"uikey1b": ["", "all", ["name:Swift"]],
+	"uikey2a": ["", "all", ["name:Thunderbird"]],
+	"uikey6": ["", "all", ["same", "!grouped"], "add"],
+	"uikey7": ["", "all", ["name:Athena"]],
+	"clear_selection": ["", "selected", [], "none"],
 }
 # Bauer und Commander (Widgets/gui_chili_core_selector.lua; zk_keys.lua:92, 174, 181).
 const UNIT_KEYS := {"selectcomm": "Ctrl+C", "selectidlecon_all": "Ctrl+B", "selectidlecon": "Any+Z"}
@@ -138,6 +162,27 @@ static func by_key(action: String, state: WorldState, visible: Array) -> Array:
 		return _meets(state.units[id], state.catalog.info(state.units[id]["defid"]), defs,
 			rule.trim_prefix("!")) != rule.begins_with("!")))
 
+# The selection after a select key with these matches. "half" and "one" take from a place that moves on with each
+# use, "next" (engine SelectionKeyHandler.cpp, selectNumber): returns {"select": ids, "next": place}.
+static func apply(action: String, matches: Array, before: Array, next: int) -> Dictionary:
+	var entry: Array = FILTER_KEYS[action]
+	var mode: String = entry[3] if entry.size() > 3 else ""
+	if mode == "none":
+		return {"select": [], "next": next}
+	if mode == "add":
+		return {"select": union(before, matches), "next": next}
+	if mode == "" or matches.is_empty():
+		return {"select": matches, "next": next}
+	if mode == "one":
+		next = next + 1 if next + 1 < matches.size() else 0
+		return {"select": [matches[next]], "next": next}
+	var count := int(matches.size() * 0.5)
+	next = next if next < matches.size() else 0
+	var part := []
+	for i in count:
+		part.append(matches[(next + i) % matches.size()])
+	return {"select": part, "next": next + count}
+
 static func _meets(unit: Dictionary, type: Dictionary, defs: Array, rule: String) -> bool:
 	if rule == "same":
 		return unit["defid"] in defs
@@ -145,6 +190,8 @@ static func _meets(unit: Dictionary, type: Dictionary, defs: Array, rule: String
 		return unit.get("idle", false)
 	if rule.begins_with("healthy:"):
 		return unit.get("hp", 1.0) > rule.get_slice(":", 1).to_float() / 100.0
+	if rule == "grouped":
+		return unit.has("group")
 	if type.is_empty():
 		return false  # unbekannter Typ: keine Eigenschaft
 	if rule.begins_with("name:"):

@@ -17,6 +17,15 @@ func _init(world: RefCounted, controls: Node, commands: Object) -> void:
 func select(ids: Array) -> void:
 	_state.select(ids)
 
+# Control group of own units (number -1: leave; add false replaces the members).
+func group(ids: Array, number: int, add: bool) -> void:
+	_commands.group(ids, number, add)
+
+# Map place (x, z) under the pointer, null off the map.
+func pointer_ground() -> Variant:
+	var hit = _controls._ground(_controls.mouse)
+	return null if hit == null else Vector2(hit.x, hit.z)
+
 func start_order(name: String) -> void:
 	_controls.start_order(name)
 

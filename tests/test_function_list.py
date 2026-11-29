@@ -109,7 +109,11 @@ for _evidence, _rows in {
     "Test: tests/test_client.py::test_commander": "G7-021",
     "Test: tests/test_rightclick.py::test_rules":
         "G0-Z-009 G0-070 G0-108 G1-079 G1-080 G1-081 G3-006",
-    "Test: tests/test_selection.py::test_rules": "G2-003 G2-004 G2-005 G2-006 G3-002 G0-A-020",
+    "Test: tests/test_selection.py::test_rules": "G2-003 G3-002 G0-A-020",
+    "Test: tests/test_selection.py::test_click_leeway": "G2-004",
+    "Test: tests/test_selection.py::test_select_hotkeys": "G2-005",
+    "Test: tests/test_selection.py::test_shift_adds_to_group": "G2-006",
+    "Test: tests/test_selection.py::test_auto_group": "G2-007",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
     "Test: tests/test_ranges.py::test_logic": "G6-011",
@@ -146,8 +150,6 @@ for _evidence, _rows in {
         "G1-025 G1-027 G1-029 G1-033 G1-091-1 G1-092-1",
     "Code: client/input/controls.gd::_right":
         "G1-074",
-    "Code: client/input/group_marks.gd::_collect":
-        "G2-007",
     "Code: client/input/controls.gd::_process":
         "G2-015",
     "Code: bridge/recoil/zkg_bridge.lua::buildMexSpots":
@@ -237,7 +239,7 @@ for _evidence, _rows in {
 # Complete and proven rows.
 DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
         "G1-077-2", "G1-084-1", "G1-084-2", "G1-036-1",
-        "G0-031", "G0-032"}
+        "G0-031", "G0-032", "G2-004", "G2-006", "G2-007"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

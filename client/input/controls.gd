@@ -31,8 +31,6 @@ const ZOOM_RATE := 8.0  # Zoomstufen je Sekunde bei gehaltener Taste
 const EDGE_PX := 4.0    # Streifen am Fensterrand, der die Kamera schiebt
 const DRAG_PX := 6.0
 # gui_selection_modkeys.lua "leeway_time"/"leeway_distance": ein kurzer Zug ab einer Einheit ist ein Klick.
-const LEEWAY_MS := 150
-const LEEWAY_PX := 150.0
 # ZK cmd_customformations2.lua "formationCmds": the first list draws a line, the second only with Alt.
 const FREE_LINES := ["move", "fight", "patrol", "jump", "placebeacon"]
 const ALT_LINES := ["attack", "manualfire", "airmanualfire", "unloadunits", "settarget", "settargetcircle"]
@@ -69,7 +67,12 @@ const SETTINGS := [
 	# ZK "Double-Click Attack-Move" (off in Zero-K) and "Guard Remove"/"shiftRemovesGuard" (on), switched in
 	# widgets/behaviour.
 	{"schluessel": "double_click_fight", "typ": "bool", "standard": false},
-	{"schluessel": "shift_removes_guard", "typ": "bool", "standard": true}
+	{"schluessel": "shift_removes_guard", "typ": "bool", "standard": true},
+	# ZK gui_selection_modkeys.lua "leeway_time" (seconds) and "leeway_distance" (pixels); 0 switches it off.
+	{"schluessel": "leeway_time", "typ": "zahl", "standard": 0.15, "bereich": [0.0, 1.0, 0.01]},
+	{"schluessel": "leeway_distance", "typ": "zahl", "standard": 150.0, "bereich": [0.0, 1000.0, 1.0]},
+	# ZK gui_group_recall_fix.lua "Shift Adds To Group".
+	{"schluessel": "shift_adds", "typ": "bool", "standard": false}
 ]
 const SCROLL_SPEED := 25.0  # ZK camera_smooth_move.lua: elmos per second and pixel from the anchor
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
@@ -94,6 +97,7 @@ var boxing := false
 var press_unit := -1     # eigene Einheit unter dem Druck, sonst -1
 var press_ms := 0
 var groups := Groups.new()
+var part_next := 0  # place of "select_half" and "select_one"
 var comm_next := 0       # naechster Commander bzw. untaetiger Bauer der Auswahltasten
 var con_next := 0
 var mac := MacCtrl.new()
@@ -132,7 +136,7 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 				["reclaim", ["E"], "global"]]:
 			_define(entry[0], entry[1], entry[2], entry[2] == "global")
 		for action in Selection.FILTER_KEYS:
-			_define(action, [Selection.FILTER_KEYS[action][0]])
+			_define(action, [Selection.FILTER_KEYS[action][0]] if Selection.FILTER_KEYS[action][0] != "" else [])
 		for action in Selection.UNIT_KEYS:
 			_define(action, [Selection.UNIT_KEYS[action]])
 		for number in 10:
@@ -197,8 +201,11 @@ func preselection() -> Array:
 
 # The own unit pressed on, if a release at "at" still counts as a click on it; else -1.
 func _leeway_unit(at: Vector2) -> int:
-	if state.is_own(press_unit) and (view.pick_own(at) == press_unit or Time.get_ticks_msec() - press_ms \
-			< LEEWAY_MS and absf(at.x - press_at.x) < LEEWAY_PX and absf(at.y - press_at.y) < LEEWAY_PX):
+	if not state.is_own(press_unit):
+		return -1
+	var distance: float = option("leeway_distance")
+	if view.pick_own(at) == press_unit or Time.get_ticks_msec() - press_ms < option("leeway_time") * 1000.0 \
+			and absf(at.x - press_at.x) < distance and absf(at.y - press_at.y) < distance:
 		return press_unit
 	return -1
 
@@ -491,7 +498,7 @@ func _key(action: String, event: InputEventKey) -> void:
 			var cons := Selection.idle_cons(state)
 			state.select(Selection.union(state.selected, cons) if event.shift_pressed else cons)
 		_ when action in Selection.FILTER_KEYS:
-			state.select(Selection.by_key(action, state, _on_screen()))
+			_select_key(action)
 		_ when action.begins_with("group"):
 			_group(action.trim_prefix("group").to_int(), event)
 		_:
@@ -623,7 +630,19 @@ func _of_type(ids: Array, like: int) -> Array:
 
 # ---- Kontrollgruppen und Auswahltasten
 
+# gui_selectkeys.lua; "select_one" also moves the camera to the unit, as the engine does.
+func _select_key(action: String) -> void:
+	var done := Selection.apply(action, Selection.by_key(action, state, _on_screen()), state.selected, part_next)
+	part_next = done["next"]
+	state.select(done["select"])
+	if action == "select_one" and not done["select"].is_empty():
+		_approach(done["select"])
+
 func _group(number: int, event: InputEventKey) -> void:
+	# gui_group_recall_fix.lua CheckShiftAdd: the selection joins the group, then Shift selects it as usual.
+	if event.shift_pressed and not event.ctrl_pressed and not event.alt_pressed and option("shift_adds") \
+			and not state.selected.is_empty():
+		commands.group(state.selected, number, true)
 	var effect := groups.press(state, number, event.ctrl_pressed, event.shift_pressed, event.alt_pressed,
 		_meta(event), Time.get_ticks_msec())
 	if effect.has("assign"):

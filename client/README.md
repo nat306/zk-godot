@@ -63,7 +63,7 @@ Rules in `input/selection.gd` and `input/groups.gd`. Sources: Zero-K v1.14.10.3 
 | Click | only this own unit; into empty space: clear the selection (with Shift or Ctrl it stays) | engine `UI/MouseHandler.cpp` |
 | Shift-click | add unit, deselect selected one | `Widgets/gui_selection_modkeys.lua:127-158` |
 | Ctrl-click | all of the type in the picture; with Shift add to it, on a selected one: deselect type in the picture | ditto |
-| short drag from a unit (under 0.15 s and 150 pixels) | counts as a click | ditto (`leeway`) |
+| short drag from a unit (under 0.15 s and 150 pixels; settings `leeway_time`, `leeway_distance`, 0 switches it off) | counts as a click | ditto (`leeway`) |
 | Frame | replaces; Shift appends; Ctrl deselects the selected ones in the frame and adds the others | engine `UI/MouseHandler.cpp`, `SelectedUnitsHandler.cpp` |
 | Double click | all of the type in the picture, with Ctrl on the map; Shift and Ctrl keep the selection | engine `SelectedUnitsHandler.cpp` |
 | Rank filter (frame, click with several hits, groups) | only the highest rank remains: building 1, builder and factories 2, otherwise 3 (catalog value, `rank`). Alt removes rank 3, Ctrl and group key no longer distinguish from rank 1, Shift not at all; a single unit and pure deselection remain | `Widgets/gui_selection_hierarchy.lua:315-422`, `Configs/selection_rank.lua:6-18` |
@@ -76,13 +76,16 @@ Rules in `input/selection.gd` and `input/groups.gd`. Sources: Zero-K v1.14.10.3 
 | Ctrl+0 to 9 / Ctrl+Shift+digit | set group to the selection (without selection clear it) / add the selection to it; a unit has at most one group | engine `UI/Groups/GroupHandler.cpp` |
 | Digit / Shift+digit | select group / add to selection | ditto |
 | digit a second time within 0.4 s (or with Space/Meta) | camera to the selected group | `Widgets/gui_group_recall_fix.lua:24-50, 139-176` |
+| Shift+digit with setting `shift_adds` (default off) | the selection joins the group first | `Widgets/gui_group_recall_fix.lua` |
+| Alt+digit, Alt+backquote, Ctrl+backquote | automatic groups per unit type ([widget](widgets/auto_group/README.md)) | `Widgets/unit_auto_group.lua` |
+| no default key: `select_all_visible`, `select_landw`, `selectairw`, `select_visible_constructor`, `select_same_except_builder`, `select_half`, `select_one`, `select_idle`, `select_constructor`, `select_non_constructor`, `lowhealth_60`, `lowhealth_100`, `highhealth_no_rearm_30`, `_60`, `_100`, `uikey1`, `uikey1a`, `uikey1b`, `uikey2a`, `uikey6`, `uikey7`, `clear_selection` | the Zero-K filters of that name; bind them in the keys window or `user://keys.cfg` | `Widgets/gui_selectkeys.lua`, engine `UI/SelectionKeyHandler.cpp` |
 | Shift+Q | take the selection out of its groups | `zk_keys.lua:111` |
 
 The engine manages the groups (snapshot field `group`, message `group`); grouped own units carry their number as a small mark (`input/group_marks.gd`, as `Widgets/unit_auto_group.lua`). Whether new units inherit the group of their factory (Zero-K option «Inherit Factory Control Group», default off) and that a transformed unit keeps its group is handled by `Widgets/unit_start_state.lua:1212-1230` in the engine itself; the client does nothing for it. Zero-K's key widgets do not see the client's inputs, therefore the client implements their rules itself.
 
 macOS: as in Zero-K, Ctrl-click serves the selection, right click is the right button or two fingers. Godot turns Ctrl-click into the right button; `input/mac_ctrl.gd` reverts this as the only place. Consequence: on the Mac, also a right click with Ctrl held counts as a left one (untested on the Mac).
 
-Deviations from Zero-K: no automatic groups (Alt+digit), no `selectmissiles`, no rank setting per unit, and no consideration of retreat in the rank filter; the unbound selection keys are missing; while a build menu is open, Shift+Q and Z belong to the grid keys.
+Deviations from Zero-K: no `selectmissiles`, no health/ammo filters with rearm orders, no selection by transport load, no rank setting per unit, and no consideration of retreat in the rank filter; while a build menu is open, Shift+Q and Z belong to the grid keys.
 
 ## Right click
 

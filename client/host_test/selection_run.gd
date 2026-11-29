@@ -42,6 +42,7 @@ const UNITS := {
 
 var checks := 0
 var failed := false
+var part_done := false  # set by a part that ran to its end
 var finished := false
 var sent: Array = []
 var world: WorldState
@@ -236,6 +237,17 @@ func _test() -> void:
 	await _builder_checks()
 	await _context_checks()
 	await _group_checks()
+	for part in ["hotkeys", "leeway", "shift_adds", "auto_group"]:
+		var before := checks
+		var failed_before := failed
+		failed = false
+		part_done = false
+		await call("_%s_checks" % part)
+		if not part_done:
+			_check(false, "part %s ran to its end" % part)
+		if not failed:
+			print("AUSWAHL PART %s OK: %d checks" % [part, checks - before])
+		failed = failed or failed_before
 	host.free()
 	await _frames()
 	finished = true
@@ -516,9 +528,6 @@ func _group_checks() -> void:
 	await _press(KEY_1, "m")
 	_check(view.camera.focus_goal != before, "Meta+1 bei gewaehlter Gruppe: Kamera sofort")
 	await _start([RAIDER_2])
-	await _press(KEY_1, "a")
-	_expect([RAIDER_2], "Alt+1 ohne Wirkung")
-	_check(_group_messages().is_empty(), "Alt+1 sendet nichts")
 	await _start([RAIDER_2])
 	await _press(KEY_2)
 	_expect([RAIDER_2], "leere Gruppe: Auswahl bleibt")
@@ -566,3 +575,213 @@ func _group_checks() -> void:
 	await _press(KEY_4, "c")
 	_check(_group_messages().is_empty() and _members(4).is_empty(), "Zuschauer: keine Gruppen")
 	world.spectator = false
+
+# gui_selectkeys.lua action strings; expected sets worked out by hand from the filters.
+func _hotkeys_checks() -> void:
+	await _look()
+	# Drop the extra units of the group checks.
+	for id in world.units.keys():
+		if id >= 1000:
+			world.remove_unit(id)
+	var Selection := Controls.Selection
+	for id in UNITS:
+		_unit(id, UNITS[id][0], UNITS[id][1], UNITS[id][2], UNITS[id][3])
+	for id in [RAIDER, RAIDER_2, CON, COMM]:
+		world.units[id].erase("group")
+	var run := func(action: String, before: Array) -> void:
+		world.select(before)
+		controls._select_key(action)
+	var unbound := ["select_all_visible", "select_landw", "selectairw", "select_visible_constructor",
+		"select_same_except_builder", "select_half", "select_one", "select_idle", "select_constructor",
+		"select_non_constructor", "highhealth_no_rearm_30", "lowhealth_60", "highhealth_no_rearm_60",
+		"lowhealth_100", "highhealth_no_rearm_100", "uikey1", "uikey1a", "uikey1b", "uikey2a", "uikey6", "uikey7",
+		"clear_selection"]
+	for action in unbound:
+		_check(host.keys.actions.has(action) and host.keys.specs(action).is_empty(), "%s exists unbound" % action)
+	# A binding in the keys window reaches the action.
+	_check(host.keys.rebind("select_all_visible", ["F9"]) == "", "bind select_all_visible")
+	await _start([])
+	await _key(KEY_F9)
+	_expect([RAIDER, RAIDER_2, CON, SOLAR, FACTORY, COMM], "select_all_visible by key")
+	host.keys.reset("select_all_visible")
+	run.call("select_landw", [])
+	_expect([RAIDER, RAIDER_2], "select_landw: visible armed land units without builders")
+	run.call("select_visible_constructor", [])
+	_expect([CON, COMM], "select_visible_constructor: mobile builders")
+	run.call("selectairw", [])
+	_expect([], "selectairw: no armed aircraft on screen")
+	run.call("select_same_except_builder", [RAIDER, CON])
+	_expect([RAIDER, RAIDER_2, FAR_RAIDER, LOW], "select_same_except_builder")
+	run.call("select_constructor", [RAIDER, CON, SOLAR])
+	_expect([RAIDER, SOLAR], "select_constructor removes builders")
+	run.call("select_non_constructor", [RAIDER, CON, SOLAR])
+	_expect([CON], "select_non_constructor keeps builders")
+	run.call("select_idle", [RAIDER, CON, COMM, RAIDER_2])
+	_expect([RAIDER, RAIDER_2], "select_idle removes the idle ones")
+	for step in [[29, false], [30, false], [31, true]]:
+		world.units[RAIDER]["hp"] = step[0] / 100.0
+		run.call("highhealth_no_rearm_30", [RAIDER])
+		_expect([RAIDER] if step[1] else [], "above 30 %% at %d" % step[0])
+	for step in [[59, true], [60, true], [61, false]]:
+		world.units[RAIDER]["hp"] = step[0] / 100.0
+		run.call("lowhealth_60", [RAIDER])
+		_expect([RAIDER] if step[1] else [], "up to 60 %% at %d" % step[0])
+		run.call("highhealth_no_rearm_60", [RAIDER])
+		_expect([] if step[1] else [RAIDER], "above 60 %% at %d" % step[0])
+	for step in [[98, true], [99, true], [100, false]]:
+		world.units[RAIDER]["hp"] = step[0] / 100.0
+		run.call("lowhealth_100", [RAIDER])
+		_expect([RAIDER] if step[1] else [], "damaged at %d" % step[0])
+		run.call("highhealth_no_rearm_100", [RAIDER])
+		_expect([] if step[1] else [RAIDER], "full at %d" % step[0])
+	run.call("uikey1", [])
+	_expect([], "uikey1: no transport, Raptor or radar aircraft")
+	run.call("uikey1b", [])
+	_expect([AIR], "uikey1b: name Swift")
+	world.units[RAIDER_2]["group"] = 3
+	run.call("uikey6", [RAIDER, SOLAR])
+	_expect([RAIDER, FAR_RAIDER, LOW, SOLAR], "uikey6 appends ungrouped units of the selected types")
+	world.units[RAIDER_2].erase("group")
+	# SelectionKeyHandler.cpp SelectPart/SelectOne: floor of the share, from a place that moves on.
+	controls.part_next = 0
+	var five := [RAIDER, RAIDER_2, CON, SOLAR, COMM]
+	five.sort()
+	run.call("select_half", five)
+	_expect(five.slice(0, 2), "select_half: floor of five halves")
+	var got := Selection.apply("select_half", five, five, 4)
+	_check(got == {"select": [five[4], five[0]], "next": 6}, "select_half wraps %s" % [got])
+	run.call("select_half", [RAIDER])
+	_expect([], "select_half of one unit selects nothing")
+	controls.part_next = 0
+	run.call("select_one", five)
+	_expect([five[1]], "select_one takes the next place")
+	run.call("select_one", five)
+	_expect([five[2]], "select_one moves on")
+	got = Selection.apply("select_one", five, five, 4)
+	_check(got == {"select": [five[0]], "next": 0}, "select_one wraps %s" % [got])
+	run.call("clear_selection", five)
+	_expect([], "clear_selection")
+	part_done = true
+
+# gui_selection_modkeys.lua leeway_time and leeway_distance.
+func _leeway_checks() -> void:
+	controls.use_settings(host.settings)
+	await _look()
+	await _start([])
+	var at := _at(CON)
+	var to := at + Vector2(40, -90)
+	_check(controls.option("leeway_time") == 0.15 and controls.option("leeway_distance") == 150.0, "leeway defaults")
+	var released := func(age: int, offset: Vector2) -> int:
+		controls.press_unit = CON
+		controls.press_at = to - offset
+		controls.press_ms = Time.get_ticks_msec() - age
+		return controls._leeway_unit(to)
+	_check(view.pick_own(to) != CON, "release beside the unit")
+	_check(released.call(0, Vector2(0, 149)) == CON and released.call(0, Vector2(0, 150)) == -1, "distance limit")
+	_check(released.call(400, Vector2(0, 9)) == -1, "time limit")
+	_check(controls.settings.set_value(controls.SETTINGS_ID, "leeway_time", 1.0) == "", "set leeway_time")
+	_check(released.call(400, Vector2(0, 9)) == CON, "longer leeway time")
+	controls.settings.set_value(controls.SETTINGS_ID, "leeway_distance", 5.0)
+	_check(released.call(0, Vector2(0, 9)) == -1, "shorter leeway distance")
+	controls.settings.set_value(controls.SETTINGS_ID, "leeway_distance", 150.0)
+	controls.settings.set_value(controls.SETTINGS_ID, "leeway_time", 0.0)
+	_check(released.call(0, Vector2.ZERO) == -1, "leeway off")
+	controls.settings.reset(controls.SETTINGS_ID, "leeway_time")
+	part_done = true
+
+# gui_group_recall_fix.lua "shift_adds".
+func _shift_adds_checks() -> void:
+	await _look()
+	for id in world.own_units():
+		world.units[id].erase("group")
+	world.set_group([SOLAR], 4, false)
+	await _start([RAIDER])
+	await _press(KEY_4, "s")
+	_expect([RAIDER, SOLAR], "off: Shift+4 only appends the group to the selection")
+	_check(_group_messages().is_empty() and _members(4) == [SOLAR], "off: group unchanged")
+	_check(controls.settings.set_value(controls.SETTINGS_ID, "shift_adds", true) == "", "set shift_adds")
+	await _start([RAIDER])
+	await _press(KEY_4, "s")
+	_check(_group_messages() == [[4, true, [RAIDER]]] and _members(4) == [RAIDER, SOLAR], "on: selection joins")
+	_expect([RAIDER, SOLAR], "on: and the group is selected too")
+	await _start([])
+	await _press(KEY_4, "s")
+	_check(_group_messages().is_empty(), "no selection: nothing sent")
+	controls.settings.reset(controls.SETTINGS_ID, "shift_adds")
+	part_done = true
+
+# unit_auto_group.lua.
+func _auto_group_checks() -> void:
+	await _look()
+	for id in world.own_units():
+		world.units[id].erase("group")
+	var widget: Node = host.widget("auto_group")
+	_check(widget != null, "auto_group runs")
+	if widget == null:
+		return
+	widget.types.clear()
+	var make := func(id: int, defid: String, extra := {}) -> void:
+		_unit(id, defid, Vector2(2700, 2000), "own", extra)
+	await _start([])
+	await _press(KEY_5, "a")
+	_check(_group_messages().is_empty() and widget.types.is_empty(), "no selection: nothing")
+	await _start([RAIDER, SOLAR])
+	await _press(KEY_5, "a")
+	_check(_group_messages() == [[5, true, [RAIDER, SOLAR]]], "Alt+5 %s" % [_group_messages()])
+	_expect([RAIDER, SOLAR], "Alt+5 keeps the selection")
+	sent.clear()
+	make.call(101, "raider")
+	_check(_group_messages() == [[5, true, [101]]], "unit that appears finished joins %s" % [_group_messages()])
+	sent.clear()
+	make.call(102, "con")
+	_check(_group_messages().is_empty(), "type without a group stays")
+	make.call(103, "raider", {"build": 0.5})
+	make.call(103, "raider", {"build": 0.9})
+	_check(_group_messages().is_empty(), "under construction")
+	make.call(103, "raider")
+	_check(_group_messages().is_empty(), "mobile unit waits until idle")
+	make.call(103, "raider", {"idle": true})
+	_check(_group_messages() == [[5, true, [103]]], "first idle %s" % [_group_messages()])
+	sent.clear()
+	world.units[103].erase("group")
+	make.call(103, "raider", {"idle": true})
+	_check(_group_messages().is_empty(), "joins only once")
+	make.call(104, "solar", {"build": 0.5})
+	make.call(104, "solar")
+	_check(_group_messages() == [[5, true, [104]]], "building joins when finished %s" % [_group_messages()])
+	sent.clear()
+	make.call(105, "raider", {"build": 0.5})
+	make.call(105, "raider", {"group": 2})
+	make.call(105, "raider", {"group": 2, "idle": true})
+	_check(_group_messages().is_empty(), "a unit with a group keeps it")
+	_check(host.settings.set_value("auto_group", "immediate", true) == "", "set immediate")
+	make.call(106, "raider", {"build": 0.5})
+	make.call(106, "raider")
+	_check(_group_messages() == [[5, true, [106]]], "immediate %s" % [_group_messages()])
+	host.settings.reset("auto_group", "immediate")
+	await _start([RAIDER])
+	await _press(KEY_QUOTELEFT, "a")
+	_check(_group_messages() == [[-1, false, [RAIDER]]] and widget.types == {"solar": 5}, "Alt+` %s" % [widget.types])
+	sent.clear()
+	make.call(107, "raider")
+	_check(_group_messages().is_empty(), "removed type stays out")
+	host.settings.set_value("auto_group", "add_all", true)
+	await _start([CON])
+	await _press(KEY_6, "a")
+	var cons := world.own_units().filter(func(id): return world.units[id]["defid"] == "con")
+	_check(_members(6) == cons and cons.size() > 1, "add_all: all of the type join %s" % [_members(6)])
+	_expect(cons, "add_all selects them")
+	host.settings.reset("auto_group", "add_all")
+	await _start([RAIDER, CON])
+	await _press(KEY_7, "a")
+	await _start([RAIDER, CON])
+	_motion(_at(CON))
+	await _press(KEY_QUOTELEFT, "c")
+	_expect([CON], "Ctrl+`: nearest to the pointer selected alone")
+	_check(_group_messages() == [[-1, false, [CON]]] and _members(7) == [RAIDER], "Ctrl+` %s" % [_group_messages()])
+	world.spectator = true
+	await _start([RAIDER])
+	await _press(KEY_8, "a")
+	_check(not widget.types.values().has(8), "spectator: no effect")
+	world.spectator = false
+	part_done = true
