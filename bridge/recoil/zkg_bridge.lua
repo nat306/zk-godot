@@ -778,6 +778,25 @@ function weapon.progress(value)
   return string.format("%.7f", math.max(0, math.min(1, value)))
 end
 
+-- Own and allied units: whole experience rank (ZK unit_rank_icons.lua, 1..10) and the fire and movement state
+-- for the unit types whose state ZK unit_state_icons.lua shows.
+function weapon.badges(id, ud, fields)
+  local experience = Spring.GetUnitExperience(id)
+  local rank = experience and math.min(10, math.floor(experience + 0.01)) or 0 -- 0.01 for float errors
+  if rank >= 1 then fields[#fields + 1] = field("rank", jsonNum(rank)) end
+  if not ud then return end
+  local fire = ud.canAttack or ud.isFactory
+  local move = (ud.canMove or ud.canPatrol) and (not ud.isBuilding or ud.isFactory)
+  if not (fire or move) then return end
+  local firestate, movestate = Spring.GetUnitStates(id, false)
+  if fire and firestate and firestate >= 0 and firestate <= 2 then
+    fields[#fields + 1] = field("firestate", jsonNum(firestate))
+  end
+  if move and movestate and movestate >= 0 and movestate <= 2 then
+    fields[#fields + 1] = field("movestate", jsonNum(movestate))
+  end
+end
+
 -- The unit types for which ZK gui_build_eta.lua shows the next missile; other types with a stockpile have none.
 weapon.STOCKPILERS = { staticnuke = true, subtacmissile = true, shipcarrier = true }
 
@@ -1279,6 +1298,7 @@ local function unitJson(id, visibility, typed)
     if (visibility == "own" or visibility == "ally") and not (build and build < 1) then
       weapon.stockpile(id, ud, fields)
     end
+    if visibility == "own" or visibility == "ally" then weapon.badges(id, ud, fields) end
     if visibility == "own" then
       if ud then weapon.unit(id, ud, fields) end
       -- Kontrollgruppe der Engine und Untaetigkeit (fertig, kein Befehl; Fabriken: nichts in der Bauschlange).

@@ -15,6 +15,7 @@ var engine_options = null       # Recht "engine_optionen": noch nicht vorhanden 
 var screen: Control = null      # eigene Flaeche auf der Ebene des Widgets
 var anchor := Control.PRESET_TOP_LEFT  # Anker des Platzes (Control.LayoutPreset)
 var menu: RefCounted = null     # api_menu.gd, gemeinsamer Reiter des Befehlsmenues, Recht "zustand"
+var unit_icons: RefCounted = null  # api_unit_icons.gd, shared rows of icons above units, right "zustand"
 var _keys: RefCounted = null
 var _modifiers := {}  # Zusatztasten des laufenden Tastendrucks
 var _controls: Node = null
@@ -26,6 +27,14 @@ func mode() -> Dictionary:
 	if _controls == null:
 		return {"order": "", "build": ""}
 	return {"order": _controls.order, "build": _controls.placement.def}
+
+# Interface hidden by the player (ZK "hide interface"): drawings in the own world layer hide with it.
+func interface_hidden() -> bool:
+	return _controls != null and _controls.interface_hidden
+
+# Shift held as a game key (not while typing into a text field), as far as the client has seen its events.
+func shift_held() -> bool:
+	return _controls != null and _controls.context() != "fokus" and _controls.mouse_mods.get("shift", false)
 
 # Wert einer im Manifest deklarierten Einstellung (farbe: Color), sonst null.
 func setting(key: String):
@@ -105,6 +114,7 @@ func close() -> void:
 	pictures = null
 	screen = null
 	menu = null
+	unit_icons = null
 	_controls = null
 	_settings = null
 	_keys = null

@@ -11,11 +11,13 @@ const ApiIntents := preload("res://widgets/host/api_intents.gd")
 const ApiMap := preload("res://widgets/host/api_map.gd")
 const ApiWidget := preload("res://widgets/host/api_widget.gd")
 const ApiMenu := preload("res://widgets/host/api_menu.gd")
+const ApiUnitIcons := preload("res://widgets/host/api_unit_icons.gd")
 const ROOT := "res://widgets"
 const NO_WIDGET := ["host", "shared"]
 
 var keys := Keys.new()
 var settings := Settings.new()
+var unit_icons := ApiUnitIcons.new()  # icons above units: suppliers and the widget that draws them
 var menu := ApiMenu.new()  # offener Reiter des Befehlsmenues, allen Widgets mit Zustand gemeinsam
 var errors: Array = []     # Ladefehler als Text
 var state: RefCounted = null
@@ -191,6 +193,7 @@ func _api(id: String, manifest: Dictionary) -> Api:
 		api.state = ApiState.new(state)
 		api.map = ApiMap.new(state, world, "bilder" in rights)
 		api.menu = menu
+		api.unit_icons = unit_icons
 	if "absichten" in rights and controls != null:
 		api.intents = ApiIntents.new(state, controls, commands)
 	if "welt" in rights and world != null:

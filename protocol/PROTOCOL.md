@@ -61,6 +61,7 @@ The bridge passes on only what the player would also see in the Zero-K window. S
 | `hp` | yes | yes, except if the unit type hides damage (then the field is missing) | no | never |
 | `build` | yes | yes | no | never |
 | `stockpile` | yes | never | never | never |
+| `rank`, `firestate`, `movestate` | yes | never | never | never |
 | `queue`, `producing` | own only | no | no | never |
 | Runtime sensor values (unit `sensors`) | yes, only deviations from the catalog | never | never | never |
 | Sight grid (`snapshot.sight`) | sight, radar and jammer of the own alliance | – | – | enemy coverage never |
@@ -238,6 +239,8 @@ Unit, required: `id`, `defid`, `team`, `pos`, `dir`, `visibility` (`own`, `ally`
 | `hp` | health fraction 0..1, two decimal places |
 | `build` | build progress 0..1, only while under construction, seven decimal places (the build ETA needs the small steps of long constructions) |
 | `stockpile` | own and allied units of the types `staticnuke`, `subtacmissile` and `shipcarrier` (as ZK `gui_build_eta.lua`) while finished and a missile is wanted (`GetUnitStockpile` queued > 0): progress 0..1 of the next one (rules param `gadgetStockpile`), four decimal places |
+| `rank` | own and allied units: whole experience rank 1 to 10 (`GetUnitExperience`, rounded down with 0.01 tolerance, capped); missing below 1 |
+| `firestate`, `movestate` | own and allied units: 0 to 2 (`GetUnitStates`); `firestate` for units that can attack and factories, `movestate` for units that move or patrol (buildings only if factories), as ZK `unit_state_icons.lua` |
 | `queue` | own factories only: `{def, count}` in order, identical neighbours combined |
 | `producing` | own factories only with a running build: `{def, build}`, `build` as above |
 | `group` | own only: control group 0 to 9 of the engine (`Spring.GetUnitGroup`); without a group the field is missing |

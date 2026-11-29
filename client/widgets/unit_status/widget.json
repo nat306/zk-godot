@@ -1,0 +1,17 @@
+{
+	"id": "unit_status",
+	"api": 1,
+	"platz": "unit_status",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand", "welt"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "size", "typ": "zahl", "standard": 30, "bereich": [10, 40, 1], "pfad": "Settings/Interface/Hovering Icons", "quelle": "godot"},
+		{"schluessel": "when_zoomed_out", "typ": "bool", "standard": true, "pfad": "Settings/Interface/Hovering Icons", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_icons.lua"],
+		"version": "v1.14.10.3"
+	}
+}

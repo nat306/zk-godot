@@ -246,6 +246,9 @@ for _evidence, _rows in {
     "Test: tests/test_build_helpers.py::test_build_eta": "G3-021",
     "Test: tests/test_build_helpers.py::test_antinuke_coverage": "G6-014",
     "Test: tests/test_build_helpers.py::test_missile_silo_range": "G6-015",
+    "Test: tests/test_unit_status.py::test_icon_row": "G6-004",
+    "Test: tests/test_unit_status.py::test_rank_icons": "G6-005",
+    "Test: tests/test_unit_status.py::test_state_icons": "G6-006",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

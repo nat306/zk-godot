@@ -297,6 +297,7 @@ func _notification(what: int) -> void:
 		hovering = false
 		space = false
 		mouse_mods.erase("meta")
+		mouse_mods.erase("shift")
 		cancel_drag()
 		end_scroll()
 	elif what == NOTIFICATION_WM_MOUSE_EXIT:

@@ -1,0 +1,16 @@
+{
+	"id": "state_icons",
+	"api": 1,
+	"platz": "state_icons",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand", "bilder"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "only_on_shift", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Hovering Icons", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_state_icons.lua"],
+		"version": "v1.14.10.3"
+	}
+}
