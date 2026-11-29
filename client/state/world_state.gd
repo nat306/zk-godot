@@ -12,6 +12,7 @@ signal unit_added(id: int)
 signal unit_changed(id: int)
 signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
+signal unit_killed(id: int)  # reported destroyed, also if no longer listed
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
 signal commands_changed  # neuer Befehlskatalog in catalog.commands
@@ -149,6 +150,8 @@ func handle(msg: Dictionary) -> void:
 				var id := int(msg["id"])
 				if units.has(id) and msg.get("reason") == "destroyed":
 					unit_destroyed.emit(position_of(id))
+				if msg.get("reason") == "destroyed":
+					unit_killed.emit(id)
 				remove_unit(id)
 		"events":
 			_events(msg.get("events"))

@@ -53,7 +53,9 @@ func _snap(units: Array, sight := []) -> void:
 			text += alphabet[west + east]
 		rows.append([row, text])
 	main.state.set_frame(main.state.frame + 1)
-	_send("snapshot", {"frame": main.state.frame, "units": units, "sight": {"full": true, "rows": rows}})
+	# As the bridge: one full grid per connection, then rows only (a second full grid means another alliance).
+	_send("snapshot", {"frame": main.state.frame, "units": units,
+		"sight": {"full": not main.state.sight.known, "rows": rows}})
 
 # Rings of a layer as [x, z, radius].
 func _plain(layer: String) -> Array:
@@ -135,8 +137,7 @@ func _part_defence() -> void:
 	await _settle()
 	_check([1500.0, 1500.0, 430.0] in _plain("defence"), "enemy defence out of sight is remembered")
 	_check([3500.0, 1500.0, 610.0] in _plain("defence"), "untyped radar contact keeps the known ring")
-	_snap(rest, [[1, 1]])
-	await _settle()
+	_watch(rest, _around(1, 1), 8)
 	_check(not [1500.0, 1500.0, 430.0] in _plain("defence"), "gone once its place is seen without it")
 	_snap(units.filter(func(u): return u["id"] != 8), seen)
 	await _settle()
@@ -145,6 +146,72 @@ func _part_defence() -> void:
 	await _settle()
 	_check(_plain("defence").is_empty() and reach.known.is_empty() and _mesh_ok("defence"),
 		"connection lost: nothing remembered")
+
+# The four cells whose centres surround a place just west and north of the centre of cell [column, row].
+func _around(column: int, row: int) -> Array:
+	return [[column - 1, row - 1], [column, row - 1], [column - 1, row], [column, row]]
+
+# One snapshot and one look of the overlay per step of 0.5 s.
+func _watch(units: Array, sight: Array, steps: int) -> void:
+	for i in steps:
+		_snap(units, sight)
+		reach.update(0.5)
+
+func _part_memory() -> void:
+	var turret := _enemy(1, "turretlaser", 1500, 1500)
+	var ring := [1500.0, 1500.0, 430.0]
+	var near := _around(1, 1)
+	_watch([turret], near, 1)
+	# The spotter dies: the unit is gone at once, the grid still says "in sight" for a moment.
+	_watch([], near, 3)
+	_watch([], [], 12)
+	_check(ring in _plain("defence"), "remembered although unit and sight were lost one after the other")
+	# Edge of sight: the centre of the own cell is seen, the place of the defence may not be.
+	_watch([], [[1, 1]], 12)
+	_check(ring in _plain("defence"), "remembered at the edge of sight")
+	for missing in near:
+		_watch([], near.filter(func(c): return c != missing), 12)
+		_check(ring in _plain("defence"), "remembered while cell %s is dark" % [missing])
+	_watch([], near, 4)
+	_watch([], [], 1)
+	_watch([], near, 4)
+	_check(ring in _plain("defence"), "interrupted sight does not add up")
+	_watch([turret], near, 1)
+	_watch([], near, 4)
+	_check(ring in _plain("defence"), "seen again: the confirmation starts anew")
+	_watch([], [], 1)
+	_snap([], near)
+	reach.update(0.5)
+	for i in 12:
+		reach.update(0.5)  # no new frame
+	_check(ring in _plain("defence"), "no confirmation without new data")
+	_watch([], [], 1)
+	_watch([], near, 1)
+	_snap([], near)
+	reach.update(60.0)
+	_check(ring in _plain("defence"), "one hitch does not confirm")
+	_watch([], near, 6)
+	_check(not ring in _plain("defence") and reach.known.is_empty(), "gone after lasting sight without it")
+	# Reported destroyed: gone at once, also when the snapshot dropped it before.
+	for listed in [true, false]:
+		_watch([turret], near, 1)
+		_check(ring in _plain("defence"), "ring before the destruction")
+		if not listed:
+			_watch([], [], 1)
+		_send("unit_removed", {"frame": main.state.frame, "id": 1, "reason": "destroyed"})
+		await _settle()
+		_check(not ring in _plain("defence"), "destroyed, listed %s: gone" % listed)
+	_watch([turret], near, 1)
+	_send("unit_removed", {"frame": main.state.frame, "id": 1})
+	await _settle()
+	_check(ring in _plain("defence"), "removed without reason: remembered")
+	# A spectator changes alliance: a second full grid, nothing of the old side stays.
+	_watch([], [], 1)
+	_check(ring in _plain("defence"), "still remembered before the change")
+	var rows := range(8).map(func(r): return [r, "AAAA"])
+	_send("snapshot", {"frame": main.state.frame + 1, "units": [], "sight": {"full": true, "rows": rows}})
+	await _settle()
+	_check(_plain("defence").is_empty() and reach.known.is_empty(), "other alliance: memory dropped")
 
 func _part_selection() -> void:
 	var settings: RefCounted = main.host.settings

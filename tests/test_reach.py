@@ -31,6 +31,9 @@ class Reach(unittest.TestCase):
     def test_defence_rings(self):
         self.part("defence")
 
+    def test_defence_memory(self):
+        self.part("memory")
+
     def test_selected_weapon_ranges(self):
         self.part("selection")
 

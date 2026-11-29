@@ -13,6 +13,8 @@ extends RefCounted
 
 # Raster neu, geaendert, nicht mehr bekannt oder Nebel geschaltet (nicht je Ueberblendschritt)
 signal sight_changed
+# A second full grid on one connection: a spectator now sees another alliance
+signal alliance_changed
 
 const ALPHABET := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 const MAX_CELLS := 128      # Vertrag: hoechstens so viele Zellen je Achse
@@ -144,6 +146,8 @@ func _apply(value, frame: int) -> void:
 	prev_texture.update(prev_image)
 	_set_blend(0.0 if fade else 1.0)
 	_publish_on()
+	if switched:
+		alliance_changed.emit()
 	sight_changed.emit()
 
 # Gepruefte Zeilen [[Zeile, Text]] oder leer: aufsteigend, passende Laenge, nur Zeichen des Alphabets,

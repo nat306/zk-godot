@@ -13,6 +13,10 @@ const ID := "reach"
 const SETTINGS := [{"schluessel": "weapons", "typ": "bool", "standard": false}]  # ZK default: off
 const REFRESH := 0.1      # s between looks at the selection, 0.25 s for the defences
 const DEFENCE_REFRESH := 0.25
+# Snapshot and sight grid are not simultaneous: a remembered enemy defence is only dropped once its place has been
+# in sight without it for CONFIRM seconds of arriving data. MAX_STEP: a hitch must not count as confirmation.
+const CONFIRM := 2.0
+const MAX_STEP := 0.5
 const MAX_SELECTED := 96  # rings per kind of the selection
 const LIFT := 6.0
 const WIDTH := 2.0        # pixels
@@ -77,6 +81,8 @@ var settings: RefCounted = null
 var rings := {"defence": [], "selection": [], "cursor": []}
 var builds := {"defence": 0, "selection": 0, "cursor": 0}  # mesh rebuilds
 var known := {}             # defences seen: id -> {"defid", "pos", "team": "enemy"|"own"}
+var _gone := {}             # remembered enemy defences missing in sight: id -> seconds confirmed
+var _checked_frame := -1    # game frame at the last look at the defences
 var _meshes := {}
 var _selection_age := REFRESH
 var _defence_age := DEFENCE_REFRESH
@@ -97,6 +103,8 @@ func _init(view: Node3D) -> void:
 		_meshes[layer] = drawing
 	view.state.map_changed.connect(_reset)
 	view.state.catalog_changed.connect(_catalog_changed)
+	view.state.unit_killed.connect(_forget)  # seen dying: gone at once, as widget:UnitDestroyed
+	view.state.sight.alliance_changed.connect(_forget_all)  # a spectator's memory of the other side
 	view.state.selection_changed.connect(func(): _selection_age = REFRESH)
 
 func bind(store: RefCounted) -> void:
@@ -107,12 +115,20 @@ func mesh_of(layer: String) -> ArrayMesh:
 	return _meshes[layer].mesh
 
 func _reset() -> void:
-	known.clear()
+	_forget_all()
 	for layer in rings:
 		rings[layer] = []
 		mesh_of(layer).clear_surfaces()
 	_selection_age = REFRESH
 	_defence_age = DEFENCE_REFRESH
+
+func _forget(id: int) -> void:
+	known.erase(id)
+	_gone.erase(id)
+
+func _forget_all() -> void:
+	known.clear()
+	_gone.clear()
 
 func _catalog_changed() -> void:
 	if world.state.catalog.units.is_empty():  # connection lost
@@ -124,8 +140,8 @@ func update(delta: float) -> void:
 	_selection_age += delta
 	_defence_age += delta
 	if _defence_age >= DEFENCE_REFRESH:
+		_show("defence", defence_rings(_defence_age))
 		_defence_age = 0.0
-		_show("defence", defence_rings())
 	if _selection_age >= REFRESH:
 		_selection_age = 0.0
 		_show("selection", selection_rings())
@@ -134,8 +150,11 @@ func update(delta: float) -> void:
 func update_cursor(order: String, point, placement: RefCounted, meta: bool) -> void:
 	_show("cursor", cursor_rings(order, point, placement, meta))
 
-func defence_rings() -> Array:
+# elapsed: seconds since the last call.
+func defence_rings(elapsed := 0.0) -> Array:
 	var state: RefCounted = world.state
+	var fresh: bool = state.frame != _checked_frame  # no new data (pause, stalled link): nothing is confirmed
+	_checked_frame = state.frame
 	for id in state.units:
 		var unit: Dictionary = state.units[id]
 		var defid: String = unit["defid"]
@@ -145,13 +164,22 @@ func defence_rings() -> Array:
 			known[id] = {"defid": defid, "pos": unit["pos"],
 				"team": "enemy" if unit["visibility"] in ["enemy", "radar"] else "own"}
 		else:
-			known.erase(id)
+			_forget(id)
 	for id in known.keys():
 		if state.units.has(id):
+			_gone.erase(id)
 			continue
-		# Gone from the snapshot: an enemy defence stays until its place is in sight without it.
-		if known[id]["team"] != "enemy" or _in_sight(known[id]["pos"]):
-			known.erase(id)
+		# Gone from the snapshot: an enemy defence stays until its place stays in sight without it.
+		if known[id]["team"] != "enemy":
+			_forget(id)
+		elif not _in_sight(known[id]["pos"]):
+			_gone.erase(id)
+		elif not _gone.has(id):
+			_gone[id] = 0.0
+		elif fresh:
+			_gone[id] += minf(elapsed, MAX_STEP)
+			if _gone[id] >= CONFIRM:
+				_forget(id)
 	var out := []
 	for id in known:
 		var entry: Dictionary = known[id]
@@ -179,13 +207,18 @@ func defence_rings() -> Array:
 			out.append([p.x, p.z, radius + 3.0, Color(SECOND, ALPHA)])
 	return out
 
+# The grid is measured at cell centres: all four centres around the place must be in sight, so that a defence
+# just beyond the edge of sight does not count as seen.
 func _in_sight(p: Vector3) -> bool:
 	var sight: RefCounted = world.state.sight
 	if not sight.known:
 		return false
-	var cell := Vector2i(int(p.x / sight.cell), int(p.z / sight.cell))
-	cell = cell.clamp(Vector2i.ZERO, sight.size - Vector2i.ONE)
-	return sight.image.get_pixelv(cell).r > 0.5
+	var first := Vector2i((Vector2(p.x, p.z) / sight.cell - Vector2(0.5, 0.5)).floor())
+	for offset in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(0, 1), Vector2i(1, 1)]:
+		var cell: Vector2i = (first + offset).clamp(Vector2i.ZERO, sight.size - Vector2i.ONE)
+		if sight.image.get_pixelv(cell).r <= 0.5:
+			return false
+	return true
 
 func selection_rings() -> Array:
 	var state: RefCounted = world.state
