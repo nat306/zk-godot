@@ -1,1 +1,1 @@
-{"protocol_version":6,"msg":"command","id":"g1764180000-8","seq":8,"type":"build","units":[101],"def":"staticmex","target":[1890.0,80.5,2240.0],"facing":0,"queue":true}
+{"protocol_version":7,"msg":"command","id":"g1764180000-8","seq":8,"type":"build","units":[101],"def":"staticmex","target":[1890.0,80.5,2240.0],"facing":0,"queue":true}

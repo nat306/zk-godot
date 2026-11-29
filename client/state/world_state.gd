@@ -1,5 +1,5 @@
 extends RefCounted
-# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v6), haelt Spiel, Katalog,
+# Zustandsmodell ohne Szenenknoten: deutet alle Nachrichten der Bridge (Vertrag v7), haelt Spiel, Katalog,
 # Einheiten, Auswahl und offene Ziele. Befehle erzeugt commands.gd. Positionen in Protokollkoordinaten.
 
 signal map_changed
@@ -19,6 +19,7 @@ signal commanders_changed  # Commanderwahl in commanders
 signal startbox_changed    # Wahl der Startposition in start_box
 signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
+signal chat_changed  # new line in chat, or emptied
 
 const Catalog := preload("res://state/catalog.gd")
 const Sight := preload("res://state/sight.gd")
@@ -29,7 +30,12 @@ const StartPhase := preload("res://state/start_phase.gd")
 const AllyStarts := preload("res://state/ally_starts.gd")
 const Havens := preload("res://state/havens.gd")
 const WidgetOrders := preload("res://state/widget_orders.gd")
-const PROTOCOL_VERSION := 6
+const PROTOCOL_VERSION := 7
+const CHAT_KINDS := ["all", "allies", "spectators", "private", "host", "game", "console"]
+const CHAT_CHANNELS := ["all", "allies"]
+const CHAT_HISTORY := 60
+const CHAT_TEXT := 256  # characters of one received line
+const CHAT_INPUT := 250  # characters of one sent line
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
 # JUMP_MATCH is the horizontal tolerance between both targets, JUMP_QUEUED the game frames after the accepted
@@ -57,6 +63,7 @@ var result := ""     # won, lost, draw (nur bei over, opt.)
 var start_phase := {}  # game.start before the match (start_phase.gd), empty: nothing reported
 var paused := false
 var spectator := false
+var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var my_team := -1       # -1: none (spectator) or unknown
@@ -151,6 +158,8 @@ func handle(msg: Dictionary) -> void:
 				remove_unit(id)
 		"events":
 			_events(msg.get("events"))
+		"chat":
+			_chat(msg)
 
 # Abstand zum vorigen Snapshot messen. Buendel nach einem Haenger und Pausen zaehlen nicht.
 func note_snapshot(now_ms: int) -> void:
@@ -180,6 +189,41 @@ func _hello(msg: Dictionary) -> void:
 	sight.hello(msg)
 	features.clear()
 	map_changed.emit()
+
+func _chat(msg: Dictionary) -> void:
+	var kind := _text(msg.get("kind"))
+	var text := plain_line(_text(msg.get("text")), CHAT_TEXT)
+	if not kind in CHAT_KINDS or text.strip_edges().is_empty():
+		return
+	chat.append({"kind": kind, "text": text, "name": plain_line(_text(msg.get("name")), CHAT_TEXT),
+		"spectator": msg.get("spectator") == true, "at": Time.get_ticks_msec()})
+	if chat.size() > CHAT_HISTORY:
+		chat = chat.slice(chat.size() - CHAT_HISTORY)
+	chat_changed.emit()
+
+# One line without control characters and without line or direction overrides, at most limit characters.
+static func plain_line(text: String, limit: int) -> String:
+	var out := ""
+	for i in mini(text.length(), limit):
+		var c := text.unicode_at(i)
+		var hidden: bool = c < 32 or c >= 127 and c < 160 or c >= 0x2028 and c <= 0x202e or c >= 0x2066 and c <= 0x2069
+		out += " " if hidden else text[i]
+	return out
+
+# Message sending a chat line to all or to the allies; empty: not connected, unknown channel or nothing to say.
+# The bridge cleans the text again before the engine sees it.
+func chat_message(channel: String, text: String) -> Dictionary:
+	var line := plain_line(text, CHAT_INPUT).strip_edges()
+	if phase.is_empty() or not channel in CHAT_CHANNELS or line.is_empty():
+		return {}
+	return {"protocol_version": PROTOCOL_VERSION, "msg": "say", "channel": channel, "text": line}
+
+# Zero-K's rule for a plain Enter (gui_chili_proconsole_test.lua, default "auto"): spectators and players
+# without an ally team write to the allies channel, players only with more than one team on their side.
+func chat_to_allies() -> bool:
+	if spectator or my_ally_team < 0:
+		return true
+	return teams.values().filter(func(t): return t.get("ally_team", -1) == my_ally_team).size() > 1
 
 func _economy(v) -> void:
 	var fresh := {}
@@ -341,6 +385,7 @@ func clear() -> void:
 	start_phase = {}
 	paused = false
 	spectator = false
+	chat = []
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
@@ -352,6 +397,7 @@ func clear() -> void:
 	snapshot_at = 0
 	snapshot_interval = 0.1
 	set_frame(0)
+	chat_changed.emit()
 	catalog_changed.emit()
 	commands_changed.emit()
 	commanders_changed.emit()

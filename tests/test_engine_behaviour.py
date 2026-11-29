@@ -531,7 +531,7 @@ class HarnessTest(unittest.TestCase):
             engine = os.path.join(base, "spring-headless")
             with open(engine, "w") as f:
                 f.write("#!%s\nimport socket\ns = socket.create_connection(('127.0.0.1', %s), 30)\n"
-                        "s.sendall(b'{\"protocol_version\": 6, \"msg\": \"game\", \"phase\": \"running\"}\\n')\n"
+                        "s.sendall(b'{\"protocol_version\": 7, \"msg\": \"game\", \"phase\": \"running\"}\\n')\n"
                         "s.close()\n" % (sys.executable, number))
             os.chmod(engine, 0o755)
             out = os.path.join(base, "out")

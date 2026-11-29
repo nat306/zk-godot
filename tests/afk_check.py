@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from e2e_driver import Bridge, results, verdict
 
-BEAT = b'{"protocol_version":6,"msg":"afk"}'
+BEAT = b'{"protocol_version":7,"msg":"afk"}'
 STATE = re.compile(r"ZKGP afk (\d+) ([01])\s*$", re.M)
 RECEIVED = re.compile(r"Lagmonitor activity playerID,? \d+,? .*?(\d+(?:\.\d+)?)\s*$", re.M)
 

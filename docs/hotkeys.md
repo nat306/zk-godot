@@ -37,6 +37,7 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 | `moveforward`, `moveback`, `moveleft`, `moveright`, `moveup`, `movedown` | Any+arrows, Any+PageUp/PageDown |
 | `crudemenu`, `exitwindow`, `quitforce`, `crudesubmenu` | Esc, Shift+Esc, Ctrl+Shift+Esc, F10 |
 | `hideinterfaceandcursor` | Ctrl+F5 (hides the interface; the cursor stays) |
+| `chat`, `chatally`, `chatall`, `edit_escape` | Enter, Alt+Enter, Ctrl+Enter (also Shift+Enter), Esc ([chat](../client/widgets/chat/README.md)) |
 
 ## Differences kept
 
@@ -54,7 +55,7 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 
 | Zero-K action | Key |
 | --- | --- |
-| chat (`chat`, `chatall`, `chatally`, `chatswitch...`) and text editing (`edit_...`, `pastetext`) | Enter variants, editing keys, Ctrl+V |
+| `chatswitch...`, text editing (`edit_...`, `pastetext`) beyond the keys of the Godot text field | Alt/Ctrl variants, editing keys |
 | `drawinmap`, `clearmapmarks`, `lastmsgpos` | backquote and similar, Alt+backquote, F3 |
 | `speedup`, `slowdown`, `singlestep`, `forcestart` | + / -, Alt+O, Alt+F |
 | `specteam 0` to `19` | 0 to 9, Ctrl+0 to 9 (the digits select groups in the client) |
