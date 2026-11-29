@@ -92,7 +92,7 @@ func heights(m: Dictionary) -> PackedFloat32Array:
 		out[i] = lo + bytes.decode_u16(i * 2) * scale
 	return out
 
-## "packed" keeps the texture block compressed in memory (view/texture_pack.gd); for model textures.
+## "packed" allows block compression in memory (view/texture_pack.gd, start option); for model textures.
 func texture(m: Dictionary, key: String, mipmaps := true, packed := false) -> Texture2D:
 	var path := _path(m, m.get(key))
 	if path == "":

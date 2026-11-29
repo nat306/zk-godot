@@ -510,9 +510,15 @@ sauberer_start() {
     LANG=en_US.UTF-8 "$@"
 }
 
+# Optional memory savings of the 3D window, both off unless the file exists in "daten" (README, Memory options).
+OPTIONEN=()
+for o in texture-compression shadow-16bit; do
+  if [ -e "$OWN/$o" ]; then OPTIONEN+=("--$o=on"); say "3D window option: --$o=on (file $o)."; fi
+done
+
 say "Starte das 3D-Fenster ..."
 ( cd "$LOG" && sauberer_start "$GODOT" --print-fps --path "$CLIENT" --log-file "$LOG/godot-engine.log" \
-    -- --assets="$STAND" ) \
+    -- --assets="$STAND" ${OPTIONEN[@]+"${OPTIONEN[@]}"} ) \
   > "$LOG/godot.log" 2>&1 < /dev/null &
 GPID=$!
 i=0

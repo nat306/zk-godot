@@ -2,6 +2,7 @@ extends SceneTree
 # Memory and frame time by cause (not a test), against the mock scene "battle" or "army":
 # godot --path client --resolution 2560x1440 --script res://host_test/memory_probe.gd -- --port=<n> --assets=<dir>
 #   --probe-out=<file.json> [--probe-ablate[=name,name]] [--probe-shots=<folder>] [--probe-views=name,name] [--probe-still]
+#   [--texture-compression=on] [--shadow-16bit=on] (view/graphics.gd; both off by default)
 #   [--probe-frames=<n>] [--probe-settle=<n>] [--probe-limit=<seconds>] [--probe-cpu] [--probe-lean]
 # --probe-lean hides the world before the steps (render targets stay), so memory steps draw fast; the renderer
 # frees replaced buffers some frames later, so memory needs --probe-settle=6 or more.
@@ -11,6 +12,7 @@ extends SceneTree
 
 const Stage := preload("res://shots_stage.gd")
 const Shots := preload("res://shots.gd")
+const Graphics := preload("res://view/graphics.gd")
 
 var main: Node
 var out := {}
@@ -201,7 +203,7 @@ func _ablate(view: Node3D, only: PackedStringArray) -> void:
 	var env: Environment = view.terrain.environment
 	var sun: DirectionalLight3D = view.terrain.sun
 	var shadow: int = ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/size")
-	var bits: bool = ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/16_bits")
+	var bits: bool = Graphics.shadow_16bit() or ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/16_bits")
 	var msaa := root.msaa_3d
 	var aa := root.screen_space_aa
 	var hide := func(nodes: Array, on: bool) -> void:

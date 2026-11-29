@@ -519,6 +519,27 @@ class Normalfall(Base):
                               "startdatei.sha256", "zero-k-ordner-geaendert.txt"}, got)
         self.assertFalse(alive(g["pid"]))
 
+    def test_memory_options_reach_the_3d_window(self):
+        self.fake("godot_mode", "closes")
+        self.fake("spring_mode", "wait")
+        names = ("texture-compression", "shadow-16bit")
+        for chosen in ((), names[:1], names[1:], names):
+            with self.subTest(chosen=chosen):
+                for n in names:
+                    if os.path.exists(self.daten + "/" + n):
+                        os.remove(self.daten + "/" + n)
+                for n in chosen:
+                    write(self.daten + "/" + n, "")
+                for n in ("godot.json", "spring.json"):
+                    if os.path.exists(self.T + "/fake/" + n):
+                        os.remove(self.T + "/fake/" + n)
+                rc, out = self.run_start()
+                self.assertEqual(rc, 0, out)
+                argv = self.json("godot.json")["argv"]
+                self.assertEqual(argv[argv.index("--"):], ["--", "--assets=" + self.daten + "/stand/assets-extern"]
+                                 + ["--%s=on" % n for n in chosen])
+                self.assertEqual(out.count("3D window option:"), len(chosen), out)
+
     def test_fenstermodus(self):
         write(self.daten + "/zk-fenster", "")
         rc, out = self.run_start()
