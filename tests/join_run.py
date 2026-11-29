@@ -23,9 +23,17 @@ import demo_file
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.append(os.path.join(ROOT, "launcher"))
 import content_check
-GAME, MAP = "Zero-K v1.14.10.3", "Red Comet"
+
+
+def match_names(path):
+    """(game name, map name) of a match file."""
+    expected = content_check.load_expected(path)
+    return expected["game"]["name"], expected["map"]["name"]
+
+
 CHOBBY_SHA256 = "5f8f05f3d5cdadf93fbb98048f3c69e88e47d63af3ef514c45f432b576bf5409"  # Chobby dedee7b
 PLAYER = "Dev"
+GAME, MAP = match_names(ROOT + "/launcher/content.json")  # join() takes them from --content
 # server log (srv/infolog.txt)
 INGAME = r"\[GameServer\] Player %s finished loading and is now ingame" % PLAYER
 LEFT = r"\[GameServer\] (?:Player|Spectator) %s left the game:.*" % PLAYER
@@ -300,7 +308,7 @@ def other_game(path, data):
     """A data folder with the real maps and a game of the same name but different content."""
     os.makedirs(path + "/games/zk_other.sdd")
     os.symlink(os.path.realpath(data + "/maps"), path + "/maps")
-    name, version = GAME.split(" ", 1)
+    name, _, version = GAME.partition(" ")
     write(path + "/games/zk_other.sdd/modinfo.lua",
           "return { name = '%s', version = '%s', shortname = 'ZK', modtype = 1 }\n" % (name, version))
     return path
@@ -392,6 +400,7 @@ def replay_end(ended_itself, exit_code, engine_log, recorded_last):
 
 
 def join(a, out):
+    global GAME, MAP  # of the match file given with --content
     check_start(a, [(socket.SOCK_DGRAM, a.host_port), (socket.SOCK_STREAM, a.bridge_port)])
     if sha256(a.chobby) != CHOBBY_SHA256:
         sys.exit("the Chobby template is not the checked revision")
@@ -399,6 +408,7 @@ def join(a, out):
         expected = content_check.load_expected(a.content)
     except content_check.Refused as refused:
         sys.exit("CONTENT REFUSED: %s" % refused)
+    GAME, MAP = expected["game"]["name"], expected["map"]["name"]
     srv, cli = out + "/srv", out + "/cli"
     os.makedirs(cli)
     if a.case == "diffmap":

@@ -108,11 +108,8 @@ class Lauf(T.Base):
         super().install_copy(dest, manifest_sum)
         with open(dest) as f:
             text = f.read()
-        with open(T.REPO + "/launcher/content.json") as f:
-            expected = json.load(f)  # real data here, so the real expected content instead of the test values
         for k, v in (("HOSTPORT", A.hostport), ("PORT", A.port), ("WARTE", 90), ("NACHLAUF", 15),
-                     ("GEDULD", 300), ("SPIEL_INDEX", expected["game"]["archive"]),
-                     ("SPIEL_SUM", expected["game"]["sha256"]), ("KARTE_SUM", expected["map"]["sha256"])):
+                     ("GEDULD", 300)):
             text, n = re.subn(r"(?m)^%s=.*$" % k, "%s=%s" % (k, v), text)
             self.assertEqual(n, 1, k)
         os.chmod(dest, 0o700)
@@ -125,7 +122,13 @@ class Lauf(T.Base):
         wrapper = '#!/bin/sh\n%sexec "%s" "$@"\n' % (
             'LD_LIBRARY_PATH="%s" ' % A.libs if A.libs else "", self.real)
         shutil.rmtree(self.engine)
-        self.enginefiles = {"spring-headless": wrapper.encode()}
+        # real data here, so the real match file instead of the test values
+        with open(T.REPO + "/launcher/content.json", encoding="utf-8") as f:
+            text = f.read()
+        self.match = json.loads(text)
+        self.save_match(text)
+        source = "engine, version %s, test\n" % self.match["engine"]["version"]
+        self.enginefiles = {"spring-headless": wrapper.encode(), "SOURCE.txt": source.encode()}
         self.enginefiles["engine.sha256"] = T.paket.liste(self.enginefiles)
         for rel, content in self.enginefiles.items():
             T.write(self.engine + "/" + rel, content.decode(), 0o700 if rel == "spring-headless" else 0o600)
@@ -148,8 +151,10 @@ class Lauf(T.Base):
         for rel in ("packages", "pool", "rapid"):
             os.symlink(data + "/" + rel, self.zk + "/" + rel)
         # test setup (root owned on the Mac): real map, stand-in client; program folder: real bridge and list
-        card = self.share + "/assets-extern/original/maps/red_comet/red_comet.sd7"
-        shutil.copyfile(data + "/maps/red_comet.sd7", card)
+        name = self.match["map"]["archive"].split("/")[1]
+        card = self.share + "/assets-extern/original/maps/%s/%s" % (os.path.splitext(name)[0], name)
+        os.makedirs(os.path.dirname(card), exist_ok=True)
+        shutil.copyfile(data + "/maps/" + name, card)
         os.chmod(card, 0o644)  # the start file rejects a group writable test setup
         with open(T.REPO + "/bridge/recoil/zkg_bridge.lua") as f:
             bridge = f.read()
@@ -238,7 +243,7 @@ class Lauf(T.Base):
         self.assertEqual(left, [], "engine left behind")
         self.assertIn("ZKG Bridge: verbunden", info)
         self.assertIn(AI, info)
-        self.assertIn("Zero-K content OK: Zero-K v1.14.10.3 (", "".join(lines))
+        self.assertIn("Zero-K content OK: %s (" % self.match["game"]["name"], "".join(lines))
         self.assertRegex(client, r"\n[1-9]\d* PASS, 0 FAIL")
         text = "".join(lines)
         for line in ("Starte die Zero-K-Simulation ohne Fenster", "Spiel und 3D-Fenster sind verbunden.",

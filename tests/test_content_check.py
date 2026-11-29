@@ -38,6 +38,7 @@ def content(root, game, map_name):
     index = package(root, GAME_FILES)
     write(root + "/maps/map.sd7", b"map archive")
     return {"game": {"name": game, "archive": "packages/game.sdp", "sha256": hashlib.sha256(index).hexdigest()},
+            "engine": {"version": "2026.07.04"},
             "map": {"name": map_name, "archive": "maps/map.sd7",
                     "sha256": hashlib.sha256(b"map archive").hexdigest()}}
 
@@ -306,6 +307,32 @@ class Content(unittest.TestCase):
         write(self.file, b"{")
         self.refused("not readable")
 
+    def test_match_file_values(self):
+        good = self.expected
+        bad = [(dict(good, engine=value), "needs exactly the text version") for value in
+               ({}, "2026.07.04", {"version": 2026}, {"version": "2026.07.04", "path": "x"})]
+        bad += [(dict(good, engine={"version": value}), "version must look like NNNN.NN.NN")
+                for value in ("", "2026.7.4", "2026.07.04\n", "2026.07.04;")]
+        bad += [({k: good[k] for k in ("game", "map")}, "need exactly the entries")]
+        for kind in ("game", "map"):
+            for value in ("a;b", "a}", "$(x)", 'a"', "a\nb", "a ", " a", "x" * 81):
+                bad.append((dict(good, **{kind: dict(good[kind], name=value)}), "name has characters"))
+        for value, reason in (("maps/sub/map.sd7", "must lie directly in maps/"),
+                              ("maps/a b.sd7", "file name has characters"), ("maps/a;b.sd7", "file name has"),
+                              ("maps/-a.sd7", "file name has")):
+            bad.append((dict(good, map=dict(good["map"], archive=value)), reason))
+        for expected, reason in bad:
+            with self.subTest(expected=expected):
+                self.save(expected)
+                self.refused(reason)
+        text = json.dumps(good)
+        for raw, reason in ((text[:-1] + ', "engine": {"version": "2026.07.04"}}', "a key appears twice"),
+                            (text + " " * 65536, "file too large"), ("\ufeff" + text, "printable ASCII"),
+                            ("[" * 60000, "not readable")):
+            with self.subTest(reason=reason):
+                write(self.file, raw.encode())
+                self.refused(reason)
+
     def test_nested_package_is_refused_though_checksum_matches(self):
         # the engine would take the pool from packages/pool, the check from pool/
         os.makedirs(self.data + "/packages/sub")
@@ -317,7 +344,8 @@ class Content(unittest.TestCase):
     def test_committed_expected_file_is_valid(self):
         path = os.path.join(os.path.dirname(content_check.__file__), "content.json")
         expected = content_check.load_expected(path)
-        self.assertEqual((expected["game"]["name"], expected["map"]["name"]), ("Zero-K v1.14.10.3", "Red Comet"))
+        self.assertEqual((expected["game"]["name"], expected["map"]["name"], expected["engine"]["version"]),
+                         ("Zero-K v1.14.10.3", "Red Comet", "2026.07.04"))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
+"""One run with the real engine (Linux headless) and an opponent AI, game and map of the match file.
   python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|gestures|
   retreat|ferry|avoid|selfd|features --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
@@ -35,16 +35,20 @@ destruct, Zero-K widget "Stop Self-D"); --without-widgets is its counter run.
 --local-widget <file>: additionally loads this LuaUI widget, e.g. the player's own one for --expect original.
 --bridge <Datei>: andere zkg_bridge.lua laden (Gegenprobe), sonst die aus diesem Stand.
 --port <n>: anderer Port als 47800; umgeschrieben werden Kopien der Bridge und (client) des Clients nach --out.
+--content <file>: match file naming game and map, default launcher/content.json.
 Schreibt test.log, engine.log, infolog.txt und ram.txt nach --out. Nur ein Lauf gleichzeitig (etwa 5 GB RAM).
 Test program and engine are killed by the kernel if this starter dies, also by SIGKILL."""
 import argparse, ctypes, os, shutil, signal, socket, subprocess, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.append(os.path.join(ROOT, "launcher"))
+import content_check  # noqa: E402
+
 AIS = {"CircuitAI": "ShortName=CircuitAI; Version=stable;", "CAI": "ShortName=CAI;",
        "NullAI": "ShortName=NullAI; Version=0.1;"}
 SCRIPT = """[GAME]
 {
- MapName=Red Comet; GameType=zk:stable; StartPosType=%d; GameStartDelay=15; MyPlayerName=Dev; IsHost=1;
+ MapName=%s; GameType=%s; StartPosType=%d; GameStartDelay=15; MyPlayerName=Dev; IsHost=1;
  NumPlayers=1; NumTeams=2; NumAllyTeams=2;
  [PLAYER0] { Name=Dev; Spectator=0; Team=0; }
  [TEAM0] { TeamLeader=0; AllyTeam=0; RgbColor=0 0 1; Side=Cybernetic; }
@@ -94,7 +98,13 @@ def main():
     p.add_argument("--without-gadgets", action="store_true", help="behaviour --scene gadgets only: counter run")
     p.add_argument("--expect", choices=("feature", "none", "original"), default="feature", help="avoid only")
     p.add_argument("--local-widget", action="append", default=[], help="further LuaUI widget file to load")
+    p.add_argument("--content", default=os.path.join(ROOT, "launcher", "content.json"),
+                   help="match file: game and map of the start script (the test scenes expect its default map)")
     a = p.parse_args()
+    try:
+        match = content_check.load_expected(a.content)
+    except content_check.Refused as refused:
+        sys.exit("CONTENT REFUSED: %s" % refused)
     if a.mode in ("jump", "targets", "gestures", "retreat", "ferry"):
         a.scene = "orders" if a.mode == "jump" else a.mode
     if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid"):
@@ -156,7 +166,7 @@ def main():
         if a.mode == "retreat":  # not the default: shows that the client gets the player's value
             f.write("DoubleClickTime = 270\n")
     with open(os.path.join(w, "script.txt"), "w") as f:
-        f.write(SCRIPT % (2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
+        f.write(SCRIPT % (match["map"]["name"], match["game"]["name"], 2 if a.mode == "startpos" else 3, AIS[a.ai], AFK_OPTIONS if a.mode == "afk" else ""))
     flag = os.path.join(w, "zkg_ende.flag")
     if a.mode in ("client", "jump", "targets", "gestures", "retreat", "ferry"):
         client = os.path.join(ROOT, "client")

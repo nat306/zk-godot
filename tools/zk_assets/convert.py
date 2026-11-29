@@ -6,11 +6,15 @@ Eingaben sind fremde Daten: mit `python3 -I` starten, Ausgabe in einen eigenen O
 
   python3 -I tools/zk_assets/convert.py --install <wd> --sdp <wd>/packages/<hash>.sdp \\
       --map-dir <entpackt>/maps --map-archive <wd>/maps/red_comet.sd7 --out assets-extern --dry-run
+
+--map-name (the name as in hello.map) defaults to the map of the match file launcher/content.json.
 """
 import argparse, csv, datetime, hashlib, io, json, os, re, struct, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import dae, icons, images, rapid, s3o, smf, spots, wrecks  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "launcher"))
+import content_check  # noqa: E402
 
 TOOL = "tools/zk_assets/convert.py"
 FOREIGN = ("original/ambientcg/",)  # added by hand (CC0, ambientCG), see assets-extern/README.md
@@ -61,7 +65,9 @@ UNITS = {
     "dyntrainer_knight_base": _u("Knight Commander", "walker", ("Cremuss? (laut origin.txt)", "ungeklaert"),
                                  unitdef="dynknight1"),
 }
-MAP_AUTHOR, MAP_LICENSE = "NOiZE", "ungeklaert"
+MAP_AUTHORS, MAP_LICENSE = {"Red Comet": "NOiZE"}, "ungeklaert"  # authors by map name, as far as known
+MATCH_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "launcher",
+                          "content.json")
 FIELDS = ["pfad", "sha256", "quelle", "originalpfad", "autor", "lizenz", "art", "abgeleitet_von", "werkzeug", "datum"]
 
 
@@ -204,7 +210,8 @@ def convert_unit(out, pkg, version, defid, info):
     return result
 
 
-def convert_map(out, map_dir, archive, key):
+def convert_map(out, map_dir, archive, key, name):
+    author = MAP_AUTHORS.get(name, "ungeklaert")
     names = os.listdir(map_dir)
     pick = lambda ext: os.path.join(map_dir, safe_name(next(n for n in names if n.lower().endswith(ext))))
     smf_path, smd_path = pick(".smf"), pick(".smd")
@@ -213,10 +220,10 @@ def convert_map(out, map_dir, archive, key):
     smts = [smf.parse_smt(open(os.path.join(map_dir, safe_name(name)), "rb").read()) for _, name in m["tile_files"]]
     light = smf.parse_smd(open(smd_path, encoding="latin-1").read())
     orig = "original/maps/%s/" % key
-    out.put(orig + safe_name(os.path.basename(archive)), open(archive, "rb").read(), quelle="springfiles: Red Comet",
-            originalpfad=os.path.basename(archive), autor=MAP_AUTHOR, lizenz=MAP_LICENSE, art="original")
+    out.put(orig + safe_name(os.path.basename(archive)), open(archive, "rb").read(), quelle="springfiles: " + name,
+            originalpfad=os.path.basename(archive), autor=author, lizenz=MAP_LICENSE, art="original")
     d = "abgeleitet/terrain/%s/" % key
-    derived = dict(quelle="Karte %s" % key, autor=MAP_AUTHOR + " (Ableitung)", lizenz="wie Original", art="abgeleitet")
+    derived = dict(quelle="Karte %s" % key, autor=author + " (Ableitung)", lizenz="wie Original", art="abgeleitet")
     src = orig + os.path.basename(archive)
     sx, sz = m["mapx"] + 1, m["mapy"] + 1
     out.put(d + "heights.u16", struct.pack("<%dH" % (sx * sz), *m["heights_raw"]), abgeleitet_von=src,
@@ -246,11 +253,16 @@ def main(argv=None):
     ap.add_argument("--sdp", required=True, help="Paketindex des Spiels")
     ap.add_argument("--map-dir", required=True, help="entpackter Ordner maps/ (smf, smt, smd)")
     ap.add_argument("--map-archive", required=True, help="Kartenarchiv (wird als Original abgelegt)")
-    ap.add_argument("--map-name", default="Red Comet", help="Name wie in hello.map")
+    ap.add_argument("--map-name", help="name as in hello.map; default: the map of launcher/content.json")
     ap.add_argument("--out", required=True)
     ap.add_argument("--units", default=",".join(UNITS))
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
+    if a.map_name is None:
+        try:
+            a.map_name = content_check.load_expected(MATCH_FILE)["map"]["name"]
+        except content_check.Refused as refused:
+            sys.exit(str(refused))
     pkg = rapid.Rapid(a.install, a.sdp)
     _, modinfo = pkg.read("modinfo.lua")
     version = _modinfo_version(modinfo.decode("latin-1"))
@@ -258,7 +270,8 @@ def main(argv=None):
     key = a.map_name.lower().replace(" ", "_")
     manifest = {"format": 1, "game": "Zero-K " + version, "generator": TOOL,
                 "note": "Fremde Assets fuer den privaten Prototyp; vor Veroeffentlichung entfernen oder klaeren.",
-                "maps": {a.map_name: convert_map(out, a.map_dir, a.map_archive, key)}, "models": {}, "units": {}}
+                "maps": {a.map_name: convert_map(out, a.map_dir, a.map_archive, key, a.map_name)},
+                "models": {}, "units": {}}
     for defid in [u for u in a.units.split(",") if u]:
         manifest["models"][defid] = convert_unit(out, pkg, version, defid, UNITS[defid])
         manifest["units"][defid] = defid
