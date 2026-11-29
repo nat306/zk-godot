@@ -236,6 +236,11 @@ for _evidence, _rows in {
         "G1-048",
     "Test: tests/test_ferry_firezone.py::test_widgets":
         "G1-050 G1-056 G1-059",
+    "Test: tests/test_reach.py::test_attack_preview": "G6-008",
+    "Test: tests/test_reach.py::test_blast_radius_at_build_site": "G6-009",
+    "Test: tests/test_reach.py::test_defence_rings": "G6-010",
+    "Test: tests/test_reach.py::test_decloak_radius": "G6-013",
+    "Test: tests/test_reach.py::test_selected_weapon_ranges": "G6-016",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

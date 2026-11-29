@@ -21,6 +21,7 @@ signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 
 const Catalog := preload("res://state/catalog.gd")
+const Reach := preload("res://state/reach.gd")
 const Sight := preload("res://state/sight.gd")
 const Features := preload("res://state/features.gd")
 const Commanders := preload("res://state/commanders.gd")
@@ -250,6 +251,8 @@ static func parse_unit(u) -> Dictionary:
 	# Laufzeitwerte der Sensoren gelten nur fuer eigene und verbuendete Einheiten.
 	if u.get("sensors") is Dictionary and visibility in ["own", "ally"]:
 		out["sensors"] = Catalog.parse_sensors(u["sensors"])
+	if visibility == "own":
+		Reach.fields(u, out)
 	return out
 
 static func _is_number(v) -> bool:

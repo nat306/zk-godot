@@ -74,6 +74,8 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G2-001`, `G2-008`, `G2-010`, `G2-011` and `G2-013` (ZKG-165) take their status from `tests/test_view_controls.py` (headless client without a bridge; the pointer warp of middle button scrolling needs a window system and was not tested, so `G2-010` is `partial`; `G2-001` is `partial` because the minimap pre-selection and the suppression by the right button are missing).
 - Rows `G0-A-018`, `-019`, `-026`, `-053`, `-061` and `G0-Z-001` (ZKG-67, key bindings) take their status from `tests/test_hotkeys.py` (headless client, mock bridge). `G0-Z-001` was cited with `tests/test_engine_behaviour.py::test_fire_state` before; that run is named in its note. All bindings compared with Zero-K: [hotkeys.md](../hotkeys.md).
 
+- Rows `G6-008`, `-009`, `-010`, `-013` and `-016` (ZKG-178) take their status from `tests/test_reach.py` (headless client without a bridge, one run with graphics). One headless engine run showed the catalog fields and the commander ranges of the bridge; the `cloak` field and the previews in a match were not checked.
+
 How the rows were checked:
 
 - `G3` to `G8` (127 rows, one per widget): each row was compared with the inventory and with the client and bridge code at `0c75869` by keyword search and by reading the files that matched. This is a check per widget, not per single function of the widget. "No Godot code for this function found" is the result of that search, not a proof of absence. For `unclear` rows the inventory only read the file header, so the comparison rests on the short function text.
@@ -93,10 +95,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 28 | 99 | 0 |
+| G3 to G8 | 127 | 0 | 33 | 94 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **230** | **312** | **19** |
+| **Total** | **575** | **14** | **235** | **307** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 
