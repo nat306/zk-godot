@@ -75,6 +75,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G0-A-018`, `-019`, `-026`, `-053`, `-061` and `G0-Z-001` (ZKG-67, key bindings) take their status from `tests/test_hotkeys.py` (headless client, mock bridge). `G0-Z-001` was cited with `tests/test_engine_behaviour.py::test_fire_state` before; that run is named in its note. All bindings compared with Zero-K: [hotkeys.md](../hotkeys.md).
 - Row `G7-008` (ZKG-179, chat) takes its status from `tests/test_chat.py` (headless client without a bridge; the chat code of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine in the repository.
 - Rows `G6-008`, `-009`, `-010`, `-013` and `-016` (ZKG-178) take their status from `tests/test_reach.py` (headless client without a bridge, one run with graphics). One headless engine run showed the catalog fields and the commander ranges of the bridge; the `cloak` field and the previews in a match were not checked.
+- Rows `G3-016`, `G3-021`, `G6-014` and `G6-015` (ZKG-182) take their status from `tests/test_build_helpers.py` (headless client without a bridge; the stockpile function of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine.
 
 How the rows were checked:
 
@@ -95,10 +96,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 34 | 93 | 0 |
+| G3 to G8 | 127 | 0 | 38 | 89 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **236** | **306** | **19** |
+| **Total** | **575** | **14** | **240** | **302** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

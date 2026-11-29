@@ -287,7 +287,7 @@ class Bridge:
                "dir": 0.0 if radar else u["dir"], "visibility": vis}
         if radar: return out
         out["hp"] = round(u["hp"], 2)
-        if "build" in u: out["build"] = round(u["build"], 2)
+        if "build" in u: out["build"] = round(u["build"], 7)
         if vis == "own":  # Kontrollgruppe und Untaetigkeit (fertig, ohne Befehl, Fabrik ohne Bauschlange)
             if u["id"] in self.groups: out["group"] = self.groups[u["id"]]
             busy = u.get("queue") if self.types[u["defid"]]["factory"] else \
@@ -300,7 +300,7 @@ class Bridge:
         if vis == "own" and self.types[u["defid"]]["factory"] and "queue" in u:
             out["queue"] = copy.deepcopy(u["queue"])
             if u["queue"] and "build" not in u:
-                out["producing"] = {"def": u["queue"][0]["def"], "build": round(u.get("progress", 0.0), 2)}
+                out["producing"] = {"def": u["queue"][0]["def"], "build": round(u.get("progress", 0.0), 7)}
         return out
 
     def tick(self):

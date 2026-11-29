@@ -104,6 +104,16 @@ func marks() -> Array:
 	return _world.units.values().map(func(u): return {"id": u["id"], "defid": u.get("defid", ""),
 		"team": u.get("team", -1), "pos": u["pos"], "visibility": u["visibility"]})
 
+# Units under construction or with a stockpile in progress, without deep copies: per unit "id", "defid",
+# "visibility", "pos", "build" (1 when finished) and "stockpile" (-1: none reported).
+func progress() -> Array:
+	var out := []
+	for u in _world.units.values():
+		if u.get("build", 1.0) < 1.0 or u.has("stockpile"):
+			out.append({"id": u["id"], "defid": u.get("defid", ""), "visibility": u["visibility"],
+				"pos": u["pos"], "build": u.get("build", 1.0), "stockpile": u.get("stockpile", -1.0)})
+	return out
+
 # Offene Ziele einer Einheit (Kopie).
 func orders(id: int) -> Array:
 	return _world.orders.get(id, []).duplicate(true)

@@ -33,7 +33,8 @@
 	],
 	"einstellungen": [],
 	"vorlage": {
-		"dateien": ["LuaUI/Widgets/gui_chili_integral_menu.lua", "LuaUI/Configs/zk_keys.lua"],
+		"dateien": ["LuaUI/Widgets/gui_chili_integral_menu.lua", "LuaUI/Configs/zk_keys.lua",
+			"LuaUI/Widgets/api_draw_mouse_build.lua"],
 		"version": "v1.14.10.3"
 	}
 }

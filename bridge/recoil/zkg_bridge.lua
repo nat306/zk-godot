@@ -772,6 +772,25 @@ function weapon.unit(id, ud, fields)
   if aim then fields[#fields + 1] = field("aim", aim) end
 end
 
+-- Build progress as sent: seven decimal places. The build ETA derives the time left from the change over 0.6 s,
+-- which for long constructions is only around 0.0001.
+function weapon.progress(value)
+  return string.format("%.7f", math.max(0, math.min(1, value)))
+end
+
+-- The unit types for which ZK gui_build_eta.lua shows the next missile; other types with a stockpile have none.
+weapon.STOCKPILERS = { staticnuke = true, subtacmissile = true, shipcarrier = true }
+
+-- Own and allied stockpiling units: progress of the next missile while one is wanted.
+function weapon.stockpile(id, ud, fields)
+  if not (ud and weapon.STOCKPILERS[ud.name]) then return end
+  local _, wanted = Spring.GetUnitStockpile(id)
+  if wanted and wanted > 0 then
+    local progress = Spring.GetUnitRulesParam(id, "gadgetStockpile") or 0
+    fields[#fields + 1] = field("stockpile", string.format("%.4f", math.max(0, math.min(1, progress))))
+  end
+end
+
 function weapon.json(wd)
   local fields = { field("type", jsonStr(wd.type)), field("aoe", jsonNum(wd.damageAreaOfEffect or 0)) }
   local v = wd.visuals
@@ -1243,7 +1262,7 @@ local function unitJson(id, visibility, typed)
       fields[#fields + 1] = field("hp", string.format("%.2f", math.max(0, math.min(1, health / maxHealth))))
     end
     if build and build < 1 then
-      fields[#fields + 1] = field("build", string.format("%.3f", math.max(0, build)))
+      fields[#fields + 1] = field("build", weapon.progress(build))
     end
     if visibility == "own" and ud and ud.isFactory then
       fields[#fields + 1] = field("queue", queueJson(id))
@@ -1253,9 +1272,12 @@ local function unitJson(id, visibility, typed)
         local progress = select(5, Spring.GetUnitHealth(target))
         fields[#fields + 1] = field("producing", jsonObj({
           field("def", jsonStr(targetDef.name)),
-          field("build", string.format("%.3f", math.max(0, math.min(1, progress or 0)))),
+          field("build", weapon.progress(progress or 0)),
         }))
       end
+    end
+    if (visibility == "own" or visibility == "ally") and not (build and build < 1) then
+      weapon.stockpile(id, ud, fields)
     end
     if visibility == "own" then
       if ud then weapon.unit(id, ud, fields) end

@@ -4,13 +4,19 @@ extends Node3D
 #   selection weapon ranges (unit_show_selected_range.lua, off by default) and decloak radius
 #             (unit_decloak_range.lua) of the selected own units
 #   cursor    blast radius at the build site (gui_blastradius.lua) and, while aiming an attack, area of effect
-#             and spread at the pointer (gui_attack_aoe.lua, spread simplified to a circle)
+#             and spread at the pointer (gui_attack_aoe.lua, spread simplified to a circle); while a missile silo
+#             is placed the reach of its missiles (missilesilo_range.lua)
+#   intercept while a nuke aims: coverage of the known enemy antinukes and the flight line, coloured by whether
+#             they stop it; while an antinuke is placed or selected: allied coverage (gui_antinuke_coverage.lua)
 # One mesh and draw call per layer, rebuilt only when its rings change; the width in pixels is applied in the
 # vertex shader, so zooming rebuilds nothing.
 
 const Reach := preload("res://state/reach.gd")
+const Lines := preload("res://widgets/shared/ground_lines.gd")
+const Nuke := preload("res://state/nuke_intercept.gd")
 const ID := "reach"
-const SETTINGS := [{"schluessel": "weapons", "typ": "bool", "standard": false}]  # ZK default: off
+const SETTINGS := [{"schluessel": "weapons", "typ": "bool", "standard": false},  # ZK default: off
+	{"schluessel": "silo_advanced", "typ": "bool", "standard": false}]
 const REFRESH := 0.1      # s between looks at the selection, 0.25 s for the defences
 const DEFENCE_REFRESH := 0.25
 # Snapshot and sight grid are not simultaneous: a remembered enemy defence is only dropped once its place has been
@@ -59,6 +65,20 @@ const BLAST := Color(1.0, 0.1, 0.0)
 const BLAST_UPGRADED := Color(1.0, 0.85, 0.0)
 const AOE := Color(1.0, 0.0, 0.0)
 const SPREAD := Color(1.0, 0.9, 0.1)
+# missilesilo_range.lua: [radius, colour]; the advanced ones only with the setting "silo_advanced".
+const SILO := "staticmissilesilo"
+const SILO_RINGS := [[3500.0, Color(1.0, 0.2, 0.2, 0.9)],  # tacnuke, EMP, inferno
+	[6000.0, Color(0.4, 1.0, 0.2, 0.9)]]                    # seismic, slow
+const SILO_ADVANCED := [[3675.0, Color(0.2, 0.2, 1.0, 0.9)], [1500.0, Color(0.2, 0.2, 1.0, 0.65)],
+	[600.0, Color(0.4, 1.0, 0.2, 0.5)]]
+# gui_antinuke_coverage.lua
+const NUKES := ["staticnuke"]             # customParams.is_nuke
+const INTERCEPTORS := ["staticantinuke"]  # customParams.nuke_coverage
+const STOPPED := Color(1.0, 0.0, 0.0, 0.9)
+const MAYBE := Color(0.9, 0.5, 0.0, 0.9)          # only an unfinished antinuke is in the way
+const CLEAR := Color(0.0, 1.0, 0.0, 0.9)
+const UNFINISHED := Color(0.35, 0.6, 0.4, 0.7)
+const FLIGHT_WIDTH := 14.0                        # elmos
 
 const SHADER := """
 shader_type spatial;
@@ -78,9 +98,10 @@ void fragment() {
 var world: Node3D = null   # world_view.gd
 var settings: RefCounted = null
 # Shown rings per layer: [x, z, radius, Color]
-var rings := {"defence": [], "selection": [], "cursor": []}
-var builds := {"defence": 0, "selection": 0, "cursor": 0}  # mesh rebuilds
-var known := {}             # defences seen: id -> {"defid", "pos", "team": "enemy"|"own"}
+var rings := {"defence": [], "selection": [], "cursor": [], "intercept": []}
+var builds := {"defence": 0, "selection": 0, "cursor": 0, "intercept": 0}  # mesh rebuilds
+var flight := Lines.new()   # nuke to target
+var known := {}             # defences seen: id -> {"defid", "pos", "team": "enemy"|"own", "build"}
 var _gone := {}             # remembered enemy defences missing in sight: id -> seconds confirmed
 var _checked_frame := -1    # game frame at the last look at the defences
 var _meshes := {}
@@ -101,6 +122,7 @@ func _init(view: Node3D) -> void:
 		drawing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(drawing)
 		_meshes[layer] = drawing
+	add_child(flight)
 	view.state.map_changed.connect(_reset)
 	view.state.catalog_changed.connect(_catalog_changed)
 	view.state.unit_killed.connect(_forget)  # seen dying: gone at once, as widget:UnitDestroyed
@@ -119,6 +141,7 @@ func _reset() -> void:
 	for layer in rings:
 		rings[layer] = []
 		mesh_of(layer).clear_surfaces()
+	flight.forget()
 	_selection_age = REFRESH
 	_defence_age = DEFENCE_REFRESH
 
@@ -146,9 +169,65 @@ func update(delta: float) -> void:
 		_selection_age = 0.0
 		_show("selection", selection_rings())
 
-# order: the controls' target mode, point: ground under the pointer or null, meta: Space or Meta held.
-func update_cursor(order: String, point, placement: RefCounted, meta: bool) -> void:
+# order: the controls' target mode, point: ground under the pointer or null, meta: Space or Meta held,
+# aimed: unit under the pointer while aiming, -1: none.
+func update_cursor(order: String, point, placement: RefCounted, meta: bool, aimed := -1) -> void:
 	_show("cursor", cursor_rings(order, point, placement, meta))
+	if aimed >= 0 and world.state.units.has(aimed):
+		point = world.state.units[aimed]["pos"]  # an attack order on a unit flies to its centre
+	var cover := intercept(order, point, placement)
+	_show("intercept", cover["rings"])
+	flight.show_lines(cover["lines"], _terrain_point)
+
+# {"rings": [[x, z, radius, Color]], "lines": [flight line]}. As in ZK, placing or selecting an antinuke shows the
+# allied coverage and nothing else; the first selected nuke or antinuke decides.
+func intercept(order: String, point, placement: RefCounted) -> Dictionary:
+	var state: RefCounted = world.state
+	var out := {"rings": [], "lines": []}
+	var placing: bool = placement != null and placement.active() and placement.def in INTERCEPTORS
+	var nuke := -1
+	var antinuke := false
+	for id in state.selected:
+		var defid: String = state.units.get(id, {}).get("defid", "")
+		if defid in NUKES or defid in INTERCEPTORS:
+			nuke = id if defid in NUKES else -1
+			antinuke = nuke < 0
+			break
+	if placing or antinuke:
+		if placing and state.spectator:
+			return out
+		for entry in known.values():
+			if entry["team"] == "own" and entry["defid"] in INTERCEPTORS:
+				out["rings"].append(_coverage(entry, CLEAR if entry["build"] >= 1.0 else UNFINISHED))
+		return out
+	if nuke < 0 or order != "attack" or point == null:
+		return out
+	var from: Vector3 = state.units[nuke]["pos"]
+	var start := Vector2(from.x, from.z)
+	var target := Vector2(point.x, point.z)
+	var worst := 0  # 1: an unfinished antinuke is in the way, 2: a finished one
+	for entry in known.values():
+		if entry["team"] != "enemy" or not entry["defid"] in INTERCEPTORS:
+			continue
+		var at: Vector3 = entry["pos"]
+		var radius: float = state.catalog.info(entry["defid"]).get("coverage", 0.0)
+		if radius <= 0.0:
+			continue
+		var finished: bool = entry["build"] >= 1.0
+		var colour := CLEAR if finished else UNFINISHED
+		if Nuke.intercepted(Vector2(at.x, at.z), start, target, radius):
+			colour = STOPPED if finished else MAYBE
+			worst = maxi(worst, 2 if finished else 1)
+		out["rings"].append(_coverage(entry, colour))
+	out["lines"] = [Lines.line([start, target], [CLEAR, MAYBE, STOPPED][worst], FLIGHT_WIDTH)]
+	return out
+
+func _terrain_point(at: Vector2) -> Vector3:
+	return world.ground(Vector3(at.x, 0, at.y))
+
+func _coverage(entry: Dictionary, colour: Color) -> Array:
+	var at: Vector3 = entry["pos"]
+	return [at.x, at.z, world.state.catalog.info(entry["defid"]).get("coverage", 0.0), colour]
 
 # elapsed: seconds since the last call.
 func defence_rings(elapsed := 0.0) -> Array:
@@ -161,7 +240,10 @@ func defence_rings(elapsed := 0.0) -> Array:
 		if defid == "":
 			continue  # untyped radar contact: what was seen there before stays
 		if DEFENCES.has(defid) or REMAP.has(defid):
-			known[id] = {"defid": defid, "pos": unit["pos"],
+			# A radar contact reports no build progress: what was seen before stays.
+			var build: float = known.get(id, {}).get("build", 1.0) if unit["visibility"] == "radar" \
+				else unit.get("build", 1.0)
+			known[id] = {"defid": defid, "pos": unit["pos"], "build": build,
 				"team": "enemy" if unit["visibility"] in ["enemy", "radar"] else "own"}
 		else:
 			_forget(id)
@@ -255,6 +337,10 @@ func _add(out: Array, seen: Dictionary, counts: Array, kind: int, at: Vector3, r
 func cursor_rings(order: String, point, placement: RefCounted, meta: bool) -> Array:
 	var out := []
 	if placement != null and placement.active() and placement.has_position:
+		if placement.def == SILO:
+			var advanced: bool = settings != null and settings.value(ID, "silo_advanced")
+			for ring in SILO_RINGS + (SILO_ADVANCED if advanced else []):
+				out.append([placement.position.x, placement.position.z, ring[0], ring[1]])
 		if meta or placement.def in ALWAYS_BLAST:
 			var blast: Array = world.state.catalog.info(placement.def).get("blast", [])
 			for i in mini(blast.size(), 2):
