@@ -208,8 +208,10 @@ func _instant_checks() -> void:
 	_check(sent.slice(from).all(func(m): return m["msg"] != "command") and world.selected != selected,
 		"Ctrl+S without stop production selects as before: %s" % [world.selected])
 	await _offer(["stopproduction!"])
+	selected = world.selected.duplicate()
 	got = await _press("Ctrl+S")
-	_check(got.is_empty(), "disabled stop production: nothing sent %s" % [got])
+	_check(got.is_empty() and world.selected != selected,
+		"disabled stop production: nothing sent, the selection key acts: %s %s" % [got, world.selected])
 	await _offer(["wait"])
 	await _sends("Ctrl+W", "wait", "wait")
 	await _sends("Ctrl+Shift+W", "wait", "wait, appended", [], true)
@@ -218,11 +220,9 @@ func _instant_checks() -> void:
 	var orders: Node = host.widget("orders")
 	await _offer(["oneclickwep", "stopproduction"])
 	for pair in [["oneclickwep", "D"], ["stopproduction", "Ctrl+S"]]:
-		var key: String = orders.api.key_label(orders.Layout.SHARED_KEYS[pair[0]])
 		var tiles: Array = orders.panel.find_children("*", "Control", true, false).filter(
 			func(c): return c.tooltip_text == "%s (%s)" % [pair[0], pair[1]])
-		_check(key == pair[1] and tiles.size() == 1, "button %s shows the key %s: %s %d" % [pair[0], pair[1], key,
-			tiles.size()])
+		_check(tiles.size() == 1, "button %s shows the key %s: %d" % [pair[0], pair[1], tiles.size()])
 	part_done = true
 
 func _areas_checks() -> void:
