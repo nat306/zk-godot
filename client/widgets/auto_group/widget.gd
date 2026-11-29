@@ -7,6 +7,7 @@ const REMOVE := -1
 var types := {}    # defid -> group number
 var waiting := {}  # own units that join once built (buildings) or first idle: id -> true
 var building := {} # own units under construction: id -> true
+var mine := {}     # units last seen as own, to notice those that change owner: id -> true
 
 func start() -> void:
 	for number in 10:
@@ -16,9 +17,10 @@ func start() -> void:
 	api.bind("auto_group.clear", _clear)
 	api.state.unit_added.connect(_on_added)
 	api.state.unit_changed.connect(_on_changed)
-	api.state.unit_removed.connect(_forget)
+	api.state.unit_removed.connect(_removed)
 	api.state.map_changed.connect(_reset)
 	for id in api.state.own_units():
+		mine[id] = true
 		if api.state.unit(id).has("build"):
 			building[id] = true
 
@@ -34,6 +36,10 @@ func _reset() -> void:
 func _forget(id: int) -> void:
 	waiting.erase(id)
 	building.erase(id)
+
+func _removed(id: int) -> void:
+	_forget(id)
+	mine.erase(id)
 
 # Alt+digit: the selected types get this group and the selection joins it. REMOVE (Alt+`): forget both.
 func _assign(number: int) -> void:
@@ -78,21 +84,25 @@ func _remove_nearest() -> void:
 
 # A unit that appears finished (spawned, morphed, given) joins at once.
 func _on_added(id: int) -> void:
-	_forget(id)
+	_removed(id)
 	var unit: Dictionary = api.state.unit(id)
 	if unit.get("visibility") != "own":
 		return
+	mine[id] = true
 	if unit.has("build"):
 		building[id] = true
 	else:
 		_join(id, unit)
 
 func _on_changed(id: int) -> void:
-	if not building.has(id) and not waiting.has(id):
-		return
 	var unit: Dictionary = api.state.unit(id)
 	if unit.get("visibility") != "own":
-		_forget(id)
+		_removed(id)
+		return
+	if not mine.has(id):
+		_given(id, unit)
+		return
+	if not building.has(id) and not waiting.has(id):
 		return
 	if unit.has("build"):
 		return
@@ -103,6 +113,14 @@ func _on_changed(id: int) -> void:
 	if waiting.has(id) and not unit.get("idle", false):
 		return
 	waiting.erase(id)
+	_join(id, unit)
+
+# A unit handed over or captured (a known ally or enemy turns own) joins at once, even unfinished
+# (unit_auto_group.lua UnitGiven); an unfinished one is then watched like any other.
+func _given(id: int, unit: Dictionary) -> void:
+	mine[id] = true
+	if unit.has("build"):
+		building[id] = true
 	_join(id, unit)
 
 func _join(id: int, unit: Dictionary) -> void:

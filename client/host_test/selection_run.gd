@@ -661,7 +661,108 @@ func _hotkeys_checks() -> void:
 	_check(got == {"select": [five[0]], "next": 0}, "select_one wraps %s" % [got])
 	run.call("clear_selection", five)
 	_expect([], "clear_selection")
+	await _filter_checks()
 	part_done = true
+
+# Probe units for the select keys: name -> [flags, display name]. Flags: c builder, s building, t transport,
+# a aircraft, w armed, r radar. "<name>_far" is a second unit of the type outside the picture. Each condition of
+# a key has a probe that fails it alone (some combinations do not exist in the game).
+const PROBES := {
+	"bomber": ["aw", "Phoenix"], "air_plain": ["a", "Owl"], "air_con": ["caw", "Wasp"],
+	"air_static": ["saw", "Pylon"], "air_trans": ["taw", "Valkyrie"], "swift": ["awr", "Swift"],
+	"radar_con": ["cawr", "Beholder"], "radar_static": ["sawr", "Mast"], "radar_trans": ["tawr", "Hercules"],
+	"radar_land": ["wr", "Scout"], "trans": ["ta", "Charon"], "trans_con": ["cta", "Lifter"],
+	"trans_static": ["sta", "Dock"], "trans_land": ["t", "Hauler"], "raptor_air": ["aw", "Raptor Roc"],
+	"tank": ["w", "Reaver"], "truck": ["", "Truck"], "land_con": ["cw", "Welder"], "turret": ["sw", "Lotus"],
+	"factory": ["cs", "Plant"], "con": ["c", "Mason"], "athena": ["ca", "Athena"], "tbird": ["aw", "Thunderbird"],
+	"raptor": ["", "Raptor"],
+}
+const FAR := ["bomber", "tank", "con", "swift", "athena", "tbird", "raptor", "trans"]
+
+# Every filter key against the probes; the expected names are worked out by hand from gui_selectkeys.lua.
+func _filter_checks() -> void:
+	await _look()
+	for id in world.units.keys():
+		world.remove_unit(id)
+	var types := {}
+	for name in PROBES:
+		var flags: String = PROBES[name][0]
+		types[name] = {"human": PROBES[name][1], "mobile": not "s" in flags, "builder": "c" in flags,
+			"transport": "t" in flags, "aircraft": "a" in flags, "weapons": ["gun"] if "w" in flags else [],
+			"sensors": {"radar": 800} if "r" in flags else {}}
+	world.handle({"protocol_version": 6, "msg": "catalog", "units": types, "weapons": {}})
+	var ids := {}
+	var fields := {"tank": {"hp": 0.3, "idle": true}, "truck": {"hp": 0.31}, "con": {"hp": 0.2, "idle": true},
+		"athena": {"idle": true}, "bomber": {"hp": 0.1}, "tank_far": {"group": 3}, "turret": {"group": 5}}
+	var spot := 0
+	for name in PROBES:
+		ids[name] = 200 + spot
+		_unit(ids[name], name, Vector2(2850 + spot % 6 * 60, 1880 + spot / 6 * 60), "own", fields.get(name, {}))
+		spot += 1
+	var near := ids.values()
+	for name in FAR:
+		ids[name + "_far"] = 300 + ids.size()
+		_unit(ids[name + "_far"], name, Vector2(500 + ids.size() * 20, 600), "own", fields.get(name + "_far", {}))
+	await _frames(8)
+	var on_screen := view.own_in_rect(Rect2(Vector2.ZERO, root.get_visible_rect().size), false)
+	on_screen.sort()
+	near.sort()
+	_check(on_screen == near, "probes on and off screen %s" % [on_screen])
+	var all := " ".join(ids.keys())
+	var visible := " ".join(PROBES.keys())
+	var health := "tank truck con turret"
+	# action -> [selection before, expected selection]
+	var cases := {
+		"select_all": ["", all],
+		"lowhealth_30": ["tank truck con", "tank con"],
+		"uikey3": ["", "bomber bomber_far air_plain air_trans swift swift_far radar_trans radar_land trans "
+			+ "trans_land trans_far raptor_air tank tank_far truck tbird tbird_far raptor raptor_far"],
+		"uikey2": ["", "raptor_air raptor raptor_far"],
+		"select_nonidle": ["tank truck con", "tank con"],
+		"uikey4": ["", "swift swift_far"],
+		"uikey5": ["", "air_trans radar_trans trans trans_far"],
+		"select_vissame": ["tank con_far", "tank con"],
+		"select_same": ["tank con_far", "tank tank_far con con_far"],
+		"select_all_visible": ["", visible],
+		"select_landw": ["", "radar_land tank"],
+		"selectairw": ["", "bomber air_con swift radar_con raptor_air tbird"],
+		"select_visible_constructor": ["", "air_con radar_con trans_con land_con con athena"],
+		"select_same_except_builder": ["tank con", "tank tank_far"],
+		"select_half": ["tank truck con turret", "tank truck"],
+		"select_one": ["tank truck con turret", "truck"],
+		"select_idle": ["tank truck con", "truck"],
+		"select_constructor": ["tank con turret", "tank turret"],
+		"select_non_constructor": ["tank con turret", "con"],
+		"highhealth_no_rearm_30": [health, "truck turret"],
+		"lowhealth_60": [health, "tank truck con"],
+		"highhealth_no_rearm_60": [health, "turret"],
+		"lowhealth_100": [health, "tank truck con"],
+		"highhealth_no_rearm_100": [health, "turret"],
+		"uikey1": ["", "bomber bomber_far tbird tbird_far"],
+		"uikey1a": ["", "athena athena_far"],
+		"uikey1b": ["", "swift swift_far"],
+		"uikey2a": ["", "tbird tbird_far"],
+		"uikey6": ["turret tank con", "turret tank con con_far"],
+		"uikey7": ["", "athena athena_far"],
+		"clear_selection": ["tank con", ""],
+	}
+	var keys := Controls.Selection.FILTER_KEYS.keys()
+	var covered := cases.keys()
+	keys.sort()
+	covered.sort()
+	_check(keys == covered, "a case for every filter key")
+	var of := func(names: String): return Array(names.split(" ", false)).map(func(n): return ids[n])
+	for action in cases:
+		controls.part_next = 0
+		world.select(of.call(cases[action][0]))
+		controls._select_key(action)
+		_expect(of.call(cases[action][1]), "filter " + action)
+	for id in ids.values():
+		world.remove_unit(id)
+	_catalog()
+	for id in UNITS:
+		_unit(id, UNITS[id][0], UNITS[id][1], UNITS[id][2], UNITS[id][3])
+	await _frames(8)
 
 # gui_selection_modkeys.lua leeway_time and leeway_distance.
 func _leeway_checks() -> void:
@@ -784,4 +885,55 @@ func _auto_group_checks() -> void:
 	await _press(KEY_8, "a")
 	_check(not widget.types.values().has(8), "spectator: no effect")
 	world.spectator = false
+	_given_checks(widget)
 	part_done = true
+
+# unit_auto_group.lua UnitGiven: a known unit of an ally or enemy that turns own.
+func _given_checks(widget: Node) -> void:
+	widget.types = {"raider": 4}
+	var set_unit := func(id: int, owner: String, extra := {}) -> void:
+		_unit(id, "raider", Vector2(2700, 2000), owner, extra)
+	var joined := func(id: int, text: String) -> void:
+		_check(_group_messages() == [[4, true, [id]]], "%s %s" % [text, _group_messages()])
+		sent.clear()
+	var quiet := func(text: String) -> void:
+		_check(_group_messages().is_empty(), "%s %s" % [text, _group_messages()])
+		sent.clear()
+	for entry in [[110, "ally", {"idle": true}], [111, "enemy", {}], [112, "ally", {"build": 0.5}]]:
+		sent.clear()
+		set_unit.call(entry[0], entry[1], entry[2])
+		quiet.call("%s unit stays out" % entry[1])
+		set_unit.call(entry[0], "own", entry[2])
+		joined.call(entry[0], "%s unit turned own joins at once %s" % [entry[1], entry[2]])
+	world.units[110].erase("group")
+	set_unit.call(110, "own", {"idle": true})
+	quiet.call("a given unit joins only once")
+	set_unit.call(110, "ally")
+	set_unit.call(110, "own")
+	joined.call(110, "given back joins again")
+	set_unit.call(113, "ally")
+	set_unit.call(113, "own", {"group": 2})
+	quiet.call("a given unit with a group keeps it")
+	# Unfinished and without a group yet: joins when finished and idle like a unit of the own factory.
+	widget.types.clear()
+	set_unit.call(114, "ally", {"build": 0.5})
+	set_unit.call(114, "own", {"build": 0.6})
+	widget.types = {"raider": 4}
+	set_unit.call(114, "own")
+	quiet.call("given nanoframe, finished: waits until idle")
+	set_unit.call(114, "own", {"idle": true})
+	joined.call(114, "given nanoframe joins when idle")
+	# Lost while waiting, then returned finished: joins at once.
+	set_unit.call(115, "own", {"build": 0.5})
+	set_unit.call(115, "own")
+	set_unit.call(115, "enemy")
+	quiet.call("a captured waiting unit leaves")
+	set_unit.call(115, "own")
+	joined.call(115, "recaptured joins at once")
+	# Units already own when the widget starts are not taken for given ones.
+	world.units[115].erase("group")
+	host.stop("auto_group")
+	_check(host.start("auto_group"), "auto_group restarts")
+	host.widget("auto_group").types = {"raider": 4}
+	set_unit.call(115, "own", {"idle": true})
+	quiet.call("a unit own since before the start stays")
