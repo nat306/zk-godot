@@ -371,7 +371,8 @@ class Base(unittest.TestCase):
         self.programm = {"client/project.godot": b"projekt", "client/main.gd": b"code",
                          "bridge/recoil/zkg_bridge.lua": b"widget", "assets-extern/manifest.json": b"{}",
                          "assets-extern/.gdignore": b"", "daten.sha256": paket.liste(daten),
-                         "assets-extern/original/zero-k-v1/unitpics/con.png": b"picture"}
+                         "assets-extern/original/zero-k-v1/unitpics/con.png": b"picture",
+                         "assets-extern/abgeleitet/wrecks/w.gltf": b"wreck"}
         self.programm["paket.sha256"] = paket.liste(self.programm)
         for rel, data in self.programm.items():
             write(self.prog + "/" + rel, data.decode(), 0o600)
@@ -514,8 +515,8 @@ class Normalfall(Base):
         stand = self.daten + "/stand/assets-extern"
         self.assertEqual(g["argv"][1:4], ["--print-fps", "--path", self.prog + "/client"])
         self.assertEqual(g["argv"][-2:], ["--", "--assets=" + stand])
-        # the icon comes from the program folder, next to the map from the installed setup
-        self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "manifest.json",
+        # icon and wreck model come from the program folder, next to map and model from the installed setup
+        self.assertEqual(sorted(tree(stand)), ["abgeleitet/modelle/a.gltf", "abgeleitet/wrecks/w.gltf", "manifest.json",
                                                "original/maps/red_comet/red_comet.sd7",
                                                "original/zero-k-v1/unitpics/con.png"])
         self.assertEqual(tree(self.prog), {n: hashlib.sha256(v).hexdigest() for n, v in self.programm.items()})
@@ -2217,6 +2218,24 @@ class AssetList(unittest.TestCase):
         missing = {path: name for path, name in needed.items()
                    if not any(path == p or path.startswith(p + "/") for p in listed)}
         self.assertEqual(missing, {}, "read by client/ but not in PROGRAMM or DATEN of paket.py")
+
+    def test_wreck_models_travel_in_the_package(self):
+        # newer than the installed test setup: listed in daten.sha256 they would stop the start on the Mac
+        prog = paket.programm(REPO)
+        wrecks = json.loads(prog["assets-extern/manifest.json"])["wrecks"]
+        self.assertTrue(wrecks)
+        bound = prog["paket.sha256"].decode().splitlines()
+        for name, entry in wrecks.items():
+            gltf = "assets-extern/" + entry["dir"] + entry["gltf"]
+            with self.subTest(wreck=name):
+                self.assertIn(gltf, prog)
+                wanted = [gltf] + ["assets-extern/" + entry["dir"] + f for f in
+                                   [entry[k] for k in ("color", "other", "normal") if k in entry]
+                                   + [b["uri"] for b in json.loads(prog[gltf])["buffers"]]]
+                for path in wanted:
+                    self.assertIn(path, prog)
+                    self.assertIn("%s  %s" % (hashlib.sha256(prog[path]).hexdigest(), path), bound)
+        self.assertNotIn("abgeleitet/wrecks/", prog["daten.sha256"].decode())
 
     def test_ground_textures_and_their_origin_are_packaged(self):
         prog = paket.programm(REPO)
