@@ -159,6 +159,11 @@ func _exit_tree() -> void:
 	for id in running.keys():
 		stop(id)
 
+# In a text field the keys of the context "fokus" come first: the field would take Escape and Enter itself.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and keys.current() == "fokus":
+		_unhandled_key_input(event)
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return

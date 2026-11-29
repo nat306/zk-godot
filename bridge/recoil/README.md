@@ -1,4 +1,4 @@
-# Recoil bridge (protocol v6)
+# Recoil bridge (protocol v7)
 
 `zkg_bridge.lua` is a LuaUI widget of Zero-K. It connects to the Godot client at
 `127.0.0.1:47800`, delivers the state and accepts commands for own units. Contract:
@@ -46,6 +46,8 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   outside it is discarded by the engine resp. Zero-K without an answer; what counts as chosen is
   what `chosen` reports. Limit: with `startPosType` = 2 and `fixedstartpos` = `1` nobody reports
   the player ready, and the game stays in the pre-game phase (PROTOCOL.md, `startbox`).
+- Chat: `widget:AddConsoleMessage` forwards console lines as `chat`; `say` is cleaned (one line, no leading `/`, no
+  recipient prefix for `all`, U+200B inside `//` because the engine cuts there) before `say` resp. `say a:` ([contract](../../protocol/PROTOCOL.md)).
 - Pause: `pause` sets `/pause 1` or `/pause 0` in the running game (spectators: `spectator`);
   whether the match accepts it shows in the next `game` message. During the pause, messages
   continue and commands are accepted; they are executed after resuming.

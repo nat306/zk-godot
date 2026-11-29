@@ -81,6 +81,10 @@ func pause(on: bool) -> bool:
 func start_at(at: Vector2) -> bool:
 	return _direct(state.startpos_message(at))
 
+# Chat line to "all" or "allies"; false: nothing sent.
+func say(channel: String, text: String) -> bool:
+	return _direct(state.chat_message(channel, text))
+
 func _direct(msg: Dictionary) -> bool:
 	return not msg.is_empty() and send.is_valid() and send.call(msg)
 

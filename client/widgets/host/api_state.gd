@@ -19,6 +19,7 @@ signal command_answered(command: String, accepted: bool, code: String)
 signal commanders_changed
 signal startbox_changed
 signal commands_changed
+signal chat_changed
 
 var _world: RefCounted
 var _links: Array = []  # [Signalname, Weiterleitung]
@@ -37,6 +38,8 @@ var paused: bool:
 	get: return _world.paused
 var spectator: bool:
 	get: return _world.spectator
+var chat: Array:
+	get: return _world.chat.duplicate(true)
 var my_ally_team: int:
 	get: return _world.my_ally_team
 var ally_starts: Dictionary:  # copy: ally_team -> opt. "origin", "area", "start_box" (state/ally_starts.gd)
@@ -69,6 +72,7 @@ func _init(world: RefCounted) -> void:
 	_link("commanders_changed", func(): commanders_changed.emit())
 	_link("startbox_changed", func(): startbox_changed.emit())
 	_link("commands_changed", func(): commands_changed.emit())
+	_link("chat_changed", func(): chat_changed.emit())
 
 func close() -> void:
 	for link in _links:
@@ -78,6 +82,10 @@ func close() -> void:
 func _link(name: String, forward: Callable) -> void:
 	_world.connect(name, forward)
 	_links.append([name, forward])
+
+# Zero-K's default channel of a plain Enter.
+func chat_to_allies() -> bool:
+	return _world.chat_to_allies()
 
 # ---- Einheiten
 

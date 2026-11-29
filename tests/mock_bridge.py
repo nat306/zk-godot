@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v6, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v7, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
-command, select, pause und afk, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
+command, select, pause, say und afk, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
 dazu die Wahl der Startposition (startbox, startpos).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 6
+VERSION = 7
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -381,7 +381,8 @@ class Bridge:
     # ---- command
 
     def handle(self, raw):
-        """Antwort auf eine Client-Zeile (None: group, commander, startpos und pause haben angenommen keine, afk nie); Reihenfolge der
+        """Antwort auf eine Client-Zeile (None: group, commander, startpos und pause haben angenommen keine, say die chat-Zeile
+        wie die Engine sie meldet, afk nie); Reihenfolge der
         Pruefungen wie in PROTOCOL.md."""
         def error(code, cid=None):
             return msg("error", code=code, text=code, **({"command_id": cid} if cid else {}))
@@ -429,6 +430,13 @@ class Bridge:
             if not isinstance(m.get("paused"), bool): return error("bad_param")
             self.paused = m["paused"]
             return None
+        if m.get("msg") == "say":
+            channel, text = m.get("channel"), m.get("text")
+            if channel not in ("all", "allies") or not isinstance(text, str): return error("bad_param")
+            text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]", " ", text)
+            text = text.encode()[:127].decode(errors="ignore").lstrip(" /").rstrip()
+            if not text: return error("bad_param")
+            return {**msg("chat", frame=self.frame, name="Player", spectator=self.spectator, text=text), "kind": channel}
         if m.get("msg") == "afk": return None  # Lebenszeichen: keine Antwort, der Mock hat keinen Lag-Monitor
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")

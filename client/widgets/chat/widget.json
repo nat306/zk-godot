@@ -1,0 +1,23 @@
+{
+	"id": "chat",
+	"api": 1,
+	"platz": "chat",
+	"ebene": 15,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [
+		{"aktion": "chat.open", "taste": ["Enter", "Kp Enter"], "kontext": "global"},
+		{"aktion": "chat.allies", "taste": ["Alt+Enter", "Alt+Kp Enter"], "kontext": "global"},
+		{"aktion": "chat.all", "taste": ["Ctrl+Enter", "Ctrl+Kp Enter", "Shift+Enter"], "kontext": "global"},
+		{"aktion": "chat.to_allies", "taste": ["Alt+Enter", "Alt+Kp Enter"], "kontext": "fokus"},
+		{"aktion": "chat.to_all", "taste": ["Ctrl+Enter", "Ctrl+Kp Enter"], "kontext": "fokus"},
+		{"aktion": "chat.cancel", "taste": "Any+Escape", "kontext": "fokus"}
+	],
+	"einstellungen": [
+		{"schluessel": "console", "typ": "bool", "standard": false, "pfad": "Interface/Chat", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_proconsole_test.lua", "LuaUI/Configs/zk_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}

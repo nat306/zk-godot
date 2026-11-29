@@ -75,7 +75,7 @@ func _setup() -> void:
 		host.tree_exited.connect(node.queue_free)
 
 func _hello(spectator := false, extra := {}) -> void:
-	var msg := {"protocol_version": 6, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
+	var msg := {"protocol_version": 7, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
 		"my_team": -1 if spectator else 0, "my_ally_team": 0, "spectator": spectator, "teams": [
 		{"id": 0, "ally_team": 0, "name": "anna"}, {"id": 1, "ally_team": 0, "name": "bert"},
 		{"id": 2, "ally_team": 1, "name": "carl"}]}
@@ -97,7 +97,7 @@ func _session(spectator := false, extra := {}) -> void:
 	await _frames(20)
 
 func _game(zones = null, radius := 160.0) -> void:
-	var msg := {"protocol_version": 6, "msg": "game", "frame": 100, "phase": "running", "paused": false, "speed": 1.0}
+	var msg := {"protocol_version": 7, "msg": "game", "frame": 100, "phase": "running", "paused": false, "speed": 1.0}
 	if zones != null:
 		msg["havens"] = {"radius": radius, "zones": zones}
 	world.handle(msg)
@@ -110,7 +110,7 @@ func _descs(ids: Array, retreat := true) -> void:
 		list.append({"id": RETREAT, "name": "Retreat", "action": "retreat", "type": "icon_mode", "tooltip": "",
 			"hidden": false, "disabled": false, "source": "unit", "units": ids, "value": 1, "mixed": false,
 			"states": ["Retreat Off", "Retreat 30%", "Retreat 65%", "Retreat 99%"]})
-	world.handle({"protocol_version": 6, "msg": "command_descs", "frame": 100, "units": ids, "commands": list})
+	world.handle({"protocol_version": 7, "msg": "command_descs", "frame": 100, "units": ids, "commands": list})
 
 func _select(ids: Array, retreat := true) -> void:
 	controls.cancel_mode()
@@ -295,7 +295,7 @@ func _test() -> void:
 	await _click(_on(chip))
 	_check(controls.order == "" and sent.is_empty(), "greyed tile: no mode, nothing sent")
 	# The tiles clear each other and the other widgets at 1280x720, with economy shown.
-	world.handle({"protocol_version": 6, "msg": "snapshot", "frame": 101, "units": [], "economy": {
+	world.handle({"protocol_version": 7, "msg": "snapshot", "frame": 101, "units": [], "economy": {
 		"metal": {"current": 100, "storage": 500, "income": 10, "expense": 5, "pull": 5},
 		"energy": {"current": 100, "storage": 500, "income": 10, "expense": 5, "pull": 5}}})
 	for unit in [[1, "con", CON], [2, "scout", CON + Vector2(150, 0)]]:
