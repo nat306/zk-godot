@@ -84,10 +84,10 @@ static func _paint(node: Node, defid: String, color: Color, assets: RefCounted) 
 		var info: Dictionary = assets.model_info(defid)
 		var m := ShaderMaterial.new()
 		m.shader = TEAM_SHADER
-		m.set_shader_parameter("color_tex", assets.texture(info, "color"))
-		m.set_shader_parameter("other_tex", assets.texture(info, "other"))
-		var normal: Texture2D = assets.texture(info, "normal") if info.has("normal") else null
-		var detail: Texture2D = assets.texture(info, "detail") if info.has("detail") and normal == null else null
+		m.set_shader_parameter("color_tex", assets.texture(info, "color", true, true))
+		m.set_shader_parameter("other_tex", assets.texture(info, "other", true, true))
+		var normal: Texture2D = assets.texture(info, "normal", true, true) if info.has("normal") else null
+		var detail: Texture2D = assets.texture(info, "detail", true, true) if info.has("detail") and normal == null else null
 		m.set_shader_parameter("normal_tex", normal)
 		m.set_shader_parameter("has_normal", normal != null)
 		m.set_shader_parameter("detail_tex", detail)

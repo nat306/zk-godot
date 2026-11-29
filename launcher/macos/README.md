@@ -121,6 +121,17 @@ Back to the engine without a window: `rm ~/ZKG-Spiel/daten/zk-fenster`. In windo
 
 **Window mode also needs the folder `ZKG-Spiel/engine`**: the start file checks that it is there, yours and locked in both modes. The fallback does not help if that folder is missing or its permissions are wrong; repeat the setup block then.
 
+## Memory options of the 3D window (A/B test)
+
+Two memory savings are **off** by default. Each one is switched on by a file, separately, and counts from the next start:
+
+```bash
+touch ~/ZKG-Spiel/daten/texture-compression
+touch ~/ZKG-Spiel/daten/shadow-16bit
+```
+
+Off again: `rm ~/ZKG-Spiel/daten/texture-compression` or `rm ~/ZKG-Spiel/daten/shadow-16bit`. The start file hands `--texture-compression=on` or `--shadow-16bit=on` to the 3D window and says so in the Terminal (`3D window option: ...`). This needs a start file **and** a 3D window in the package that know these options (ZKG-172); an older start file ignores the files. How much memory they save on a Mac and whether they cost frames there is not known: compare the numbers shown by Control+Shift+B with and without each one, in the same game situation.
+
 ## Menu and Esc
 
 The menu is modelled on Zero-K's: open it with the button in the top right corner, with F10 or with Shift+Esc. It shows three tiles without labels; hold the pointer over a tile to see its name:
