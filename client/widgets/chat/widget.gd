@@ -33,6 +33,8 @@ func _send(channel: String, text: String) -> void:
 	# An empty line only closes the input; a line that cannot be sent stays.
 	if text.strip_edges().is_empty() or api.intents.say(channel, text):
 		panel.close()
+	else:
+		panel.input.edit.call_deferred()  # Enter ends the editing after this; else the next Enter only restarts it
 
 func _game() -> void:
 	if api.state.phase.is_empty():

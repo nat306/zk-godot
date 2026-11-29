@@ -83,7 +83,7 @@ func _setup() -> void:
 		host.tree_exited.connect(node.queue_free)
 
 func _session() -> void:
-	world.handle({"protocol_version": 7, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
+	world.handle({"protocol_version": 8, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
 		"my_team": 0, "my_ally_team": 0, "spectator": false, "teams": [],
 		"ally_starts": [{"ally_team": 0, "origin": [900, 3300]}]})
 	world.catalog.load_catalog({"units": {"con": {"mobile": true, "builder": true, "build_options": [],

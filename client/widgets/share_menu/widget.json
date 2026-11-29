@@ -1,0 +1,16 @@
+{
+	"id": "share_menu",
+	"api": 1,
+	"platz": "share_menu",
+	"ebene": 80,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [
+		{"aktion": "share_menu.toggle", "taste": "Tab", "kontext": "global"}
+	],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_share.lua", "LuaRules/Gadgets/game_share_mode.lua"],
+		"version": "v1.14.10.3"
+	}
+}

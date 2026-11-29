@@ -76,13 +76,13 @@ func _setup() -> void:
 		host.tree_exited.connect(node.queue_free)
 
 func _game(extra := {}) -> void:
-	var msg := {"protocol_version": 7, "msg": "game", "frame": 100, "phase": "running", "paused": false, "speed": 1.0}
+	var msg := {"protocol_version": 8, "msg": "game", "frame": 100, "phase": "running", "paused": false, "speed": 1.0}
 	msg.merge(extra)
 	world.handle(msg)
 
 func _session(spectator := false) -> void:
 	world.clear()
-	world.handle({"protocol_version": 7, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
+	world.handle({"protocol_version": 8, "msg": "hello", "map": "Test Map", "map_size": [SIZE.x, SIZE.y],
 		"my_team": -1 if spectator else 0, "my_ally_team": 0, "spectator": spectator, "teams": []})
 	world.catalog.load_catalog({"units": {
 		"newton": {"mobile": false, "builder": false, "build_options": [], "orders": ["stop"]}}})
@@ -97,7 +97,7 @@ func _select(actions: Array) -> void:
 	world.select([1] if not actions.is_empty() else [])
 	var known := {"setferry": [FERRY, "icon_map"], "setfirezone": [ZONE, "icon_unit_or_rectangle"],
 		"cancelfirezone": [STOP, "icon"]}
-	world.handle({"protocol_version": 7, "msg": "command_descs", "frame": 100, "units": [1],
+	world.handle({"protocol_version": 8, "msg": "command_descs", "frame": 100, "units": [1],
 		"commands": actions.map(func(action): return {"id": known[action][0], "name": action, "action": action,
 			"type": known[action][1], "tooltip": "", "hidden": false, "disabled": false, "source": "widget",
 			"units": [1]})})

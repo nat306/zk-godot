@@ -87,6 +87,11 @@ func set_paused(on: bool) -> bool:
 func say(channel: String, text: String) -> bool:
 	return _commands.say(channel, text)
 
+# Share with the ally of a row in state.players: "units" (ids), "metal"/"energy" (amount), "invite", "accept",
+# "kick", "leave". false: not sent. Callers ask the player to confirm consequential actions first.
+func share(action: String, team: int, player: int, amount := 0, ids := []) -> bool:
+	return _commands.share(action, team, player, amount, ids)
+
 # Startposition vor Spielbeginn an der Kartenstelle (x, z); false: nichts gesendet (Zuschauer, keine Wahl
 # offen, ausserhalb der Karte, keine Verbindung). Bestaetigt ist sie erst in state.startbox().chosen.
 func choose_start(at: Vector2) -> bool:

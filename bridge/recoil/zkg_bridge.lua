@@ -1,6 +1,6 @@
--- ZKG Bridge (Protokoll v7, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
+-- ZKG Bridge (Protokoll v8, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
 -- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
--- command_descs, status, error; nimmt command, select und group fuer eigene Einheiten an, dazu commander und
+-- command_descs, players, status, error; nimmt share, command, select und group fuer eigene Einheiten an, dazu commander und
 -- startpos vor Spielbeginn, pause und das Lebenszeichen afk. Nur LuaUI,
 -- nichts Synchronisiertes.
 -- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
@@ -20,7 +20,7 @@ end
 
 local HOST = "127.0.0.1"
 local PORT = 47800
-local PROTOCOL_VERSION = 7
+local PROTOCOL_VERSION = 8
 local STATUS_INTERVAL = 1.0
 local SNAPSHOT_INTERVAL = 0.1
 local SLOW_SNAPSHOT_INTERVAL = 0.2    -- ab MANY_UNITS gemeldeten Einheiten
@@ -2830,6 +2830,235 @@ function Chat.report(msg)
 end
 -- END CHAT
 
+-- BEGIN SHARE (tests/test_share.py runs this block with plain Lua 5.1)
+-- Player list and sharing with allies after gui_chili_crudeplayerlist.lua and gui_chili_share.lua (v1.14.10.3).
+-- One list of rows decides both what the client may show as possible and what the bridge accepts. Only IDs,
+-- bounded numbers and fixed words reach the engine; the only free text is the announcement, which goes
+-- through Chat.outgoing.
+local Share = {
+  INTERVAL = 1.0,           -- seconds between two looks at the players
+  MAX_AMOUNT = 10000000,    -- metal or energy of one gift (also: everything in the storage)
+  LAG = 2,                  -- seconds of ping from which a player counts as lagging
+  ACTIONS = { units = true, metal = true, energy = true, invite = true, accept = true, kick = true, leave = true },
+}
+
+-- Mod option sharemode: "invite" (default), "all" (merging is permanent), "none".
+function Share.mode()
+  local mode = (Spring.GetModOptions() or {}).sharemode
+  if mode == nil or mode == "" then return "invite" end
+  return tostring(mode)
+end
+
+-- Open squad invitations to this player: inviting player -> seconds left.
+function Share.invites(me)
+  local list = {}
+  for i = 1, Spring.GetPlayerRulesParam(me, "commshare_invitecount") or 0 do
+    local id = Spring.GetPlayerRulesParam(me, "commshare_invite_" .. i .. "_id")
+    local left = Spring.GetPlayerRulesParam(me, "commshare_invite_" .. i .. "_timeleft")
+    if id and left and left > 1 then list[id] = left end
+  end
+  return list
+end
+
+-- What this player may do with a row now.
+function Share.actions(row, my)
+  local list = {}
+  if not my.playing or row.state == "dead" or row.ally ~= my.ally then return list end
+  local function add(...)
+    for _, action in ipairs({ ... }) do list[#list + 1] = action end
+  end
+  if row.player == my.player then
+    if my.mode == "invite" and not row.leader and row.squad > 1 then add("leave") end
+  elseif row.team == my.team then
+    if my.mode ~= "none" and my.leader and row.player >= 0 then add("kick") end
+  elseif row.ai then
+    add("units", "metal", "energy")
+  elseif row.leader then
+    if my.mode ~= "none" then add(row.invite and "accept" or "invite") end
+    add("units", "metal", "energy")
+  end
+  return list
+end
+
+-- One row per player that is not a spectator, one per team without such a player (AI, or gone: dead).
+function Share.rows()
+  local me, myTeam = Spring.GetMyPlayerID(), Spring.GetMyTeamID()
+  local playing = ownTeam() ~= nil and phase() == "running"
+  local invites = playing and Share.invites(me) or {}
+  local members = {}
+  for _, id in ipairs(Spring.GetPlayerList() or {}) do
+    local name, active, spec, teamID, _, ping, cpu = Spring.GetPlayerInfo(id, false)
+    if name and not spec then
+      members[teamID] = members[teamID] or {}
+      table.insert(members[teamID], { id = id, name = name, active = active, ping = ping or 0, cpu = cpu or 0 })
+    end
+  end
+  local my = { player = me, team = myTeam, ally = Spring.GetMyAllyTeamID(), playing = playing, mode = Share.mode(),
+               leader = select(2, Spring.GetTeamInfo(myTeam, false)) == me }
+  local gaia, rows = Spring.GetGaiaTeamID(), {}
+  for _, teamID in ipairs(Spring.GetTeamList()) do
+    if teamID ~= gaia then
+      local _, leader, dead, isAI, _, ally = Spring.GetTeamInfo(teamID, false)
+      dead = dead or Spring.GetTeamRulesParam(teamID, "isDead") == 1
+      local ai = (isAI or Spring.GetTeamRulesParam(teamID, "initAI")) and true or false
+      local list = members[teamID] or {}
+      if #list == 0 then
+        local name
+        if ai then
+          name = select(2, Spring.GetAIInfo(teamID)) or Spring.GetTeamRulesParam(teamID, "initAIName")
+        else
+          if not leader or leader < 0 then leader = Spring.GetTeamRulesParam(teamID, "initLeaderID") end
+          name = leader and Spring.GetPlayerInfo(leader, false)
+        end
+        rows[#rows + 1] = { player = -1, team = teamID, ally = ally, ai = ai, name = name or ("Team " .. teamID),
+                            leader = false, squad = 0, state = (dead or not ai) and "dead" or "" }
+      end
+      for _, p in ipairs(list) do
+        local state = ""
+        if dead then state = "dead"
+        elseif not p.active then state = "waiting"
+        elseif p.ping > Share.LAG then state = "lagging"
+        elseif (Spring.GetPlayerRulesParam(p.id, "lagmonitor_lagging") or 0) == 1 then state = "afk" end
+        rows[#rows + 1] = { player = p.id, team = teamID, ally = ally, ai = false, name = p.name,
+                            leader = p.id == leader, squad = #list, state = state, ping = p.ping, cpu = p.cpu,
+                            invite = invites[p.id] }
+      end
+    end
+  end
+  for _, row in ipairs(rows) do
+    row.me = row.player == me
+    row.actions = Share.actions(row, my)
+  end
+  table.sort(rows, function(a, b)
+    if a.team ~= b.team then return a.team < b.team end
+    return a.player < b.player
+  end)
+  return rows
+end
+
+function Share.encode(row)
+  local actions = {}
+  for i, action in ipairs(row.actions) do actions[i] = jsonStr(action) end
+  local fields = {
+    field("player", jsonNum(row.player)), field("team", jsonNum(row.team)), field("ally_team", jsonNum(row.ally)),
+    field("name", jsonStr(Chat.plain(row.name, 64))), field("ai", jsonBool(row.ai)),
+    field("me", jsonBool(row.me)), field("leader", jsonBool(row.leader)), field("state", jsonStr(row.state)),
+    field("actions", jsonList(actions)),
+  }
+  if row.ping then
+    -- Rounded, so that jitter alone does not send the list again.
+    fields[#fields + 1] = field("ping", jsonNum(math.floor(math.max(0, row.ping) * 100 + 0.5) * 10))
+    fields[#fields + 1] = field("cpu", jsonNum(math.floor(math.max(0, row.cpu) * 20 + 0.5) * 5))
+  end
+  if row.invite then fields[#fields + 1] = field("invite", jsonNum(math.floor(row.invite))) end
+  return jsonObj(fields)
+end
+
+-- players on connect and on every change; left out while the send buffer is full.
+function Share.report()
+  Share.wait = 0
+  if #outbuf > OUT_SOFT then return end
+  local list = {}
+  for i, row in ipairs(Share.rows()) do list[i] = Share.encode(row) end
+  local text = jsonList(list)
+  if text == Share.last then return end
+  Share.last = text
+  queueLine(message("players", { field("players", text) }))
+end
+
+function Share.update(dt)
+  Share.wait = (Share.wait or 0) + dt
+  if Share.wait >= Share.INTERVAL then Share.report() end
+end
+
+-- Chat note to the allies as Zero-K writes it; with a name too long for the engine the team number stands for it.
+function Share.announce(before, row, after)
+  local name = Chat.plain(row.name, 40) .. (row.squad > 1 and "'s squad" or "")
+  local command = Chat.outgoing("allies", before .. name .. after)
+    or Chat.outgoing("allies", before .. "team " .. row.team .. after)
+  if command then Spring.SendCommands(command) end
+end
+
+-- All given units must be own, living and exactly the engine selection, which is what the engine hands over.
+function Share.units(msg, row)
+  local ids = parseUnits(msg.units, 1)
+  if not ids or #ownUnits(ids) ~= #ids then
+    return sendError("bad_units", "units: 1-256 different own living units")
+  end
+  applySelection(ids)
+  if not isSelected(ids) then
+    restoreSelection()
+    return sendError("bad_units", "units: the engine selection differs, nothing given")
+  end
+  Share.announce("I gave " .. #ids .. (#ids == 1 and " unit to " or " units to "), row, ".")
+  Spring.ShareResources(row.team, "units")
+  local given, kept = {}, {}
+  for _, unitID in ipairs(ids) do given[unitID] = true end
+  for _, unitID in ipairs(mirrored or {}) do
+    if not given[unitID] then kept[#kept + 1] = unitID end
+  end
+  mirrored = kept
+  restoreSelection()
+end
+
+function Share.resource(msg, row)
+  local kind, amount = msg.action, msg.amount
+  if not (isInteger(amount) and amount >= 1 and amount <= Share.MAX_AMOUNT) then
+    return sendError("bad_param", "share: amount is an integer from 1 to " .. Share.MAX_AMOUNT)
+  end
+  local current = Spring.GetTeamResources(Spring.GetMyTeamID(), kind)
+  local give = math.min(amount, current or 0)
+  if give < 1 then return sendError("bad_param", "share: no " .. kind .. " to give") end
+  Share.announce("I gave " .. math.floor(give) .. " " .. kind .. " to ", row, ".")
+  Spring.ShareResources(row.team, kind, give)
+end
+
+function Share.handle(msg)
+  if not ownTeam() or phase() ~= "running" then
+    return sendError("not_running", "sharing needs a running match and a player")
+  end
+  local action = msg.action
+  if type(action) ~= "string" or not Share.ACTIONS[action] then
+    return sendError("bad_param", "share: unknown action")
+  end
+  if not (isInteger(msg.team) and isInteger(msg.player)) then
+    return sendError("bad_param", "share: team and player are integers")
+  end
+  local rows, row, mine = Share.rows(), nil, nil
+  for _, entry in ipairs(rows) do
+    if entry.team == msg.team and entry.player == msg.player then row = entry end
+    if entry.me then mine = entry end
+  end
+  local allowed = false
+  for _, entry in ipairs(row and row.actions or {}) do allowed = allowed or entry == action end
+  if not allowed then return sendError("bad_param", "share: " .. action .. " is not possible with this player now") end
+  Share.wait = Share.INTERVAL  -- report soon
+  if action == "units" then return Share.units(msg, row) end
+  if action == "metal" or action == "energy" then return Share.resource(msg, row) end
+  -- Squad control: LuaRules/Gadgets/game_share_mode.lua checks again; the IDs are those of the row found above.
+  if action == "invite" then
+    local leads = row.squad > 1
+    local text = Chat.plain(row.name, 40)
+    local command = Chat.outgoing("allies", leads and ("I invited " .. text .. "'s squad to a merger.")
+      or ("I invited " .. text .. " to join my squad."))
+    if command then Spring.SendCommands(command) end
+    Spring.SendLuaRulesMsg(string.format("sharemode invite %d", row.player))
+  elseif action == "accept" then
+    Spring.SendLuaRulesMsg(string.format("sharemode accept %d", row.player))
+  elseif action == "kick" then
+    local command = Chat.outgoing("allies", "I kicked " .. Chat.plain(row.name, 40) .. " from my squad.")
+    if command then Spring.SendCommands(command) end
+    Spring.SendLuaRulesMsg(string.format("sharemode kick %d", row.player))
+  else
+    local leader = select(2, Spring.GetTeamInfo(mine.team, false))
+    local name = leader and leader >= 0 and Spring.GetPlayerInfo(leader, false)
+    local command = Chat.outgoing("allies", "I left " .. Chat.plain(name or ("team " .. mine.team), 40) .. "'s squad.")
+    if command then Spring.SendCommands(command) end
+    Spring.SendLuaRulesMsg("sharemode unmerge")
+  end
+end
+-- END SHARE
+
 local function handleLine(line)
   local ok, msg = pcall(jsonDecode, line)
   if not ok or type(msg) ~= "table" or msg == NULL or not line:match("^%s*{") then
@@ -2846,7 +3075,8 @@ local function handleLine(line)
   if msg.msg == "pause" then return handlePause(msg) end
   if msg.msg == "afk" then return handleAfk() end
   if msg.msg == "say" then return Chat.handle(msg) end
-  sendError("bad_message", "nur command, select, group, commander, startpos, pause, say und afk sind erlaubt")
+  if msg.msg == "share" then return Share.handle(msg) end
+  sendError("bad_message", "nur command, select, group, commander, startpos, pause, say, share und afk sind erlaubt")
 end
 
 local function receive()
@@ -2894,6 +3124,8 @@ local function onConnected()
   connecting, connected = false, true
   logOnce("connected", string.format("verbunden mit %s:%d", HOST, PORT))
   greet()
+  Share.last = nil
+  Share.report()
 end
 
 local function tryConnect()
@@ -2942,6 +3174,7 @@ function widget:Update(dt)
     updateGame()
     updateCommanders()
     updateStartbox()
+    Share.update(dt)
     if not mexSent then
       sinceMex = sinceMex + dt
       if sinceMex >= MEX_INTERVAL then sinceMex = 0; sendMexSpots() end

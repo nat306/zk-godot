@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Mock der Bridge (Vertrag v7, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
+"""Mock der Bridge (Vertrag v8, protocol/PROTOCOL.md): verbindet zu 127.0.0.1:PORT, sendet hello,
 catalog, mex_spots, game und im Takt Einheitenmeldungen, snapshot, events und command_descs; beantwortet
 command, select, pause, say und afk, mit --pregame zuvor die Commanderwahl (commanders, commander), mit --startpos
 dazu die Wahl der Startposition (startbox, startpos).
 Spieldaten und Spielverhalten sind erfunden und stark vereinfacht (tests/README.md)."""
 import argparse, copy, json, math, os, re, select, socket, struct, time
 
-VERSION = 7
+VERSION = 8
+SHARE_ACTIONS = ("units", "metal", "energy", "invite", "accept", "kick", "leave")
 OWN, ENEMY = 101, 205
 MAP = (8192, 8192)
 MAX_LINE = 4096
@@ -245,6 +246,36 @@ class Bridge:
                    teams=[{"id": 0, "ally_team": 0, "color": [0.1, 0.4, 1.0], "name": "tbtest", "ai": False},
                           {"id": 1, "ally_team": 1, "color": [1.0, 0.2, 0.1], "name": "CAI", "ai": True}])
 
+    ally_ai = False  # True: the AI team plays on the own side (sharing)
+
+    def players(self):
+        offered = self.ally_ai and self.phase == "running" and not self.spectator
+        me = [] if self.spectator else [{"player": 0, "team": 0, "ally_team": 0, "name": "tbtest", "ai": False,
+                                         "me": True, "leader": True, "state": "", "actions": [], "ping": 40, "cpu": 20}]
+        return msg("players", players=me + [{"player": -1, "team": 1, "ally_team": 0 if self.ally_ai else 1,
+                                             "name": "CAI", "ai": True, "me": False, "leader": False, "state": "",
+                                             "actions": ["units", "metal", "energy"] if offered else []}])
+
+    def share(self, m):
+        """None when accepted, else the error code; checks in the order of the bridge."""
+        if self.spectator or self.phase != "running": return "not_running"
+        action, team, player = m.get("action"), m.get("team"), m.get("player")
+        if action not in SHARE_ACTIONS or not is_integer(team) or not is_integer(player): return "bad_param"
+        row = next((r for r in self.players()["players"] if r["team"] == team and r["player"] == player), None)
+        if row is None or action not in row["actions"]: return "bad_param"
+        if action == "units":
+            if not self.unit_list(m.get("units"), 1): return "bad_units"
+            ids = [int(i) for i in m["units"]]
+            if self.own(ids) != ids: return "bad_units"
+            for uid in ids: self.units[uid].update(team=int(team), visibility="ally")
+            if self.selected: self.selected = [u for u in self.selected if u not in ids]
+        else:
+            amount = m.get("amount")
+            if not is_integer(amount) or not 1 <= amount <= 10000000: return "bad_param"
+            stored = self.economy[action]
+            if int(min(amount, stored["current"])) < 1: return "bad_param"
+            stored["current"] -= int(min(amount, stored["current"]))
+
     def catalog(self):
         return msg("catalog", units=self.types, weapons=WEAPONS, menu=MENU)
 
@@ -437,6 +468,9 @@ class Bridge:
             text = text.encode()[:127].decode(errors="ignore").lstrip(" /").rstrip()
             if not text: return error("bad_param")
             return {**msg("chat", frame=self.frame, name="Player", spectator=self.spectator, text=text), "kind": channel}
+        if m.get("msg") == "share":
+            code = self.share(m)
+            return error(code) if code else None
         if m.get("msg") == "afk": return None  # Lebenszeichen: keine Antwort, der Mock hat keinen Lag-Monitor
         if m.get("msg") != "command": return error("bad_message")
         cid = m.get("id")
@@ -1033,7 +1067,7 @@ def run(port, frames, interval, speed=20.0, scene=None, assets=None, wait=0.0, e
     with connect(port, wait) as s:
         try:
             for m in (bridge.hello(), bridge.catalog(), *bridge.commanders_change(), *bridge.startbox_change(),
-                      bridge.mex_spots(), bridge.game()):
+                      bridge.mex_spots(), bridge.game(), bridge.players()):
                 s.sendall(line(m))
             for f in range(frames):
                 if bridge.phase == "pregame" and pregame is not None:

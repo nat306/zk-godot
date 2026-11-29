@@ -197,6 +197,15 @@ static func icon(canvas: CanvasItem, name: String, at: Vector2, r: float, color:
 		"repeat":
 			canvas.draw_arc(at, r * 0.68, -1.2, 4.2, 28, color, w, true)
 			poly.call([0.05, -0.98, 0.65, -0.66, 0.05, -0.3])
+		"check":
+			line.call([-0.8, 0.05, -0.25, 0.65, 0.85, -0.6])
+		"join":  # arrow into a squad
+			canvas.draw_arc(p.call(0.4, 0.0), r * 0.5, 0.0, TAU, 20, color, w, true)
+			line.call([-0.95, 0.0, 0.2, 0.0])
+			poly.call([0.45, 0.0, -0.05, -0.38, -0.05, 0.38])
+		"kick":  # cross
+			line.call([-0.65, -0.65, 0.65, 0.65])
+			line.call([-0.65, 0.65, 0.65, -0.65])
 		"movestate":
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 				var side := Vector2(-d.y, d.x)

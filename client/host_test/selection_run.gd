@@ -116,7 +116,7 @@ func _catalog() -> void:
 		"solar": {"human": "Solar Collector", "rank": 1},
 		"factory": {"human": "Shieldbot Factory", "builder": true, "factory": true, "rank": 2},
 		"staticrearm": {"human": "Airpad", "builder": true, "rank": 1}}
-	world.handle({"protocol_version": 7, "msg": "catalog", "units": types, "weapons": {}})
+	world.handle({"protocol_version": 8, "msg": "catalog", "units": types, "weapons": {}})
 
 # ---- Eingaben
 
@@ -690,7 +690,7 @@ func _filter_checks() -> void:
 		types[name] = {"human": PROBES[name][1], "mobile": not "s" in flags, "builder": "c" in flags,
 			"transport": "t" in flags, "aircraft": "a" in flags, "weapons": ["gun"] if "w" in flags else [],
 			"sensors": {"radar": 800} if "r" in flags else {}}
-	world.handle({"protocol_version": 7, "msg": "catalog", "units": types, "weapons": {}})
+	world.handle({"protocol_version": 8, "msg": "catalog", "units": types, "weapons": {}})
 	var ids := {}
 	var fields := {"tank": {"hp": 0.3, "idle": true}, "truck": {"hp": 0.31}, "con": {"hp": 0.2, "idle": true},
 		"athena": {"idle": true}, "bomber": {"hp": 0.1}, "tank_far": {"group": 3}, "turret": {"group": 5}}
