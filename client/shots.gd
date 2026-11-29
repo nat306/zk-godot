@@ -6,6 +6,10 @@ extends Node
 const WorldState := preload("res://state/world_state.gd")
 const Stage := preload("res://shots_stage.gd")
 const IMAGE_SIZE := Vector2i(1920, 1080)  # unabhaengig von Fenster und Bildschirm
+# ZKG_SHOTS_QUALITY=max: still pictures in a quality far beyond the game (see max_quality); one frame may take
+# minutes on a software renderer.
+const MAX_SIZE := Vector2i(3840, 2160)
+const MAX_SCALE := 1.5  # ZKG_SHOTS_SCALE=1..2: supersampling of the 3D picture
 const SETTLE := 1.6  # Sekunden je Ansicht (Schatten, Gangbild)
 const TIMEOUT := 60.0
 
@@ -62,6 +66,7 @@ var hud: CanvasLayer
 var folder := ""
 var time := 0.0
 var _sun_default := []  # sun of the map before a hero shot turned it
+var _custom := {}  # pictures of ZKG_SHOTS_VIEWS
 var running := false
 
 func setup(world: WorldState, world_view: Node3D, input: Node, ui: CanvasLayer, out: String) -> void:
@@ -72,17 +77,54 @@ func setup(world: WorldState, world_view: Node3D, input: Node, ui: CanvasLayer, 
 	folder = out
 	# Das Bild wird in fester Groesse berechnet und nur fuer die Anzeige ins Fenster skaliert.
 	var window := get_window()
+	DirAccess.make_dir_recursive_absolute(folder)
+	if _with_hud():
+		# The picture is the game window itself, so the HUD is laid out and scaled sharp as in the game.
+		window.mode = Window.MODE_WINDOWED
+		window.size = _image_size()
+		return
 	window.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
 	window.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
 	window.content_scale_size = _image_size()
-	DirAccess.make_dir_recursive_absolute(folder)
+
+func _with_hud() -> bool:
+	return _custom_views().values().any(func(v): return v.get("hud", false))
 
 # ZKG_SHOTS_SIZE=<w>x<h>: smaller pictures without MSAA and shadows, for load checks on a software renderer.
 static func _image_size() -> Vector2i:
 	var parts := OS.get_environment("ZKG_SHOTS_SIZE").split("x")
+	var full := MAX_SIZE if _max() else IMAGE_SIZE
 	if parts.size() == 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
-		return Vector2i(clampi(int(parts[0]), 320, IMAGE_SIZE.x), clampi(int(parts[1]), 180, IMAGE_SIZE.y))
-	return IMAGE_SIZE
+		return Vector2i(clampi(int(parts[0]), 320, full.x), clampi(int(parts[1]), 180, full.y))
+	return full
+
+static func _max() -> bool:
+	return OS.get_environment("ZKG_SHOTS_QUALITY") == "max"
+
+static func _scale() -> float:
+	var s := OS.get_environment("ZKG_SHOTS_SCALE")
+	return clampf(s.to_float(), 1.0, 2.0) if s.is_valid_float() else MAX_SCALE
+
+# Picture settings of their own, independent of the game: supersampling, MSAA and SMAA (no TAA), 16x anisotropic filtering, full meshes, large soft shadows, ambient occlusion and indirect light
+# at full resolution, smooth glow and depth of field. Returns what was set, for the picture's data file.
+static func max_quality(viewport: Viewport) -> Dictionary:
+	var scale := _scale()
+	viewport.msaa_3d = Viewport.MSAA_8X
+	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA  # also smooths edges inside surfaces
+	viewport.use_taa = false
+	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	viewport.scaling_3d_scale = scale
+	viewport.anisotropic_filtering_level = Viewport.ANISOTROPY_16X
+	viewport.mesh_lod_threshold = 0.0
+	viewport.positional_shadow_atlas_size = 8192
+	RenderingServer.directional_shadow_atlas_set_size(8192, false)
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+	RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_ULTRA)
+	RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_ULTRA, false, 0.5, 2, 50.0, 300.0)
+	RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_ULTRA, false, 0.5, 4, 50.0, 300.0)
+	RenderingServer.camera_attributes_set_dof_blur_quality(RenderingServer.DOF_BLUR_QUALITY_HIGH, true)
+	return {"msaa_requested": 8, "smaa": true, "scale_3d": scale, "anisotropy": 16, "shadow_atlas": 8192}
+
 
 func _process(delta: float) -> void:
 	time += delta
@@ -98,15 +140,20 @@ func _process(delta: float) -> void:
 func _run() -> void:
 	controls.set_process(false)
 	controls.set_process_unhandled_input(false)
-	hud.visible = false
-	view.overlay.get_child(1).visible = false  # keine Lebensbalken in Bildvergleichen
-	if _image_size() == IMAGE_SIZE:
+	var with_hud := _with_hud()
+	hud.visible = with_hud
+	view.overlay.get_child(1).visible = with_hud  # keine Lebensbalken in Bildvergleichen
+	var settings := {}
+	if _max():
+		settings = max_quality(get_viewport())
+	elif _image_size() == IMAGE_SIZE:
 		# Highest anti-aliasing by default; ZKG_SHOTS_MSAA=2|4 for slow software renderers.
 		get_viewport().msaa_3d = {"2": Viewport.MSAA_2X, "4": Viewport.MSAA_4X}.get(
 			OS.get_environment("ZKG_SHOTS_MSAA"), Viewport.MSAA_8X)
 	else:
 		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+		get_viewport().scaling_3d_scale = 1.0
 		for light in view.find_children("*", "DirectionalLight3D", true, false):
 			light.shadow_enabled = false
 	var ok := 0
@@ -114,8 +161,17 @@ func _run() -> void:
 	for defid in CLOSE:
 		# Solar: von der anderen Seite, sonst steht ein Windrad im Bild.
 		views.append(["n-" + defid, defid, -3.4, -60.0 if defid == "energysolar" else 30.0, 20.0, Vector3.ZERO])
-	var staged := OS.get_environment("ZKG_SHOTS_STAGE") != ""
-	if staged:
+	# ZKG_SHOTS_VIEWS=<file.json>: own staged pictures instead of the list above, {name: {"eye": [x, y, z],
+	# "target": [x, y, z], and optional "sun": [[x, y, z], [r, g, b], energy], "dof": bool, "fov": degrees,
+	# "hud": bool (game HUD, health bars and selection rings), "select": [unit ids] (own units, for the HUD),
+	# "tab": build menu tab of a selected builder ("economy", "defence", "special", "factory")}}.
+	var custom := _custom_views()
+	if not custom.is_empty():
+		views = []
+	var staged := OS.get_environment("ZKG_SHOTS_STAGE") != "" or not custom.is_empty()
+	for view_name in custom:
+		views.append([view_name, "battle", 0.0, 0.0, 0.0, Vector3.ZERO])
+	if staged and custom.is_empty():
 		for view_name in BATTLE:
 			views.append([view_name, "battle", 0.0, 0.0, 0.0, Vector3.ZERO])
 	var only := OS.get_environment("ZKG_SHOTS_ONLY")
@@ -126,7 +182,7 @@ func _run() -> void:
 		get_parent().set_process(false)  # holds units, effects and camera
 		Stage.run(view)
 	var hero: bool = view.get("lights") != null and preload_tier() == 3
-	if hero and _image_size() == IMAGE_SIZE:
+	if hero and _image_size() == IMAGE_SIZE and not _max():
 		get_viewport().scaling_3d_scale = 1.5  # supersampling, far beyond what a game would spend
 		RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
 		RenderingServer.positional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
@@ -135,6 +191,8 @@ func _run() -> void:
 		if not _aim(v):
 			print("SHOTS skip %s: Bezug %s fehlt" % [v[0], v[1]])
 			continue
+		if with_hud:
+			await _show_hud(v[0])
 		if staged:
 			_light_for(v[0])
 		await get_tree().create_timer(_settle()).timeout
@@ -156,12 +214,49 @@ func _run() -> void:
 		info["terrain"] = view.has_terrain()
 		info["staged"] = staged
 		info["cost"] = times
+		if not settings.is_empty():
+			info["quality"] = settings
 		var f := FileAccess.open(folder.path_join(v[0] + ".json"), FileAccess.WRITE)
 		f.store_string(JSON.stringify(info, " "))
 		f.close()
 		print("SHOT %s %s" % [path, JSON.stringify(info)])
 	print("SHOTS OK %d/%d" % [ok, views.size()])
 	get_tree().quit(0)
+
+# HUD and selection of one picture. The staged scene is held, so only the link keeps running until the command
+# list of the selection has arrived.
+func _show_hud(view_name: String) -> void:
+	var wanted: Dictionary = _custom.get(view_name, {})
+	var shown: bool = wanted.get("hud", false)
+	hud.visible = shown
+	view.overlay.get_child(1).visible = shown
+	state.select(wanted.get("select", []).map(func(id): return int(id)) if shown else [])
+	var end := Time.get_ticks_msec() + 1500
+	while Time.get_ticks_msec() < end:
+		get_parent().commands.pump()
+		get_parent().link.poll()
+		await get_tree().process_frame
+	if shown and wanted.has("tab"):
+		get_parent().host.menu.show_tab(wanted["tab"])
+		await get_tree().process_frame
+	for id in view.rings:  # sized by view.update, which a held scene skips
+		if view.views.has(id):
+			var size: float = view.views[id].radius * 1.2 * view.mark_scale()
+			view.rings[id].position = view.views[id].position + Vector3(0, 2.5, 0)
+			view.rings[id].scale = Vector3(size, 1, size)
+
+static func _vector(v: Array) -> Vector3:
+	return Vector3(v[0], v[1], v[2])
+
+func _custom_views() -> Dictionary:
+	var path := OS.get_environment("ZKG_SHOTS_VIEWS")
+	if path != "":
+		var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if data is Dictionary:
+			_custom = data
+		else:
+			push_error("SHOTS: no views in " + path)
+	return _custom
 
 # ZKG_SHOTS_SETTLE=<seconds>: a software renderer needs seconds per frame and the engine counts at most a short
 # step per frame, so a few frames are enough there.
@@ -199,10 +294,14 @@ func _light_for(view_name: String) -> void:
 		if _sun_default.is_empty():
 			_sun_default = [terrain.sun.basis.z, terrain.sun.light_color, terrain.sun.light_energy]
 		var light: Array = SUN.get(view_name, _sun_default)
+		if _custom.has(view_name) and _custom[view_name].has("sun"):
+			var own: Array = _custom[view_name]["sun"]
+			light = [_vector(own[0]), Color(own[1][0], own[1][1], own[1][2]), float(own[2])]
 		terrain.set_sun(light[0], light[1])
 		terrain.sun.light_energy = light[2]
 	var attributes: CameraAttributesPractical = null
-	if view_name in DOF and view.get("lights") != null:
+	var wanted: bool = _custom.get(view_name, {}).get("dof", view_name in DOF)
+	if wanted and view.get("lights") != null:
 		attributes = CameraAttributesPractical.new()
 		attributes.dof_blur_far_enabled = true
 		attributes.dof_blur_far_distance = view.camera.distance * 1.5
@@ -216,6 +315,10 @@ func _light_for(view_name: String) -> void:
 
 func _aim(v: Array) -> bool:
 	var cam = view.camera
+	cam.fov = float(_custom.get(v[0], {}).get("fov", 45.0))
+	if _custom.has(v[0]):
+		cam.set_view(_vector(_custom[v[0]]["eye"]), _vector(_custom[v[0]]["target"]))
+		return true
 	if BATTLE.has(v[0]):
 		cam.set_view(BATTLE[v[0]][0], BATTLE[v[0]][1])
 		return true

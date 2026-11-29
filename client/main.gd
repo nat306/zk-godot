@@ -35,6 +35,7 @@ const Host := preload("res://widgets/host/host.gd")
 const FogControl := preload("res://view/fog_control.gd")
 const Shots := preload("res://shots.gd")
 const WindowFit := preload("res://view/window_fit.gd")
+const Graphics := preload("res://view/graphics.gd")
 const Shapes := preload("res://view/shapes.gd")
 const GroundLayers := preload("res://view/ground_layers.gd")
 const Effects := preload("res://view/effects.gd")
@@ -54,6 +55,7 @@ var test: PlayTest = null
 
 func _ready() -> void:
 	WindowFit.apply(get_window())
+	Graphics.apply(get_viewport())
 	var args := OS.get_cmdline_user_args()
 	view.assets = ExternalAssets.open(_arg(args, "--assets=", OS.get_environment("ZKG_ASSETS")), "--no-assets" in args)
 	add_child(view)
