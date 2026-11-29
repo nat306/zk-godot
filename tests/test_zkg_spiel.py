@@ -2015,7 +2015,7 @@ class Paket(unittest.TestCase):
         # Client und Bridge im Paket sprechen dieselbe Fassung; die Wahl der Startposition gibt es ab v4.
         prog = paket.programm(REPO)
         bridge = prog["bridge/recoil/zkg_bridge.lua"].decode()
-        v = re.match(r"-- ZKG Bridge \(Protokoll v(\d+),", bridge).group(1)
+        v = re.match(r"-- ZKG Bridge \(protocol v(\d+),", bridge).group(1)
         client = prog["client/state/world_state.gd"].decode()
         self.assertEqual(re.findall(r"(?m)^const PROTOCOL_VERSION := (\d+)$", client), [v])
         with open(START) as f:
