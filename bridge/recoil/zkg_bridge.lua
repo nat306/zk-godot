@@ -50,9 +50,12 @@ local SAMPLE_BUDGET = 0.001           -- Sekunden Abtastzeit je Update: Sensoren
 local SENSOR_BUDGET = 0.0002          -- davon hoechstens fuer die Sensorwerte, den Rest bekommt das Sichtgitter
 local SENSOR_INTERVAL = 1.0           -- Sekunden zwischen Ende und Beginn zweier Abfragerunden
 local SENSOR_REPORT = 10              -- Messzeile ins infolog nach so vielen Runden je Verbindung
-local SIGHT_MIN_CELL = 64             -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
-local SIGHT_MAX_CELLS = 128           -- bei dem keine Achse mehr Zellen hat
-local SIGHT_REPORT = 40               -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+-- Grouped in tables: Lua allows at most 200 locals in the main chunk (tests/test_bridge_limits.py counts them).
+local SIGHT_GRID = {
+  MIN_CELL = 64,   -- Zellgroesse in Elmos: kleinstes Vielfaches von 32 ab 64,
+  MAX_CELLS = 128, -- bei dem keine Achse mehr Zellen hat
+  REPORT = 40,     -- Messzeile ins infolog nach so vielen Durchgaengen je Verbindung
+}
 local SIGHT_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local CMD_RETREAT = 34223             -- ZK: Zustand 0 gilt nur mit Rechtsklick-Option
 local DEFAULT_COMMANDER = "dyntrainer_strike" -- DEFAULT_UNIT in LuaRules/Configs/start_setup.lua
@@ -333,8 +336,8 @@ end
 ---------------------------------------------------------------------------
 
 local function sightGrid()
-  local cell = SIGHT_MIN_CELL
-  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_MAX_CELLS do cell = cell + 32 end
+  local cell = SIGHT_GRID.MIN_CELL
+  while math.max(Game.mapSizeX, Game.mapSizeZ) > cell * SIGHT_GRID.MAX_CELLS do cell = cell + 32 end
   return cell, math.ceil(Game.mapSizeX / cell), math.ceil(Game.mapSizeZ / cell)
 end
 
@@ -384,7 +387,7 @@ local function sampleSight(dt, budget)
   sight.time, sight.longest = sight.time + used, math.max(sight.longest, used)
   if sight.row >= rows then
     sight.row, sight.passes = nil, sight.passes + 1
-    if sight.passes == SIGHT_REPORT then
+    if sight.passes == SIGHT_GRID.REPORT then
       Spring.Echo(string.format(
         "ZKG Bridge: Sichtgitter %dx%d, Zelle %d: %.2f ms je Durchgang, laengstes Update %.2f ms",
         cols, rows, cell, 1000 * sight.time / sight.passes, 1000 * sight.longest))
@@ -1061,17 +1064,16 @@ local function queueJson(id)
   return jsonList(items)
 end
 
-local CMD_JUMP = 38521 -- LuaRules/Configs/customcmds.lua
-local MAX_JUMP_QUEUE = 128
+local JUMP = { CMD = 38521, MAX_QUEUE = 128 } -- CMD: LuaRules/Configs/customcmds.lua
 
 -- Targets {x, z} of the jump commands in the unit's command queue, in order: the client's jump marks follow it (a
 -- landing may miss the target widely, a refused target never gets here). nil if the queue is too long to read.
 local function jumpsJson(id)
   local list = {}
-  for i = 1, MAX_JUMP_QUEUE + 1 do
+  for i = 1, JUMP.MAX_QUEUE + 1 do
     local cmdID, _, _, x, _, z = Spring.GetUnitCurrentCommand(id, i)
     if not cmdID then return jsonList(list) end
-    if cmdID == CMD_JUMP and x and z then list[#list + 1] = jsonList({ jsonNum(x), jsonNum(z) }) end
+    if cmdID == JUMP.CMD and x and z then list[#list + 1] = jsonList({ jsonNum(x), jsonNum(z) }) end
   end
   return nil
 end
