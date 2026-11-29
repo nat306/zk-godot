@@ -43,6 +43,7 @@ func load_catalog(msg: Dictionary) -> void:
 				"energy": _float(t.get("energy")), "health": _float(t.get("health")), "footprint": size,
 				"mobile": t.get("mobile") == true, "builder": t.get("builder") == true,
 				"factory": t.get("factory") == true, "extractor": t.get("extractor") == true,
+				"floats": t.get("floats") == true,
 				"build_options": _strings(t.get("build_options")), "orders": _strings(t.get("orders")),
 				"sensors": parse_sensors(t.get("sensors"))}
 			var spacing = t.get("default_spacing")

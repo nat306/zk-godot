@@ -624,13 +624,13 @@ class Checker:
                 mirror.append(name)
         # Who reaches the automatic orders: every mention of these names counts, also a string (Avoid.guarded).
         for target, callers in AUTOMATIC_CALLERS.items():
-            for m in re.finditer(r"\b%s\b" % target, code):
+            for m in re.finditer(r"\b%s\b" % re.escape(target), code):
                 inside = [(n, a) for n, a, b in blocks if a <= m.start() < b]
                 name, start = inside[0] if inside else (None, 0)
-                if name == "Avoid." + target and "\n" not in code[start:m.start()]:
+                if name is not None and name.endswith(target) and "\n" not in code[start:m.start()]:
                     continue  # the head of its own definition
                 if name not in callers:
-                    self.add("W12", path, "only %s may use Avoid.%s, not %s" % (
+                    self.add("W12", path, "only %s may use %s, not %s" % (
                         ", ".join(callers), target, name or "code outside a function"), line_of(code, m.start()))
         for m in re.finditer(r"\bGiveOrder\w*\s*\(", code):
             name, block = next(((n, (a, b)) for n, a, b in blocks if a <= m.start() < b), (None, None))
@@ -663,9 +663,14 @@ AUTOMATIC = {
     "Avoid.insertMove": (r"CMD\.INSERT\s*,\s*\{\s*0\s*,\s*CMD\.MOVE\s*,\s*CMD\.OPT_INTERNAL\s*,",
                          "CMD.INSERT of an internal CMD.MOVE at the front"),
     "Avoid.removeMove": (r"CMD\.REMOVE\s*,", "CMD.REMOVE"),
+    # ZKG-188, both as the original Zero-K widgets give them, past CommandNotify: the building starter removes the
+    # order of a started construction, the build height gives the terraform order of the player's build click.
+    "ZkState.removeStarted": (r"CMD\.REMOVE\s*,", "CMD.REMOVE"),
+    "ZkState.terraform": (r"ZkState\.CMD_TERRAFORM\s*,", "the terraform order of the game rules"),
 }
 # Name of an automatic order function -> the only functions which may mention it.
-AUTOMATIC_CALLERS = {"insertMove": ("Avoid.steer",), "removeMove": ("Avoid.steer", "Avoid.takeBack")}
+AUTOMATIC_CALLERS = {"insertMove": ("Avoid.steer",), "removeMove": ("Avoid.steer", "Avoid.takeBack"),
+                     "removeStarted": ("widget:GameFrame",), "ZkState.terraform": ("handleCommand",)}
 
 
 def check(root):

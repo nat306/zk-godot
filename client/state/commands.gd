@@ -183,8 +183,10 @@ func on_unit(type: String, target: int, queue := false, right := false) -> Strin
 func stop() -> String:
 	return _send("stop", able("stop"), {}, false, {})
 
-func build(def: String, point: Vector3, facing: int, queue := false) -> String:
-	return _send("build", builders(def, false), {"def": def, "target": _list(point), "facing": facing}, queue,
+# extra: optional fields "height" (terraform to this height first) and "start_only" (PROTOCOL.md).
+func build(def: String, point: Vector3, facing: int, queue := false, extra := {}) -> String:
+	return _send("build", builders(def, false),
+		{"def": def, "target": _list(point), "facing": facing}.merged(extra), queue,
 		{"target": point, "def": def, "facing": facing})
 
 # Fabrikauftrag. behind (Alt wie ZK): hinter den laufenden Bau; die Bridge entscheidet nach dem

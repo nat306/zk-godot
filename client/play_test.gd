@@ -379,6 +379,7 @@ func _run() -> void:
 	if failed:
 		return
 	await _frames(10)
+	controls.first_facing_done = true  # buildings start with facing 0 here; the automatic first facing: build_helpers_run.gd
 	_check(main.host.errors.is_empty(), "Widgets geladen: %s" % [main.host.errors])
 	_check(state.map_size == Vector2(6144, 4096) and state.map_name == "Red Comet", "Karte aus hello")
 	_check(state.economy["metal"]["storage"] == 500 and main.host.widget("economy").panel.visible,

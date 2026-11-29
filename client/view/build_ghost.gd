@@ -18,12 +18,14 @@ var plans := {}           # Schluessel -> Node3D
 var spot_root: Node3D = null
 var spot_nodes := []      # [Node3D, Vector4]
 var placing_extractor := false
+var level_mark: MeshInstance3D = null  # build height: lines from the ground to the chosen level
 
 func show_placement(placement) -> void:
 	placing_extractor = false
 	if placement == null or not placement.active() or not placement.has_position:
 		if cursor != null:
 			cursor.visible = false
+		_show_level(null)
 		placing_extractor = placement != null and placement.active() \
 			and world.state.catalog.info(placement.def).get("extractor", false)
 		return
@@ -38,6 +40,50 @@ func show_placement(placement) -> void:
 	cursor_def = placement.def
 	cursor.visible = true
 	cursor.position = world.ground(placement.position)
+	if placement.height_mode():
+		cursor.position.y = placement.level()
+	_show_level(placement if placement.height_mode() else null)
+
+# ZK widget:DrawWorld: green outline at the chosen height, corner lines to the ground, blue water outline when
+# the level lies below the water surface over land above it.
+func _show_level(placement) -> void:
+	if placement == null:
+		if level_mark != null:
+			level_mark.visible = false
+		return
+	if level_mark == null:
+		level_mark = MeshInstance3D.new()
+		level_mark.mesh = ImmediateMesh.new()
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.vertex_color_use_as_albedo = true
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		level_mark.material_override = material
+		level_mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(level_mark)
+	level_mark.visible = true
+	var mesh: ImmediateMesh = level_mark.mesh
+	mesh.clear_surfaces()
+	mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+	var at: Vector3 = placement.position
+	var half: Vector2 = placement.size_of(placement.def, placement.facing) * 0.5
+	var top: float = placement.level()
+	var corners := [Vector2(1, 1), Vector2(1, -1), Vector2(-1, -1), Vector2(-1, 1)].map(
+		func(c): return Vector3(at.x + c.x * half.x, top, at.z + c.y * half.y))
+	var water: bool = world.ground(at).y > 0.0 and top < 0.0
+	for i in 4:
+		var a: Vector3 = corners[i]
+		var b: Vector3 = corners[(i + 1) % 4]
+		_line(mesh, a, b, Color(0.2, 1.0, 0.2, 0.9))
+		_line(mesh, a, Vector3(a.x, world.ground(a).y, a.z), Color(0.2, 1.0, 0.2, 0.5))
+		if water:
+			_line(mesh, Vector3(a.x, 0, a.z), Vector3(b.x, 0, b.z), Color(0.2, 0.2, 1.0, 0.8))
+	mesh.surface_end()
+
+static func _line(mesh: ImmediateMesh, from: Vector3, to: Vector3, color: Color) -> void:
+	for point in [from, to]:
+		mesh.surface_set_color(color)
+		mesh.surface_add_vertex(point)
 
 # Bauzeile beim Ziehen (placement.line); leer: ausblenden.
 func show_row(placement, spots: Array) -> void:

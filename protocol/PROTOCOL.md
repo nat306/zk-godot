@@ -126,6 +126,7 @@ Static data on unit and weapon types. Measured 228,690 bytes with 235 unit types
 | `weapons` | weapon names |
 | `rank` (opt.) | selection rank 0 to 3 as in Zero-K (`LuaUI/Configs/selection_rank.lua`): `customParams.selection_rank`, otherwise buildings except factories 1, mobile builders and factories except commanders 2, the rest 3 |
 | `commander`, `aircraft`, `transport` (opt.) | commander (`commtype` or `dynamic_comm`), aircraft (`canFly`), transporter (`isTransport`) |
+| `floats` (opt.) | the building floats on water (`floatOnWater`); sent only if true (new optional field, no version change) |
 | `sensors` (opt.) | ranges in elmos according to the game data: `los`, `radar`, `jammer`, `sonar`; values 0 are omitted; without any value the field is missing. These are type values; Zero-K sets some only in the game (measured: commander `dyntrainer_strike_base` with radar 1800, according to the game data 0). Deviations of individual own and allied units are reported by the unit field [`sensors`](#runtime-sensor-values-sensors) |
 | `default_spacing` (opt.) | default build spacing of the building in steps of 16 elmos (`customParams.default_spacing`, integer from 0; 0 is a value). If the field is missing, 4 applies as in Zero-K |
 | `weapon_ranges` (opt.) | weapon ranges in elmos above 32 (`customParams.truerange`, otherwise `range`); not for dynamic commanders, see [range and aim fields](#range-and-aim-fields-of-own-units) |
@@ -378,7 +379,7 @@ Common required fields: `id`, `seq`, `type`, `units` (list of own unit IDs, 1 to
 | `attack` | exactly one of `target_unit`, `target` | `CMD.ATTACK {unitID}` resp. `{x,y,z}` (ground attack) | `attack` in `orders` |
 | `stop` | – | `CMD.STOP {}` | – |
 | `repair` | `target_unit` | `CMD.REPAIR {unitID}` | `repair` in `orders` |
-| `build` | `def`, `target`; opt. `facing` (0..3, default 0) | `-unitDefID {x,y,z,facing}` | no factory, `def` in `build_options` |
+| `build` | `def`, `target`; opt. `facing` (0..3, default 0), `height`, `start_only` ([build helpers](#build-helpers)) | `-unitDefID {x,y,z,facing}` | no factory, `def` in `build_options` |
 | `factory` | `def`; opt. `count` (1..100, default 1), `remove`, `front`, `behind` (bool) | `-unitDefID {}` with options; `behind`: `CMD.INSERT {1, -unitDefID, 0}` | factory, `def` in `build_options` |
 | `cmd` | `cmd` (command ID from 0); opt. `params` (at most 8 finite numbers), `alt`, `ctrl`, `meta`, `right`, `more` (bool) | `cmd params` with options | command present on the unit and not `disabled`; widget-own: every own unit |
 
@@ -389,6 +390,13 @@ Every command has opt. `shift_press` (bool, default false; new optional field, n
 Movement with Ctrl: the client sends a movement click (and the first waypoint of a path) as `cmd` `31109` (Zero-K raw move) with `ctrl`, which the Zero-K widget "Raw Move Issue" turns into one target per unit keeping the formation. Units without that command get a plain `move`.
 
 Fields that the `type` does not name are ignored.
+
+#### Build helpers
+
+Both fields of `build` are new and optional (no version change).
+
+* `start_only` (bool, default false; Zero-K `unit_building_starter.lua`, its key held): after the accepted order the bridge remembers the build site. Once an own construction appears there (both axes under 16 elmos) and has more than 3 health, every own unit whose current command builds there gets `CMD.REMOVE` for it, past `CommandNotify` as in Zero-K. A later build order without the field at exactly the same site forgets it; so does any finished or destroyed unit once the construction has appeared.
+* `height` (number from -10000 to 10000, otherwise `bad_param`; Zero-K `gui_persistent_build_height.lua`): build height in elmos above the ground, or above the water surface for a floating building over water. With height 0 on ground where `TestBuildOrder` returns 2 the order is a plain build order. Otherwise the bridge gives `CMD_TERRAFORM_INTERNAL` (39801) to the game rules for the first able unit, naming all of them, and inserts `CMD_LEVEL` (39736) and the building into their queues through the game widget "Command Insert" (`queue`: appended). The level is limited to the water depth the building allows. As in Zero-K these orders are not offered to `CommandNotify`; the answer names `via: widget`. Without the game widgets "Command Insert" and "Terraform" the command is rejected (`order_rejected`). `start_only` has no effect on a terraformed build.
 
 `cmd` executes every command from `command_descs`. For state commands (`states`), `params` is exactly `[target value]` (0 to number-of-states minus 1), an absolute value; `alt`, `ctrl`, `meta`, `right` are then forbidden (`bad_value`). Sending the same value repeatedly changes nothing. For other commands the bridge passes `params` on unchanged; it does not check meaning and number, except for commands with a unit target (`icon_unit...`) with exactly one parameter: if it is a possible unit ID (integer from 0 and below the engine's `Game.maxUnits`; the mock assumes 32000), it must designate an own, allied, seen or radar-detected unit (`bad_target_unit`). Other values pass on unchanged.
 
@@ -537,7 +545,7 @@ Check order; the first applicable code applies:
 | `bad_target_unit` | `target_unit` missing or not an allowed visible target |
 | `bad_def` | `def` missing or unknown |
 | `bad_cmd` | `cmd` missing or not an integer from 0 |
-| `bad_param` | `facing`, `count` out of range; `queue`, `remove`, `front`, `behind`, `alt`, `ctrl`, `meta`, `right` (for types that name the field) not a bool; `behind` with `remove` or `front`; `params` not a list of at most 8 finite numbers |
+| `bad_param` | `facing`, `count`, `height` out of range; `queue`, `remove`, `front`, `behind`, `alt`, `ctrl`, `meta`, `right`, `start_only` (for types that name the field) not a bool; `behind` with `remove` or `front`; `params` not a list of at most 8 finite numbers |
 | `not_own_unit` | no own unit in `units` |
 | `not_capable` | no own unit can carry out the command |
 | `bad_value` | state command without exactly one valid target value, or with `alt`, `ctrl`, `meta`, `right` |
