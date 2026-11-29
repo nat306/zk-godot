@@ -20,7 +20,7 @@ const NAME := 190.0
 const SHOWN := 11.5
 # Column, symbol, colour and tooltip per action; invite and accept, kick and leave share a column.
 const ACTIONS := {
-	"units": [0, "units_mobile", Style.ACCENT, "Give %d selected units"],
+	"units": [0, "units_mobile", Style.ACCENT, ""],  # tooltip: ShareTile.offer_units
 	"metal": [1, "metal", Style.METAL, "Give metal: 100 (Ctrl 20, Shift 500, Alt all)"],
 	"energy": [2, "energy", Style.ENERGY, "Give energy: 100 (Ctrl 20, Shift 500, Alt all)"],
 	"invite": [3, "join", Style.TEXT, "Invite to share control (press twice)"],
@@ -36,7 +36,6 @@ var scroll := ScrollContainer.new()
 var list := Control.new()
 var rows := {}   # "team:player" -> Row
 var tiles := {}  # "team:player:action" -> ShareTile
-var selection := 0
 var stock := {}  # state.economy
 
 func _init() -> void:
@@ -66,12 +65,7 @@ func show_open(on: bool) -> void:
 		for tile in tiles.values():
 			tile.disarm()
 
-func show_players(players: Array, own_ally: int, selected: int, economy: Dictionary) -> void:
-	if selected != selection:
-		for key in tiles:
-			if key.ends_with(":units"):
-				tiles[key].disarm()
-	selection = selected
+func show_players(players: Array, own_ally: int, selected: Array, economy: Dictionary) -> void:
 	stock = economy
 	var shown := players.filter(func(row): return not row["actions"].is_empty())
 	var seen := {}
@@ -92,12 +86,12 @@ func show_players(players: Array, own_ally: int, selected: int, economy: Diction
 				list.add_child(tiles[name])
 			var tile: ShareTile = tiles[name]
 			tile.position = Vector2(NAME + 4.0 + ACTIONS[action][0] * (SIDE + 5.0), i * ROW + 2.0)
-			var tip: String = ACTIONS[action][3]
 			if action == "units":
-				tile.count = selected
-				tile.disabled = selected == 0
-				tip = tip % selected + " (press twice)" if selected > 0 else "Select units to give"
-			elif action == "accept":
+				tile.count = selected.size()
+				tile.offer_units(selected)
+				continue
+			var tip: String = ACTIONS[action][3]
+			if action == "accept":
 				tip = tip % entry.get("invite", 0)
 			tile.tooltip_text = tip
 			tile.queue_redraw()
@@ -119,11 +113,7 @@ func _tile(action: String, team: int, player: int) -> ShareTile:
 	var tile := ShareTile.new(ACTIONS[action][1], ACTIONS[action][2], SIDE)
 	if action in ["metal", "energy"]:
 		tile.ask = func(mods): return mods["alt"]
-	elif action == "units":
-		tile.ask = func(_mods): return selection > 0
 	tile.fired.connect(func(mods):
-		if action == "units" and selection == 0:
-			return
 		var amount := 0
 		if action in ["metal", "energy"]:
 			amount = amount_of(mods)

@@ -118,6 +118,40 @@ func _shares() -> Array:
 func _last() -> Dictionary:
 	return _shares().back() if not _shares().is_empty() else {}
 
+# One gift takes at most SHARE_UNITS units: above that both buttons are off and say why.
+func _limit(from_menu: ShareTile, from_list: ShareTile) -> void:
+	var most: int = WorldState.SHARE_UNITS
+	var units := []
+	for i in most + 1:
+		units.append({"id": 101 + i, "defid": "shieldraid", "team": 0, "pos": [900 + i % 20 * 60, 0, 900 + i / 20 * 60],
+			"dir": 0.0, "visibility": "own", "hp": 1.0})
+	var store := {"current": 212.5, "storage": 500, "income": 4.0, "expense": 3.0, "pull": 3.0}
+	world.handle({"protocol_version": 8, "msg": "snapshot", "frame": 3, "units": units,
+		"economy": {"metal": store, "energy": store}})
+	var ids: Array = units.map(func(u): return u["id"])
+	for tile in [from_menu, from_list]:
+		var where := "menu" if tile == from_menu else "list"
+		if where == "list":
+			await _press(KEY_TAB)
+		sent.clear()
+		world.select(ids)
+		await _frames()
+		_check(world.selected.size() == most + 1 and tile.disabled and str(most) in tile.tooltip_text
+			and "Too many" in tile.tooltip_text, "%s: too many units, button off: %s" % [where, tile.tooltip_text])
+		await _click(tile)
+		_check(not tile.armed(), "%s: too many units cannot be armed" % where)
+		await _wait(400)
+		await _click(tile)
+		_check(_shares().is_empty() and world.selected.size() == most + 1, "%s: too many units, nothing sent" % where)
+		world.select(ids.slice(0, most))
+		await _frames()
+		await _click(tile)
+		await _wait(400)
+		await _click(tile)
+		_check(_shares().size() == 1 and _last()["units"].size() == most, "%s: the limit itself is given" % where)
+		if where == "list":
+			await _press(KEY_TAB)
+
 func _run() -> void:
 	root.size = Vector2i(1280, 720)
 	_setup()
@@ -154,6 +188,15 @@ func _run() -> void:
 	world.select([101])
 	await _frames()
 	_check(not give.armed(), "another selection disarms")
+	await _click(give)
+	await _wait(400)
+	world.select([102])
+	await _frames()
+	_check(not give.armed(), "list: as many other units disarm")
+	await _click(give)
+	_check(_shares().is_empty() and give.armed(), "list: the next press only arms again")
+	world.select([101])
+	await _frames()
 	await _click(give)
 	await _wait(400)
 	await _click(list.fold)
@@ -213,8 +256,18 @@ func _run() -> void:
 	sent.clear()
 	await _click(units)
 	await _wait(400)
+	world.select([101])
+	await _frames()
+	_check(not units.armed(), "menu: as many other units disarm")
+	await _click(units)
+	_check(_shares().is_empty() and units.armed(), "menu: the next press only arms again")
+	world.select([102])
+	await _frames()
+	await _click(units)
+	await _wait(400)
 	await _click(units)
 	_check(_shares().size() == 1 and _last()["units"] == [102] and world.selected.is_empty(), "units from the menu")
+	await _limit(units, _tile(list, "2:2"))
 	_check(not world.share_message("kick", 2, 2).size() > 0 and world.share_message("metal", 2, 2).is_empty(),
 		"the state offers only listed actions and needs an amount")
 	for path in OS.get_cmdline_user_args():

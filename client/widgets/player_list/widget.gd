@@ -22,7 +22,7 @@ func _give(team: int, player: int) -> void:
 		api.intents.select([])
 
 func _selection() -> void:
-	panel.show_selection(api.state.selected.size())
+	panel.show_selection(api.state.selected)
 
 func _refresh() -> void:
 	panel.show_players(api.state.players, api.state.my_ally_team, api.setting("folded") == true)

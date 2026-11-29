@@ -148,6 +148,30 @@ W.mode = "all"
 check(actions(0, 0) == "", "mode all: no leave")
 W.mode = "none"
 check(actions(2, 2) == "units metal energy", "mode none: no invite")
+-- Only the mode "invite" allows to take a squad apart again (game_share_mode.lua, gui_chili_share.lua).
+for _, mode in ipairs({ "all", "none", "other" }) do
+  fresh()
+  W.mode = mode
+  check(actions(0, 1) == "", "mode " .. mode .. ": no kick, got " .. actions(0, 1))
+  rejected("bad_param", "kick", 0, 1)
+end
+for _, mode in ipairs({ "invite", "" }) do
+  fresh()
+  W.mode = mode
+  check(actions(0, 1) == "kick", "mode '" .. mode .. "': kick")
+end
+-- Player 2 joined my squad: game_share_mode.lua moves him to my team and marks his emptied team.
+local function keys()
+  local list = {}
+  for i, r in ipairs(Share.rows()) do list[i] = r.team .. ":" .. r.player end
+  return table.concat(list, " ")
+end
+fresh()
+W.players[2][4] = 0
+W.teamRules["2isCommsharing"] = 0  -- team 0 is a valid target
+check(keys() == "0:0 0:1 0:2 1:3 3:-1 4:-1", "one row per squad member: " .. keys())
+W.teamRules["2isCommsharing"] = nil
+check(keys() == "0:0 0:1 0:2 1:3 2:-1 3:-1 4:-1", "a team left empty without a squad stays: " .. keys())
 fresh()
 W.rules["0commshare_invitecount"], W.rules["0commshare_invite_1_id"] = 1, 2
 W.rules["0commshare_invite_1_timeleft"] = 30

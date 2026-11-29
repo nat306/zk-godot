@@ -1,9 +1,9 @@
--- ZKG Bridge (Protokoll v8, protocol/PROTOCOL.md): Loopback-TCP zum Godot-Client.
--- Sendet hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
--- command_descs, players, status, error; nimmt share, command, select und group fuer eigene Einheiten an, dazu commander und
--- startpos vor Spielbeginn, pause und das Lebenszeichen afk. Nur LuaUI,
--- nichts Synchronisiertes.
--- Sichtregel: weitergegeben wird nur, was die eigene Allianz im Zero-K-Fenster auch saehe.
+-- ZKG Bridge (protocol v8, protocol/PROTOCOL.md): loopback TCP to the Godot client.
+-- Sends hello, catalog, mex_spots, game, snapshot, unit_created, unit_removed, events,
+-- command_descs, players, status, error; accepts share, command, select and group for own units, also commander and
+-- startpos before the game starts, pause and the sign of life afk. LuaUI only,
+-- nothing synced.
+-- Sight rule: only what the own alliance would also see in the Zero-K window is passed on.
 
 function widget:GetInfo()
   return {
@@ -2870,7 +2870,8 @@ function Share.actions(row, my)
   if row.player == my.player then
     if my.mode == "invite" and not row.leader and row.squad > 1 then add("leave") end
   elseif row.team == my.team then
-    if my.mode ~= "none" and my.leader and row.player >= 0 then add("kick") end
+    -- game_share_mode.lua forbids unmerging with "all"; Zero-K offers kick in "invite" only.
+    if my.mode == "invite" and my.leader and row.player >= 0 then add("kick") end
   elseif row.ai then
     add("units", "metal", "energy")
   elseif row.leader then
@@ -2880,7 +2881,8 @@ function Share.actions(row, my)
   return list
 end
 
--- One row per player that is not a spectator, one per team without such a player (AI, or gone: dead).
+-- One row per player that is not a spectator, one per team without such a player (AI, or gone: dead). A team
+-- emptied by joining a squad (isCommsharing, game_share_mode.lua) gets none: its player has a row already.
 function Share.rows()
   local me, myTeam = Spring.GetMyPlayerID(), Spring.GetMyTeamID()
   local playing = ownTeam() ~= nil and phase() == "running"
@@ -2902,7 +2904,7 @@ function Share.rows()
       dead = dead or Spring.GetTeamRulesParam(teamID, "isDead") == 1
       local ai = (isAI or Spring.GetTeamRulesParam(teamID, "initAI")) and true or false
       local list = members[teamID] or {}
-      if #list == 0 then
+      if #list == 0 and not Spring.GetTeamRulesParam(teamID, "isCommsharing") then
         local name
         if ai then
           name = select(2, Spring.GetAIInfo(teamID)) or Spring.GetTeamRulesParam(teamID, "initAIName")
@@ -3076,7 +3078,7 @@ local function handleLine(line)
   if msg.msg == "afk" then return handleAfk() end
   if msg.msg == "say" then return Chat.handle(msg) end
   if msg.msg == "share" then return Share.handle(msg) end
-  sendError("bad_message", "nur command, select, group, commander, startpos, pause, say, share und afk sind erlaubt")
+  sendError("bad_message", "only command, select, group, commander, startpos, pause, say, share and afk are allowed")
 end
 
 local function receive()

@@ -47,8 +47,10 @@ Only what the own alliance would also see in the Zero-K window is passed on.
   what `chosen` reports. Limit: with `startPosType` = 2 and `fixedstartpos` = `1` nobody reports
   the player ready, and the game stays in the pre-game phase (PROTOCOL.md, `startbox`).
 - Chat: `widget:AddConsoleMessage` forwards console lines as `chat`; `say` is cleaned (one line, no leading `/`, no
-- Players and sharing: the block `SHARE` builds the `players` rows from the engine's player and team data and accepts a `share` line only if the row offers the action; units and resources go through `Spring.ShareResources`, squad control through `sharemode` messages to `game_share_mode.lua`.
   recipient prefix for `all`, U+200B inside `//` because the engine cuts there) before `say` resp. `say a:` ([contract](../../protocol/PROTOCOL.md)).
+- Players and sharing: the block `SHARE` builds the `players` rows from the engine's player and team data and accepts
+  a `share` line only if the row offers the action; units and resources go through `Spring.ShareResources`, squad
+  control through `sharemode` messages to `game_share_mode.lua`.
 - Pause: `pause` sets `/pause 1` or `/pause 0` in the running game (spectators: `spectator`);
   whether the match accepts it shows in the next `game` message. During the pause, messages
   continue and commands are accepted; they are executed after resuming.

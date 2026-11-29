@@ -32,7 +32,7 @@ func _game() -> void:
 
 func _refresh() -> void:
 	if panel.card.visible:
-		panel.show_players(api.state.players, api.state.my_ally_team, api.state.selected.size(), api.state.economy)
+		panel.show_players(api.state.players, api.state.my_ally_team, api.state.selected, api.state.economy)
 
 func _share(action: String, team: int, player: int, amount: int) -> void:
 	var ids: Array = api.state.selected if action == "units" else []

@@ -22,7 +22,7 @@ var scroll := ScrollContainer.new()
 var list := Control.new()
 var rows := {}   # "team:player" -> Row
 var tiles := {}  # "team:player" -> ShareTile
-var selection := 0
+var selection := []  # selected unit IDs
 
 func _init() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -42,13 +42,10 @@ func _init() -> void:
 	card.add_child(scroll)
 	scroll.add_child(list)
 
-func show_selection(count: int) -> void:
-	if count == selection:
-		return
-	selection = count
+func show_selection(ids: Array) -> void:
+	selection = ids.duplicate()
 	for tile in tiles.values():
-		tile.disarm()  # what a second press would give has changed
-		_enable(tile)
+		tile.offer_units(selection)
 
 func show_players(players: Array, own_ally: int, closed: bool) -> void:
 	var order := players.duplicate()
@@ -69,12 +66,10 @@ func show_players(players: Array, own_ally: int, closed: bool) -> void:
 			var tile := ShareTile.new("units_mobile", Style.ACCENT, ROW - 2.0)
 			var team: int = entry["team"]
 			var player: int = entry["player"]
-			tile.fired.connect(func(_mods):
-				if selection > 0:
-					give.emit(team, player))
+			tile.fired.connect(func(_mods): give.emit(team, player))
 			list.add_child(tile)
 			tiles[key] = tile
-			_enable(tile)
+			tile.offer_units(selection)
 		if tiles.has(key):
 			if offered:
 				tiles[key].position = Vector2(WIDTH - ROW + 1.0, i * ROW + 1.0)
@@ -99,12 +94,6 @@ func show_players(players: Array, own_ally: int, closed: bool) -> void:
 static func _rank(row: Dictionary, own_ally: int) -> Array:
 	return [0 if row["ally_team"] == own_ally else 1, row["ally_team"], 0 if row["me"] else 1, row["team"],
 		row["player"]]
-
-func _enable(tile: ShareTile) -> void:
-	tile.disabled = selection == 0
-	tile.ask = Callable() if selection > 0 else func(_mods): return false
-	tile.tooltip_text = "Give %d selected units (press twice)" % selection if selection > 0 else "Select units to give"
-	tile.queue_redraw()
 
 func _drop(from: Dictionary, key: String) -> void:
 	list.remove_child(from[key])

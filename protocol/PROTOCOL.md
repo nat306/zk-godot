@@ -347,12 +347,12 @@ One line of the Zero-K console (`widget:AddConsoleMessage`, after mute and ignor
 
 ### `players`
 
-Sent after connecting and then on every change, looked at once a second: one row per player that is not a spectator and one per non-Gaia team without such a player (AI, or gone). `players`: list of rows with `player` (player ID, -1 for a row without a player), `team`, `ally_team`, `name` (foreign text, at most 64 bytes), `ai`, `me`, `leader` (leads its team), `state` (`""`, `dead`, `waiting`, `lagging` from 2 s ping, `afk`), `actions`; only for rows with a player opt. `ping` (milliseconds, steps of 10), `cpu` (percent, steps of 5) and `invite` (seconds left of an invitation from this player). `actions` lists what `share` accepts for the row now; it is empty for spectators, outside a running match, for enemies and for dead rows.
+Sent after connecting and then on every change, looked at once a second: one row per player that is not a spectator and one per non-Gaia team without such a player (AI, or gone); no row for a team left empty because its player joined a squad. `players`: list of rows with `player` (player ID, -1 for a row without a player), `team`, `ally_team`, `name` (foreign text, at most 64 bytes), `ai`, `me`, `leader` (leads its team), `state` (`""`, `dead`, `waiting`, `lagging` from 2 s ping, `afk`), `actions`; only for rows with a player opt. `ping` (milliseconds, steps of 10), `cpu` (percent, steps of 5) and `invite` (seconds left of an invitation from this player). `actions` lists what `share` accepts for the row now; it is empty for spectators, outside a running match, for enemies and for dead rows.
 
 | Row | `actions` |
 | --- | --- |
 | own, not leader, squad of two or more, mod option `sharemode` `invite` | `leave` |
-| other player of the own team, this player leads, `sharemode` not `none` | `kick` |
+| other player of the own team, this player leads, `sharemode` `invite` | `kick` |
 | allied AI team | `units`, `metal`, `energy` |
 | leader of another allied team | `units`, `metal`, `energy`; unless `sharemode` is `none` also `invite`, or `accept` while an invitation from this player is open |
 
