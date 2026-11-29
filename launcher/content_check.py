@@ -21,6 +21,7 @@ NAME = r"[A-Za-z0-9](?:[A-Za-z0-9 ._+()-]{0,78}[A-Za-z0-9._+()-])?"
 FILE = r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}"  # of an archive, ending included
 VERSION = r"[0-9]{4}\.[0-9]{2}\.[0-9]{2}"
 MAX_MATCH = 64 * 1024
+MAX_OTHER_MAPS = 63  # further maps a launcher may offer besides "map"
 SCANNED = ("base", "games", "maps", "packages")  # folders of a data folder in which the engine looks for archives
 ARCHIVES = (".sd7", ".sdz", ".sdp")  # and folders ending in ".sdd"
 MAX_INDEX = 16 * 1024 * 1024  # unpacked size of a package index
@@ -45,7 +46,8 @@ def unique(pairs):
 
 
 def load_expected(path):
-    """The match file: {"game" and "map": {"name", "archive", "sha256"}, "engine": {"version"}}, checked strictly."""
+    """The match file: {"game" and "map": {"name", "archive", "sha256"}, "engine": {"version"}}, optionally
+    "other_maps": [further map entries a launcher may offer instead of "map"]; checked strictly."""
     try:
         with open(path, "rb") as f:
             data = f.read(MAX_MATCH + 1)
@@ -56,10 +58,13 @@ def load_expected(path):
         expected = json.loads(data.decode("ascii"), object_pairs_hook=unique)
     except (OSError, ValueError, RecursionError) as error:
         raise Refused(["expected checksums not readable: %s: %s" % (path, error)])
-    if not isinstance(expected, dict) or sorted(expected) != sorted(KINDS + ("engine",)):
-        raise Refused(["expected checksums need exactly the entries game, map and engine: %s" % path])
-    for kind in KINDS:
-        entry = expected[kind]
+    if not isinstance(expected, dict) or sorted(set(expected) - {"other_maps"}) != sorted(KINDS + ("engine",)):
+        raise Refused(["expected checksums need exactly the entries game, map and engine (optional: other_maps): %s"
+                       % path])
+    others = expected.get("other_maps", [])
+    if "other_maps" in expected and (not isinstance(others, list) or not 0 < len(others) <= MAX_OTHER_MAPS):
+        raise Refused(["expected other_maps must be a list of 1 to %d map entries" % MAX_OTHER_MAPS])
+    for kind, entry in [(kind, expected[kind]) for kind in KINDS] + [("map", entry) for entry in others]:
         if not isinstance(entry, dict) or sorted(entry) != ["archive", "name", "sha256"] \
                 or not all(isinstance(value, str) and value for value in entry.values()):
             raise Refused(["expected %s needs exactly the texts name, archive and sha256" % kind])
@@ -78,12 +83,22 @@ def load_expected(path):
             raise Refused(["expected %s archive file name has characters that are not allowed: %r" % (kind, parts[1])])
         if not re.fullmatch("[0-9a-f]{64}", entry["sha256"]):
             raise Refused(["expected %s sha256 must be 64 lower case hex digits" % kind])
+    # a name picks one entry; file names count without case, as on the usual Mac file system
+    for key, same in (("name", str), ("archive", str.lower)):
+        values = [same(entry[key]) for entry in maps(expected)]
+        if len(set(values)) != len(values):
+            raise Refused(["expected maps need different %ss" % key])
     engine = expected["engine"]
     if not isinstance(engine, dict) or list(engine) != ["version"] or not isinstance(engine["version"], str):
         raise Refused(["expected engine needs exactly the text version"])
     if not re.fullmatch(VERSION, engine["version"]):
         raise Refused(["expected engine version must look like NNNN.NN.NN, not %r" % engine["version"]])
     return expected
+
+
+def maps(expected):
+    """Every map entry of a match file, the default "map" first."""
+    return [expected["map"]] + expected.get("other_maps", [])
 
 
 def sha256(path):
@@ -197,7 +212,10 @@ def check(expected, engine, data, game=None, map_name=None, *, env):
 
     expected: as load_expected() returns it. data: the engine's write folder and the folders of its SPRING_DATADIR.
     env: the environment the engine will get; the folders it adds from it are checked too (default_folders).
-    The base/ folder of the engine folder belongs to the engine and is not checked."""
+    The base/ folder of the engine folder belongs to the engine and is not checked.
+    map_name may be the name of any map entry of the file; that one is then expected instead of "map"."""
+    chosen = next((entry for entry in maps(expected) if entry["name"] == map_name), expected["map"])
+    expected = dict(expected, map=chosen)
     reasons = ["the match asks for %s %r, the expected checksums are for %r" % (kind, asked, expected[kind]["name"])
                for kind, asked in zip(KINDS, (game, map_name)) if asked is not None and asked != expected[kind]["name"]]
     engine = os.path.realpath(engine)

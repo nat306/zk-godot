@@ -91,6 +91,39 @@ class Content(unittest.TestCase):
         self.assertIn("game 'Game 1' (2 pool files verified)", text)
         self.assertIn("map 'Map': ", text)
 
+    def second_map(self):
+        """A further map entry with its archive beside the default map, in a second data folder state."""
+        entry = {"name": "Second", "archive": "maps/second.sd7", "sha256": hashlib.sha256(b"second").hexdigest()}
+        self.expected["other_maps"] = [entry]
+        self.save(self.expected)
+        return entry
+
+    def test_further_map_is_checked_instead_of_the_default(self):
+        entry = self.second_map()
+        self.assertIn("map 'Map': ", self.accepted())
+        os.remove(self.data + "/maps/map.sd7")
+        write(self.data + "/maps/second.sd7", b"second")
+        self.assertIn("map 'Second': ", self.accepted("--map", "Second"))
+        write(self.data + "/maps/second.sd7", b"secone")
+        self.refused("map 'Second': checksum of", more=("--map", "Second"))
+        self.assertEqual(content_check.maps(content_check.load_expected(self.file))[1], entry)
+
+    def test_map_that_the_file_does_not_list(self):
+        self.second_map()
+        self.refused("'Other'", more=("--map", "Other"))
+
+    def test_further_maps_follow_the_rules(self):
+        good = self.second_map()
+        default = self.expected["map"]
+        for others in ([], good, None, ["x"], [dict(good, name=default["name"])], [dict(good, archive="maps/MAP.sd7")],
+                       [good, good], [dict(good, archive="maps/../x.sd7")], [dict(good, sha256="1")],
+                       [dict(good, name="M%d" % i, archive="maps/m%d.sd7" % i) for i in range(64)]):
+            with self.subTest(str(others)[:80]):
+                self.expected["other_maps"] = others
+                self.save(self.expected)
+                with self.assertRaises(content_check.Refused):
+                    content_check.load_expected(self.file)
+
     def test_other_map_content(self):
         write(self.data + "/maps/map.sd7", b"map archivf")  # same size
         self.refused("map 'Map': checksum of %s/maps/map.sd7 differs: expected sha256 %s, found %s" % (

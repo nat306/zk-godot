@@ -27,7 +27,7 @@ APP=/Applications/Zero-K.app
 MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
 PAKET_SUM=44b6328c863665f74ffac404bb03eaeb34db495adb88dd84c2cc2a66cdc58522
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
-CONTENT_SUM=ae87178a16ce796864e6531da7283c080f48bfb8337fde93db1e7b017f7babd0
+CONTENT_SUM=cba8b6e564e5c7466c8544911ecb000edea878e3783ea6c19d676aaaef001a22
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -251,11 +251,18 @@ bad("only printable ASCII is allowed") if $text =~ /[^\t\n\r\x20-\x7e]/;
 my $m = eval { JSON::PP->new->utf8->decode($text) };
 bad("not valid JSON") unless defined $m;
 sub keys_are { my ($e, @want) = @_; ref($e) eq "HASH" && join(" ", sort keys %$e) eq join(" ", sort @want) }
-bad("it needs exactly the entries game, map and engine") unless keys_are($m, "game", "map", "engine");
-my @out;
-for (["game", "packages", "sdp"], ["map", "maps", "sd7|sdz"]) {
-  my ($kind, $folder, $ending) = @$_;
-  my $e = $m->{$kind};
+my $more = ref($m) eq "HASH" && exists $m->{other_maps};
+bad("it needs exactly the entries game, map and engine (optional: other_maps)")
+  unless keys_are($m, "game", "map", "engine", $more ? "other_maps" : ());
+my @others;
+if ($more) {
+  bad("other_maps must be a list of 1 to 63 map entries")
+    unless ref($m->{other_maps}) eq "ARRAY" && @{$m->{other_maps}} >= 1 && @{$m->{other_maps}} <= 63;
+  @others = @{$m->{other_maps}};
+}
+my (@out, %names, %files);
+for (["game", "packages", "sdp", $m->{game}], map { ["map", "maps", "sd7|sdz", $_] } $m->{map}, @others) {
+  my ($kind, $folder, $ending, $e) = @$_;
   bad("$kind needs exactly the texts name, archive and sha256")
     unless keys_are($e, "name", "archive", "sha256") && !grep { !defined $_ || ref $_ || $_ eq "" } values %$e;
   bad("$kind name has characters that are not allowed")
@@ -264,6 +271,10 @@ for (["game", "packages", "sdp"], ["map", "maps", "sd7|sdz"]) {
   bad("$kind archive must be a file directly in $folder/ with an allowed name and ending")
     unless defined $file && $file =~ /\.(?:$ending)\z/;
   bad("$kind sha256 must be 64 lower case hex digits") unless $e->{sha256} =~ /\A[0-9a-f]{64}\z/;
+  if ($kind eq "map") {
+    bad("maps need different names") if $names{$e->{name}}++;
+    bad("maps need different archives") if $files{lc $e->{archive}}++;
+  }
   push @out, @$e{"name", "archive", "sha256"};
 }
 my $engine = $m->{engine};
@@ -272,8 +283,11 @@ bad("engine needs exactly the text version")
 bad("engine version must look like NNNN.NN.NN") unless $engine->{version} =~ /\A[0-9]{4}\.[0-9]{2}\.[0-9]{2}\z/;
 my ($keys, $strings) = (0, 0);
 while ($text =~ /"(?:[^"\\]|\\.)*"(\s*:)?/g) { $strings++; $keys++ if defined $1 }
-bad("a key appears twice or a value is not a text") unless $keys == 10 && $strings == 17;
-print "$_\n" for "OK", @out, $engine->{version}, "END";
+my $n = @others;
+bad("a key appears twice or a value is not a text")
+  unless $keys == 10 + ($more ? 1 + 3 * $n : 0) && $strings == 17 + ($more ? 1 + 6 * $n : 0);
+my @rest = splice(@out, 6);
+print "$_\n" for "OK", @out, $engine->{version}, $n, @rest, "END";
 '
 # Only the file of the package counts. paket.sha256 and engine.sha256 do not list it, so it is bound here.
 [ -f "$MATCH" ] || die "The match file $MATCH is not a file."
@@ -282,13 +296,25 @@ ist=$(shasum -a 256 < "$MATCH" | cut -d' ' -f1)
 Please repeat the setup step of the guide."
 werte=$(env -i PATH="$PATH" LC_ALL=C perl -e "$MATCH_PL" "$MATCH" 2>&1)
 mrc=$?
-{ IFS= read -r ok; IFS= read -r SPIEL; IFS= read -r SPIEL_INDEX; IFS= read -r SPIEL_SUM; IFS= read -r KARTE_NAME
-  IFS= read -r KARTE_ARCHIV; IFS= read -r KARTE_SUM; IFS= read -r ENGINE_VERSION; IFS= read -r ende; } <<< "$werte"
+# the maps to choose from: number 0 is "map", the others are "other_maps"
+MAP_NAMES=() MAP_ARCHIVES=() MAP_SUMS=()
+{ IFS= read -r ok; IFS= read -r SPIEL; IFS= read -r SPIEL_INDEX; IFS= read -r SPIEL_SUM; IFS= read -r 'MAP_NAMES[0]'
+  IFS= read -r 'MAP_ARCHIVES[0]'; IFS= read -r 'MAP_SUMS[0]'; IFS= read -r ENGINE_VERSION; IFS= read -r anzahl
+  i=1
+  while [[ $anzahl =~ ^[0-9]+$ ]] && [ $i -le "$anzahl" ]; do
+    IFS= read -r "MAP_NAMES[$i]"; IFS= read -r "MAP_ARCHIVES[$i]"; IFS= read -r "MAP_SUMS[$i]"; i=$((i+1))
+  done
+  IFS= read -r ende; } <<< "$werte"
 [ $mrc -eq 0 ] && [ "$ok" = OK ] && [ "$ende" = END ] || die "The match file $MATCH cannot be used (check ended with code $mrc):
 $(printf '%s\n' "$werte" | head -n 3 | cut -c1-300)"
-KARTE_DATEI=${KARTE_ARCHIV##*/}
-# the map inside the test setup and the asset folder, if they have it
-KARTE=original/maps/${KARTE_DATEI%.*}/$KARTE_DATEI
+# sets the values of map number $1; KARTE: the map inside the test setup and the asset folder, if they have it
+waehle() {
+  KARTE_NAME=${MAP_NAMES[$1]}
+  KARTE_SUM=${MAP_SUMS[$1]}
+  KARTE_DATEI=${MAP_ARCHIVES[$1]##*/}
+  KARTE=original/maps/${KARTE_DATEI%.*}/$KARTE_DATEI
+}
+waehle 0
 
 [ -x "$SPRING" ] || die "Zero-K fehlt: $SPRING"
 [ -d "$DATA/base" ] && [ -d "$DATA/fonts" ] || die "Grunddaten der Engine fehlen unter $DATA (base, fonts)."
@@ -409,6 +435,54 @@ $1
 Nothing was changed. Zero-K may have updated or damaged its files. Please send this message to the team."
 }
 summe() { shasum -a 256 < "$1" 2>/dev/null | cut -d' ' -f1; }
+# the places the map of the match may come from
+orte() { ORTE=("$SHARE/assets-extern/$KARTE" "$ZKDATA/maps/$KARTE_DATEI" "$DATA/maps/$KARTE_DATEI"); }
+
+# --- map choice (ZKG-168) ---
+# Only maps of the checked match file are offered, and of those only the ones with a file in one of the places above.
+# Presence alone counts here; the checksum of the chosen map is compared below.
+if [ ${#MAP_NAMES[@]} -gt 1 ]; then
+  angebot= fehlt= i=0
+  while [ $i -lt ${#MAP_NAMES[@]} ]; do
+    waehle $i; orte; da=nein
+    for m in "${ORTE[@]}"; do
+      if [ -e "$m" ] || [ -L "$m" ]; then da=ja; fi
+    done
+    if [ $da = ja ]; then angebot="$angebot $i"; else fehlt="$fehlt${fehlt:+, }$KARTE_NAME"; fi
+    i=$((i+1))
+  done
+  waehle 0
+  [ -z "$fehlt" ] || say "Not installed: $fehlt"
+  # one installed map is taken without a question; with none the check below speaks for map number 0
+  angebot=${angebot# }
+  if [ -n "$angebot" ] && [[ $angebot != *" "* ]]; then
+    waehle "$angebot"
+  elif [ -n "$angebot" ]; then
+    say "Maps:"
+    nr=0
+    for i in $angebot; do
+      nr=$((nr+1))
+      # the 3D window draws flat ground for a map without graphics in its asset list
+      hinweis=
+      grep -qF "\"${MAP_NAMES[$i]}\":" "$PROG/assets-extern/manifest.json" 2>/dev/null || hinweis=" (flat terrain)"
+      say "  $nr) ${MAP_NAMES[$i]}$hinweis"
+    done
+    wahl=
+    while [ -z "$wahl" ]; do
+      printf 'Map [1]: '
+      IFS= read -r antwort || die "No map was chosen."
+      antwort=${antwort:-1}
+      nr=0
+      for i in $angebot; do
+        nr=$((nr+1))
+        [ "$antwort" != "$nr" ] || wahl=$i
+      done
+      [ -n "$wahl" ] || say "Enter a number from 1 to $nr."
+    done
+    waehle "$wahl"
+  fi
+fi
+
 say "Checking the Zero-K game content (takes a moment) ..."
 index=$ZKDATA/$SPIEL_INDEX
 [ -f "$index" ] || inhalt_falsch "Game: $SPIEL is not installed. Missing file: $index"
@@ -424,7 +498,8 @@ fi
 # The map comes from the test setup or from a map folder of Zero-K. Every copy that exists must be the expected
 # file, because the engine could load any of them.
 KARTE_QUELLE=
-for m in "$SHARE/assets-extern/$KARTE" "$ZKDATA/maps/$KARTE_DATEI" "$DATA/maps/$KARTE_DATEI"; do
+orte
+for m in "${ORTE[@]}"; do
   if [ ! -e "$m" ] && [ ! -L "$m" ]; then continue; fi
   ist=$(summe "$m")
   [ "$ist" = "$KARTE_SUM" ] || inhalt_falsch "Map: checksum of $m differs.

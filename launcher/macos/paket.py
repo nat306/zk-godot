@@ -12,7 +12,7 @@ fest gebundenen Commit STAND) samt paket.sha256 und daten.sha256. Die grossen Gr
 sie liegen unveraendert im installierten Testaufbau und sind ueber daten.sha256 gebunden. Das Archiv ist
 reproduzierbar. Bricht ab, wenn die Startdatei eine andere Dateiliste bindet.
 Game, map and engine version are the ones of launcher/content.json of --rev. The build aborts if that file is not
-valid, if the start file binds another one (CONTENT_SUM), if the packaged map data holds another file of that map, or if engine/SOURCE.txt names another engine version.
+valid, if the start file binds another one (CONTENT_SUM), if the packaged map data holds another file of one of its maps, or if engine/SOURCE.txt names another engine version.
 Aus dem Engine-Archiv wird nur gelesen, nichts ausgefuehrt. Seine Grunddaten (base/) bleiben weg: die Simulation
 nimmt die aus Zero-K.app, zwei Fassungen lehnt die Engine ab. toolchain.txt (Paketliste des Bau-Macs) bleibt weg.
 programm/ also holds the ground textures from STAND (TEXTURES).
@@ -167,15 +167,20 @@ def partie(content):
 
 
 def pruefe_inhalt(content, prog):
-    """The match file is valid, and packaged map data of that map is the same file. A map the package lacks is
-    taken from a Zero-K folder by the start file."""
-    karte = partie(content)["map"]
-    datei = karte["archive"].split("/")[1]
-    pfad = "original/maps/%s/%s" % (os.path.splitext(datei)[0], datei)
+    """The match file is valid, and packaged map data of any of its maps is the same file. A map the package lacks
+    is taken from a Zero-K folder by the start file; returns the names of those maps."""
+    karten = content_check.maps(partie(content))
     summen = {name: summe for summe, name in
               (zeile.split("  ", 1) for zeile in prog["daten.sha256"].decode().splitlines())}
-    if summen.get(pfad, karte["sha256"]) != karte["sha256"]:
-        raise Fehler("packaged map data lacks the checksum from %s" % CONTENT)
+    ohne = []
+    for karte in karten:
+        datei = karte["archive"].split("/")[1]
+        pfad = "original/maps/%s/%s" % (os.path.splitext(datei)[0], datei)
+        if pfad not in summen:
+            ohne.append(karte["name"])
+        elif summen[pfad] != karte["sha256"]:
+            raise Fehler("packaged map data lacks the checksum from %s: %s" % (CONTENT, karte["name"]))
+    return ohne
 
 
 def pruefe_installiert(ordner, start, prog):
@@ -219,7 +224,7 @@ def bauen(repo, rev, out, engine_archiv, installiert=None):
     summe = sha(prog["paket.sha256"])
     if wert(start.decode(), "PAKET_SUM") != summe:
         raise Fehler("Startdatei bindet eine andere Dateiliste; PAKET_SUM=%s" % summe)
-    pruefe_inhalt(quelle[CONTENT], prog)
+    ohne_daten = pruefe_inhalt(quelle[CONTENT], prog)
     inhalt_summe = sha(quelle[CONTENT])
     if wert(start.decode(), "CONTENT_SUM") != inhalt_summe:
         raise Fehler("the start file binds another %s; CONTENT_SUM=%s" % (CONTENT, inhalt_summe))
@@ -241,7 +246,8 @@ def bauen(repo, rev, out, engine_archiv, installiert=None):
     return {"rev": git(repo, "rev-parse", rev + "^{commit}").decode().strip(), "PAKET_SUM": summe,
             "startdatei": sha(start), "paket": sha(paket), "bytes": len(paket), "programmdateien": len(prog),
             "ENGINE_SUM": engine_summe, "CONTENT_SUM": inhalt_summe, "enginedateien": len(eng),
-            "daten_geprueft": geprueft}
+            "daten_geprueft": geprueft, "maps": len(content_check.maps(partie(quelle[CONTENT]))),
+            "maps_not_packaged": ", ".join(ohne_daten) or "-"}
 
 
 def main():
