@@ -21,12 +21,24 @@ func _instances() -> Array:
 	var out := []
 	# The buffers the widget uploads (headless graphics keep no MultiMesh data to read back).
 	for batch in _widget("unit_status").batches.values():
+		var mask: int = batch.node.material_override.get_shader_parameter("hidden_mask")
 		for i in batch.used:
 			var at: int = i * 20
-			if batch.data[at] != 0.0:
-				out.append([Vector3(batch.data[at + 3], batch.data[at + 7], batch.data[at + 11]),
-					batch.data[at + 16]])
+			if batch.data[at] != 0.0 and int(batch.data[at + 17]) & mask == 0:
+				# the place in the row as the shader computes it (checked on screen by the part "render")
+				out.append([Vector3(batch.data[at + 3], batch.data[at + 7], batch.data[at + 11]), 0.5 * (
+					_ones(int(batch.data[at + 16]) & ~mask) - _ones(int(batch.data[at + 18]) & ~mask))])
 	out.sort()
+	return out
+
+func _ones(value: int) -> int:
+	return String.num_int64(value, 2).count("1")
+
+# The uploaded buffers of all pictures.
+func _buffers() -> Array:
+	var out := []
+	for batch in _widget("unit_status").batches.values():
+		out.append([batch.used, batch.data.duplicate()])
 	return out
 
 func _part_row() -> void:
@@ -58,16 +70,27 @@ func _part_row() -> void:
 	var moved: Vector3 = main.view.views[1].position
 	_check(moved.x > 1100.0 and _instances().filter(func(i):
 		return is_equal_approx(i[0].x, moved.x)).size() == 3, "icons follow the drawn unit")
+	var before := _buffers()
+	var layout_before: int = icons.layout
 	icons.show_name("second", false)
 	await _frames(3)
 	_check(_instances().size() == 2 and _names(1) == ["first", "unordered"], "hidden name")
+	_check(_instances().map(func(i): return i[1]) == [-0.5, 0.5], "the rest of the row is centred: %s" % [_instances()])
+	_check(_buffers() == before and icons.layout == layout_before, "hiding a name writes no row")
+	# A row written while a name is hidden holds that name too.
+	icons.set_icon(2, "first", a)
+	await _frames(2)
+	_check(_instances().size() == 3, "changed row with a hidden name: %d" % _instances().size())
 	icons.show_name("second", true)
+	await _frames(2)
+	_check(_instances().size() == 5, "shown again: %d" % _instances().size())
+	icons.set_icon(2, "first", null)
 	icons.set_pulsing("first", true)
 	await _frames(3)
 	var blinking := 0
 	for batch in drawer.batches.values():
 		for i in batch.used:
-			blinking += int(batch.data[i * 20 + 17] > 0.5)
+			blinking += int(batch.data[i * 20 + 19] > 0.5)
 	_check(blinking == 1, "pulsing name marks its instances: %d" % blinking)
 	var world: Node3D = drawer.api.world
 	_check(world.visible, "shown by default")
@@ -166,6 +189,18 @@ func _part_state() -> void:
 		_enemy(4, "raider", 3000, 3000, {"firestate": 1, "movestate": 1}),
 		_unit(5, "raider", 1600, 1000, {"firestate": 3, "movestate": -1})])
 	await _frames(3)
+	# As the original with showstateonshift off (the default): no fire and movement icons, Shift or not.
+	_check(_names(1) == ["rank"] and _names(2) == [] and _instances().size() == 1, "default: no state icons")
+	_shift(true)
+	await _frames(3)
+	_check(_names(1) == ["rank"] and _instances().size() == 1, "default: none with Shift either")
+	_shift(false)
+	_check(widget.api.setting("show_on_shift") == false, "off by default")
+	_check(widget.api.set_setting("show_on_shift", true) == "", "setting stored")
+	await _frames(3)
+	_check(_names(1) == ["rank"] and _instances().size() == 1, "switched on: hidden without Shift")
+	_shift(true)
+	await _frames(3)
 	_check(_names(1) == ["rank", "firestate", "movestate"], "rank, fire, movement: %s" % [_names(1)])
 	_check(_names(2) == ["firestate"], "building: fire state only")
 	_check(_names(3) == ["firestate", "movestate"], "allied units too")
@@ -178,18 +213,89 @@ func _part_state() -> void:
 		for value in 3:
 			distinct[widget.picture(name, value)] = true
 	_check(distinct.size() == 6, "six different pictures")
-	_snap([_unit(1, "raider", 1000, 1000, {"firestate": 1, "movestate": 2})])
+	_snap([_unit(1, "raider", 1000, 1000, {"firestate": 1, "movestate": 2, "rank": 1})])
 	await _frames(3)
-	_check(icons.row(1)[0]["picture"] == widget.picture("firestate", 1), "changed state")
-	_check(widget.api.set_setting("only_on_shift", true) == "", "setting stored")
-	await _frames(2)
-	_check(_names(1) == [] and _instances().is_empty(), "only on Shift: hidden without Shift")
-	_shift(true)
-	await _frames(3)
-	_check(_names(1) == ["firestate", "movestate"] and _instances().size() == 2, "shown while Shift is held")
+	_check(icons.row(1)[1]["picture"] == widget.picture("firestate", 1), "changed state")
+	var written := _buffers()
+	var layout: int = icons.layout
 	_shift(false)
 	await _frames(3)
-	_check(_names(1) == [], "hidden after release")
+	_check(_names(1) == ["rank"] and _instances().size() == 1 and _instances()[0][1] == 0.0,
+		"hidden after release, rank centred")
+	_check(_buffers() == written and icons.layout == layout, "releasing Shift writes no row")
+	_shift(true)
+	await _frames(3)
+	_check(_instances().size() == 3, "shown while Shift is held: %d" % _instances().size())
+	_check(_buffers() == written and icons.layout == layout, "pressing Shift writes no row")
+	_check(widget.api.set_setting("show_on_shift", false) == "", "setting stored")
+	await _frames(3)
+	_check(_names(1) == ["rank"] and _instances().size() == 1, "switched off while Shift is held: gone")
+	_shift(false)
+	widget.api.set_setting("show_on_shift", true)
+	await _frames(2)
 	main.host.stop("state_icons")
 	await _frames(2)
-	_check(icons.units.is_empty(), "stopped widget leaves nothing")
+	_check(icons.units.keys() == [1] and _names(1) == ["rank"], "stopped widget leaves nothing")
+
+# The shader on screen: where the icons of a row appear, with all names and with one hidden.
+func _part_render() -> void:
+	_prepare()
+	_snap([_unit(1, "raider", 4000, 4000)])
+	await _frames(3)
+	var colours := {"left": Color(1, 0, 1), "middle": Color(0, 1, 1), "right": Color(1, 1, 0)}
+	var white := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	white.fill(Color.WHITE)
+	var picture := ImageTexture.create_from_image(white)
+	var place := 1
+	for name in colours:
+		icons.set_order(name, place)
+		icons.set_icon(1, name, picture, colours[name])
+		place += 1
+	_widget("unit_status").api.set_setting("size", 40)
+	main.view.camera.focus_goal = main.view.views[1].position
+	main.view.camera.distance = 700.0
+	var all := await _seen(colours)
+	_check(all.size() == 3 and all["left"] < all["middle"] and all["middle"] < all["right"], "row: %s" % [all])
+	if all.size() != 3:
+		return
+	var width: float = (all["right"] - all["left"]) / 2.0
+	icons.show_name("middle", false)
+	var two := await _seen(colours)
+	_check(two.keys() == ["left", "right"] and absf(two["right"] - two["left"] - width) < 3.0
+		and absf((two["left"] + two["right"]) / 2.0 - all["middle"]) < 3.0, "hidden middle, rest centred: %s" % [two])
+	icons.show_name("left", false)
+	var one := await _seen(colours)
+	_check(one.keys() == ["right"] and absf(one.get("right", 0.0) - all["middle"]) < 3.0, "one icon centred: %s" % [one])
+	icons.show_name("middle", true)
+	icons.show_name("left", true)
+	var again := await _seen(colours)
+	_check(again.size() == 3 and absf(again["left"] - all["left"]) < 3.0, "all shown again: %s" % [again])
+
+# {name: mean screen x of the pixels in its colour}, only for colours that are on screen.
+func _seen(colours: Dictionary) -> Dictionary:
+	await create_timer(0.5).timeout
+	await RenderingServer.frame_post_draw
+	var image := root.get_texture().get_image()
+	var out := {}
+	for name in colours:
+		var sum := 0.0
+		var count := 0
+		for y in image.get_height():
+			for x in image.get_width():
+				if _like(image.get_pixel(x, y), colours[name]):
+					sum += x
+					count += 1
+		if count > 100:
+			out[name] = sum / count
+	return out
+
+# Tone mapping shifts the colours: the full channels stay bright and clearly above the empty one.
+func _like(seen: Color, wanted: Color) -> bool:
+	var low := 0.0
+	var high := 1.0
+	for i in 3:
+		if wanted[i] > 0.5:
+			high = minf(high, seen[i])
+		else:
+			low = maxf(low, seen[i])
+	return high > 0.8 and high - low > 0.2

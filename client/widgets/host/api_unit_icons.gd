@@ -7,7 +7,7 @@ var units := {}    # unit id -> {name -> {"picture": Texture2D, "colour": Color}
 var order := {}    # name -> position in the row, lower further left; names without come last
 var pulsing := {}  # name -> true: the icon blinks
 var hidden := {}   # name -> true: not shown, the pictures are kept
-var layout := 0    # grows when every row may look different: order, pulsing, hidden names
+var layout := 0    # grows when every row has to be written anew: order and pulsing (not for hidden names)
 var changed := {}  # unit id -> true: icons set or removed since the drawing widget last looked (it empties this)
 
 func set_order(name: String, position: int) -> void:
@@ -29,7 +29,6 @@ func show_name(name: String, on: bool) -> void:
 			hidden.erase(name)
 		else:
 			hidden[name] = true
-		layout += 1
 
 # picture null removes the icon.
 func set_icon(unit: int, name: String, picture: Texture2D, colour := Color.WHITE) -> void:
@@ -58,13 +57,17 @@ func clear_name(name: String) -> void:
 
 # The names that are not hidden, in the order of the row.
 func shown_names() -> Array:
+	return all_names().filter(func(n): return not hidden.has(n))
+
+# All names, hidden ones among them, in the order of the row.
+func all_names() -> Array:
 	var names := {}
 	for name in order:
 		names[name] = true
 	for unit in units:
 		for name in units[unit]:
 			names[name] = true
-	var out := names.keys().filter(func(n): return not hidden.has(n))
+	var out := names.keys()
 	out.sort_custom(func(a, b):
 		var first: int = order.get(a, 1000000)
 		var second: int = order.get(b, 1000000)

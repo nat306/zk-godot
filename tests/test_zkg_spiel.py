@@ -2219,6 +2219,21 @@ class AssetList(unittest.TestCase):
                    if not any(path == p or path.startswith(p + "/") for p in listed)}
         self.assertEqual(missing, {}, "read by client/ but not in PROGRAMM or DATEN of paket.py")
 
+    def test_manifest_pictures_travel_in_the_package(self):
+        # read through manifest.json "icons" (build pictures, command and rank icons), so no path literal shows them
+        with open(os.path.join(REPO, "assets-extern", "manifest.json"), encoding="utf-8") as f:
+            icons = json.load(f)["icons"]
+        groups = {key: value for key, value in icons.items() if isinstance(value, dict)}
+        self.assertTrue(groups["ranks"])
+        prog = paket.programm(REPO)
+        bound = prog["paket.sha256"].decode().splitlines()
+        for group, entries in groups.items():
+            with self.subTest(group=group):
+                paths = ["assets-extern/" + icons["dir"] + name for name in entries.values()]
+                missing = [p for p in paths if p not in prog
+                           or "%s  %s" % (hashlib.sha256(prog[p]).hexdigest(), p) not in bound]
+                self.assertEqual(missing[:3], [], "%d pictures not in the package" % len(missing))
+
     def test_wreck_models_travel_in_the_package(self):
         # newer than the installed test setup: listed in daten.sha256 they would stop the start on the Mac
         prog = paket.programm(REPO)

@@ -7,7 +7,7 @@
 	"rechte": ["zustand", "bilder"],
 	"tasten": [],
 	"einstellungen": [
-		{"schluessel": "only_on_shift", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Hovering Icons", "quelle": "godot"}
+		{"schluessel": "show_on_shift", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Hovering Icons", "quelle": "godot"}
 	],
 	"vorlage": {
 		"dateien": ["LuaUI/Widgets/unit_state_icons.lua"],

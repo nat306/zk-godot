@@ -33,9 +33,10 @@ sys.path.append(os.path.join(REPO, "launcher"))
 import content_check  # noqa: E402
 
 STAND = "e86882ccc1e68bd6a6a9f9d33a3d5fa796d84c60"
-# Build pictures, command icons and the license notice of the package (manifest.json "icons"). The installed test
-# setup does not have them, so they travel in the archive and not through DATEN (which must match that setup).
-ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p for p in ("unitpics", "luaui/images/commands", "legal.txt"))
+# Build pictures, command icons, rank icons and the license notice of the package (manifest.json "icons"). The
+# installed test setup does not have them, so they travel in the archive and not through DATEN (it must match it).
+ICONS = tuple("assets-extern/original/zero-k-v1.14.10.3/" + p
+              for p in ("unitpics", "luaui/images/commands", "luaui/images/ranks", "legal.txt"))
 # CC0 ground textures (ambientCG) read by client/view/ground_layers.gd. Without them the client silently draws the
 # plain ground. Like the icons they travel in the archive, because the installed test setup does not have them.
 TEXTURES = ("assets-extern/original/ambientcg",)
