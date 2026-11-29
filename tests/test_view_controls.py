@@ -38,6 +38,15 @@ class ViewControls(unittest.TestCase):
     def test_hide_interface(self):
         self.part("hide")
 
+    def test_preselection_rules(self):
+        self.part("rules")
+
+    def test_preselection_cost(self):
+        self.part("cost")
+
+    def test_shots_without_marks(self):
+        self.part("still")
+
     def test_run_clean(self):
         self.assertEqual(self.run_.returncode, 0, "run ends with an error")
         self.assertIn("VIEWCTL OK", self.out)

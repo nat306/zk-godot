@@ -280,8 +280,11 @@ func _on_unit_removed(id: int) -> void:
 # Pre-selection (ZK api_preselection.lua): a closed ring around each unit a click or the running selection box
 # would take, outside the turning ring of a selected unit. Rings are only built when the set changes.
 func highlight(ids: Array) -> void:
+	var wanted := {}
+	for id in ids:
+		wanted[id] = true
 	for id in highlights.keys():
-		if not id in ids:
+		if not wanted.has(id):
 			highlights[id].queue_free()
 			highlights.erase(id)
 	for id in ids:

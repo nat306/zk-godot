@@ -9,8 +9,11 @@ const WorldState := preload("res://state/world_state.gd")
 const WorldView := preload("res://view/world_view.gd")
 const Commands := preload("res://state/commands.gd")
 const Controls := preload("res://input/controls.gd")
+const Selection := preload("res://input/selection.gd")
+const Shots := preload("res://shots.gd")
 const SIZE := Vector2(6144, 4096)
 const WINDOW := Vector2i(1280, 720)
+const LIMIT_MS := 800
 const MIDDLE := Vector2(3000, 2000)
 
 var failed := false
@@ -43,7 +46,7 @@ func _run() -> void:
 	_setup()
 	await _session()
 	for entry in [["preselection", _preselection], ["positions", _positions], ["smooth", _smooth],
-			["scroll", _scroll], ["hide", _hide]]:
+			["scroll", _scroll], ["hide", _hide], ["rules", _rules], ["cost", _cost], ["still", _still]]:
 		part = entry[0]
 		var before := failed
 		failed = false
@@ -54,9 +57,9 @@ func _run() -> void:
 		failed = failed or before
 	host.queue_free()
 	await _frames()
-	if not failed and done.size() == 5:
+	if not failed and done.size() == 8:
 		print("VIEWCTL OK")
-	quit(1 if failed or done.size() != 5 else 0)
+	quit(1 if failed or done.size() != 8 else 0)
 
 func _setup() -> void:
 	world = WorldState.new()
@@ -111,8 +114,11 @@ func _button(at: Vector2, button: int, down: bool, mask := -1) -> void:
 	e.pressed = down
 	root.push_input(e, true)
 
-func _motion(at: Vector2, mask := 0) -> void:
+func _motion(at: Vector2, mask := 0, ctrl := false, shift := false, alt := false) -> void:
 	var e := InputEventMouseMotion.new()
+	e.ctrl_pressed = ctrl
+	e.shift_pressed = shift
+	e.alt_pressed = alt
 	e.position = at
 	e.global_position = at
 	e.button_mask = mask
@@ -297,6 +303,30 @@ func _scroll() -> void:
 	_button(press, MOUSE_BUTTON_MIDDLE, true)
 	_motion(press + Vector2(30, 0))  # no button held: the release got lost
 	_check(not controls.scrolling, "lost release ends scrolling")
+	# A running box or command line: the middle button must not start scrolling (it would move the pointer).
+	await _look()
+	var from_box := Vector2(500, 300)
+	_motion(from_box)
+	_button(from_box, MOUSE_BUTTON_LEFT, true)
+	_motion(from_box + Vector2(90, 90), MOUSE_BUTTON_MASK_LEFT)
+	_check(controls.boxing, "premise: box running")
+	_button(from_box + Vector2(90, 90), MOUSE_BUTTON_MIDDLE, true)
+	_check(not controls.scrolling and controls.panning and controls.mouse == from_box + Vector2(90, 90),
+		"middle button during the box: no scrolling, pointer stays")
+	_button(from_box + Vector2(90, 90), MOUSE_BUTTON_MIDDLE, false)
+	_button(from_box + Vector2(90, 90), MOUSE_BUTTON_LEFT, false)
+	_unit(1, MIDDLE + Vector2(-120, 0))
+	await _frames(5)
+	world.select([1])
+	_motion(press)
+	_button(press, MOUSE_BUTTON_RIGHT, true)
+	_motion(press + Vector2(60, 0), MOUSE_BUTTON_MASK_RIGHT)
+	_check(not controls.drag.is_empty(), "premise: command line running")
+	_button(press + Vector2(60, 0), MOUSE_BUTTON_MIDDLE, true)
+	_check(not controls.scrolling and not controls.drag.is_empty(), "middle button during the line: no scrolling")
+	_button(press + Vector2(60, 0), MOUSE_BUTTON_MIDDLE, false)
+	controls.cancel_drag()
+	world.select([])
 	host.settings.reset_widget("camera_motion")
 	_check(not controls.middle_scroll, "setting off again")
 
@@ -331,7 +361,178 @@ func _hide() -> void:
 	await _key(KEY_F5, true)
 	await _key(KEY_ESCAPE)
 	_check(hud.visible and host.widget("menu").page == "", "nothing selected: Escape still only shows the interface")
+	for entry in [["F10", KEY_F10, false], ["Shift+Escape", KEY_ESCAPE, true]]:
+		await _key(KEY_F5, true)
+		_check(not hud.visible and host.widget("menu").page == "", "premise: hidden, menu closed")
+		await _key(entry[1], false, entry[2])
+		_check(hud.visible and panels.is_visible_in_tree() and host.widget("menu").page == "menu",
+			"%s while hidden shows interface and menu" % entry[0])
+		await _key(KEY_F5, true)
+		await _key(entry[1], false, entry[2])
+		_check(hud.visible and host.widget("menu").page == "menu", "%s: menu left open stays and is shown" % entry[0])
+		await _key(KEY_ESCAPE)
+		_check(host.widget("menu").page == "", "premise: menu closed again")
 	await _key(KEY_F5, true)
 	host.stop("hud_hide")
 	_check(hud.visible and view.overlay.visible, "widget off: interface shown")
 	host.start("hud_hide")
+
+# Starts a box over both units; the modifiers travel with the motion, as from a real mouse.
+func _drag_box(from: Vector2, to: Vector2, ctrl := false, shift := false, alt := false) -> void:
+	_motion(from)
+	_button(from, MOUSE_BUTTON_LEFT, true)
+	await create_timer(0.25).timeout  # past the click leeway
+	_motion(to, MOUSE_BUTTON_MASK_LEFT, ctrl, shift, alt)
+	await _frames()
+
+func _end_box(to: Vector2, ctrl := false, shift := false, alt := false) -> void:
+	var e := InputEventMouseButton.new()
+	e.position = to
+	e.global_position = to
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.ctrl_pressed = ctrl
+	e.shift_pressed = shift
+	e.alt_pressed = alt
+	root.push_input(e, true)
+	await _frames()
+
+# Pre-selection under modifier keys, rank filter, click leeway, pointer over the interface and game end.
+func _rules() -> void:
+	await _session()
+	world.catalog.load_catalog({"units": {
+		"con": {"mobile": true, "builder": true, "build_options": [], "orders": ["move", "stop"]},
+		"gun": {"mobile": true, "builder": false, "build_options": [], "orders": ["move", "stop"]}}})
+	await _look()
+	_unit(1, MIDDLE + Vector2(-120, 0))  # builder: rank 2
+	world.apply_unit({"id": 2, "defid": "gun", "team": 0, "pos": Vector3(MIDDLE.x + 120, 0, MIDDLE.y),
+		"dir": 0.0, "visibility": "own"})  # rank 3
+	await _frames(5)
+	var from := _screen(1) - Vector2(60, 60)
+	var to := _screen(2) + Vector2(60, 60)
+	# name, selected before, ctrl, shift, alt, expected marks (the box holds both units)
+	for entry in [["rank filter", [], false, false, false, [2]],
+			["Shift flattens the ranks", [], false, true, false, [1, 2]],
+			["Ctrl flattens the ranks", [], true, false, false, [1, 2]],
+			["Alt drops the top rank", [], false, false, true, [1]],
+			["Ctrl removes selected units: only the others", [1], true, false, false, [2]]]:
+		world.select(entry[1])
+		await _drag_box(from, to, entry[2], entry[3], entry[4])
+		var marks := _marked()
+		_check(marks == entry[5], "%s: %s" % [entry[0], marks])
+		await _end_box(to, entry[2], entry[3], entry[4])
+		var chosen := world.selected.duplicate()
+		chosen.sort()
+		_check(marks.all(func(id): return id in chosen), "%s: the marked units are selected: %s" % [entry[0], chosen])
+	# Click leeway: a quick short drag off a unit is a click on it.
+	world.select([])
+	_unit(4, MIDDLE + Vector2(-70, 60))  # close to unit 1, inside the short box
+	await _frames(5)
+	var on := _screen(1) - Vector2(8, 8)
+	var off := _screen(4) + Vector2(30, 30)
+	_motion(on)
+	_check(view.pick_own(on) == 1 and view.pick_own(off) < 0 and absf(off.x - on.x) < 150.0
+		and absf(off.y - on.y) < 150.0, "premise: short drag from unit 1 past unit 4: %s %s" % [on, off])
+	_button(on, MOUSE_BUTTON_LEFT, true)
+	_motion(off, MOUSE_BUTTON_MASK_LEFT)
+	controls.press_ms = Time.get_ticks_msec() + 100000  # inside the leeway time however slow the run
+	_check(controls.boxing and controls.preselection() == [1], "within the leeway the unit stays marked: %s"
+		% [controls.preselection()])
+	controls.press_ms = Time.get_ticks_msec() - 1000
+	var late := controls.preselection()
+	late.sort()
+	_check(late == [1, 4], "after the leeway the box counts: %s" % [late])
+	await _end_box(off)
+	world.apply_unit({"id": 4, "defid": "con", "team": 0, "pos": Vector3(5000, 0, 500), "dir": 0.0,
+		"visibility": "own"})
+	await _frames(5)
+	# Over the interface.
+	world.select([])
+	var panel := ColorRect.new()
+	panel.position = _screen(1) - Vector2(30, 30)
+	panel.size = Vector2(60, 60)
+	_motion(_screen(1))
+	await _frames()
+	_check(_marked() == [1], "premise: marked without a panel")
+	hud.add_child(panel)
+	await _frames()
+	_motion(_screen(1) + Vector2(1, 0))
+	await _frames()
+	_check(root.gui_get_hovered_control() == panel and _marked() == [], "over the interface: no mark: %s" % [_marked()])
+	panel.queue_free()
+	await _frames()
+	_motion(_screen(1))
+	await _frames()
+	_check(_marked() == [1], "mark back without the panel")
+	world.phase = "over"
+	world.game_changed.emit()
+	await _frames()
+	_check(_marked() == [], "no mark after the game: %s" % [_marked()])
+	await _session()
+
+class CrowdView extends WorldView:
+	var crowd: Array = []
+
+	func own_in_rect(_rect: Rect2, _centers := true) -> Array:
+		return crowd
+
+# Cost of a frame while the box holds many units: linear (milliseconds), quadratic code needs seconds.
+func _cost() -> void:
+	var count := 40000
+	var ids := range(100000, 100000 + count)
+	var kept := world.units.duplicate()
+	var crowd := CrowdView.new()
+	crowd.crowd = ids
+	for id in ids:
+		world.units[id] = {"defid": "con", "team": 0}
+		crowd.highlights[id] = null  # rings exist already: the unchanged set of a running box
+	var real := controls.view
+	controls.view = crowd
+	controls.press_unit = -1
+	controls.pressed = true
+	controls.boxing = true
+	var start := Time.get_ticks_msec()
+	var found := controls.preselection()
+	var first := Time.get_ticks_msec() - start
+	start = Time.get_ticks_msec()
+	crowd.highlight(found)
+	var second := Time.get_ticks_msec() - start
+	_check(found.size() == count and crowd.highlights.size() == count, "premise: all units in the box")
+	_check(first < LIMIT_MS, "pre-selection of %d units: %d ms" % [count, first])
+	_check(second < LIMIT_MS, "highlight of %d unchanged units: %d ms" % [count, second])
+	controls.pressed = false
+	controls.boxing = false
+	controls.view = real
+	crowd.highlights.clear()
+	crowd.free()
+	world.units = kept
+	await _session()
+
+# Last part: the real start of the --shots camera run (client/shots.gd) leaves no mark, whatever the mouse does.
+func _still() -> void:
+	await _look()
+	_unit(1, MIDDLE)
+	await _frames(5)
+	var at := _screen(1)
+	_motion(at)
+	await _frames()
+	_check(_marked() == [1], "premise: hover marks the unit")
+	OS.set_environment("ZKG_SHOTS_ONLY", "7-overview")
+	var shots := Shots.new()
+	shots.state = world
+	shots.view = view
+	shots.controls = controls
+	shots.hud = hud
+	shots.set_process(false)
+	root.add_child(shots)
+	shots.set_process(false)
+	shots._run()  # waits for the picture to settle; freed before that
+	await _look()
+	_check(_marked() == [], "shots start removes the mark: %s" % [_marked()])
+	_motion(_screen(1))
+	await _frames()
+	_check(_marked() == [], "pointer moved over a unit: still no mark: %s" % [_marked()])
+	_button(_screen(1) - Vector2(60, 60), MOUSE_BUTTON_LEFT, true)
+	_motion(_screen(1) + Vector2(60, 60), MOUSE_BUTTON_MASK_LEFT)
+	await _frames()
+	_check(_marked() == [] and not controls.boxing, "dragging: no box, no mark: %s" % [_marked()])
+	shots.free()

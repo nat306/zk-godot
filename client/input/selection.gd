@@ -116,6 +116,13 @@ static func without(list: Array, gone: Array) -> Array:
 		drop[id] = true
 	return list.filter(func(id): return not drop.has(id))
 
+# The entries of list that are in other too, in the order of list.
+static func common(list: Array, other: Array) -> Array:
+	var keep := {}
+	for id in other:
+		keep[id] = true
+	return list.filter(func(id): return keep.has(id))
+
 static func _contains_all(list: Array, part: Array) -> bool:
 	return without(part, list).is_empty()
 

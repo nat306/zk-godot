@@ -138,8 +138,7 @@ func _process(delta: float) -> void:
 		get_tree().quit(1)
 
 func _run() -> void:
-	controls.set_process(false)
-	controls.set_process_unhandled_input(false)
+	controls.freeze()
 	var with_hud := _with_hud()
 	hud.visible = with_hud
 	view.overlay.get_child(1).visible = with_hud  # keine Lebensbalken in Bildvergleichen

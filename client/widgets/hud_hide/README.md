@@ -10,7 +10,7 @@ A clear view of the battle, for watching and pictures.
 
 ## Function
 
-- Ctrl+F5 hides all panels, unit icons, health bars, the selection box and the pointer; Ctrl+F5 or Escape shows them again. This Escape does nothing else.
+- Ctrl+F5 hides all panels, unit icons, health bars, the selection box and the pointer; Ctrl+F5 or Escape shows them again. This Escape does nothing else. Opening the menu (F10, Shift+Escape) shows them again too.
 - The world keeps its marks (selection rings, orders); keys and mouse in the world keep working.
 
 ## Deviation

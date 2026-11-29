@@ -17,3 +17,5 @@ Show before the click which units it takes.
 ## Deviation
 
 - A ring instead of the engine's unit outline.
+- No pre-selection on the minimap.
+- A held right button does not suppress the ring.

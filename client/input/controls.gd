@@ -189,8 +189,7 @@ func preselection() -> Array:
 		var keys_held := [mouse_mods.get("ctrl", false), mouse_mods.get("shift", false),
 			mouse_mods.get("alt", false)]
 		var wanted := Selection.box(state.selected, inside, keys_held[0], keys_held[1])
-		return _filtered(wanted, keys_held[0], keys_held[1], keys_held[2], false).filter(
-			func(id): return id in inside)
+		return Selection.common(_filtered(wanted, keys_held[0], keys_held[1], keys_held[2], false), inside)
 	if not hovering or is_inside_tree() and get_viewport().gui_get_hovered_control() != null:
 		return []
 	var id := view.pick_own(mouse) if pressed else view.pick(mouse)
@@ -219,6 +218,21 @@ func end_scroll() -> void:
 	if scrolling:
 		scrolling = false
 		_apply_mouse_mode()
+
+# For still pictures: ends every running input and keeps the pointer from marking or moving anything.
+func freeze() -> void:
+	set_process(false)
+	set_process_input(false)
+	set_process_unhandled_input(false)
+	cancel_drag()
+	end_scroll()
+	pressed = false
+	boxing = false
+	panning = false
+	hovering = false  # no input arrives from now on, so nothing counts as under the pointer
+	if box != null:
+		box.hide_rect()
+	view.highlight([])
 
 # Rings around these units in the world (pre-selection).
 func highlight(ids: Array) -> void:
@@ -408,7 +422,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					_right(event)
 			MOUSE_BUTTON_MIDDLE:
-				if middle_scroll and event.pressed:
+				# During a box or line the pointer must not jump: the button drags the map instead.
+				if middle_scroll and event.pressed and not pressed and drag.is_empty():
 					_start_scroll(event.position)
 				else:
 					panning = event.pressed

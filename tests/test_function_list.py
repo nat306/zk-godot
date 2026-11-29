@@ -237,8 +237,7 @@ for _evidence, _rows in {
 # Complete and proven rows.
 DONE = {"NUT-001", "NUT-002", "NUT-003", "NUT-004", "NUT-006", "NUT-007",
         "G1-077-2", "G1-084-1", "G1-084-2", "G1-036-1",
-        "G0-031", "G0-032",
-        "G2-001", "G2-010"}
+        "G0-031", "G0-032"}
 
 # Rows the user agreed to drop, with the exact wording of that decision.
 APPROVAL = "UserApproval: user decision 2026-11-26 (inventory README: no shader/graphics widgets)"

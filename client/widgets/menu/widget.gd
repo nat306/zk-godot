@@ -68,7 +68,12 @@ func _claim_escape() -> void:
 	api.enable_key("menu.escape", mode["order"] == "" and mode["build"] == ""
 		and (page != "" or api.state.selected.is_empty()))
 
+# With the interface hidden (widgets/hud_hide) the menu would open unseen: show the interface and the menu.
 func _toggle() -> void:
+	if api.intents != null and api.intents.interface_hidden():
+		api.intents.hide_interface(false)
+		_show("menu")
+		return
 	_show("menu" if page == "" else "")
 
 # Shift+Escape (ZK) opens and closes, and cancels like Escape without this widget: a running drag gesture,
