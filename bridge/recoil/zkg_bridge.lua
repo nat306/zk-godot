@@ -2603,10 +2603,11 @@ end
 ---------------------------------------------------------------------------
 
 -- BEGIN CHAT (tests/test_chat.py runs this block with plain Lua 5.1)
--- MAX: bytes of an outgoing chat text. IGNORED and INFO are the lists of gui_chili_proconsole_test.lua (v1.14.10.3):
+-- MAX: bytes of an outgoing chat text, where the engine cuts too (measured headless, also inside a character).
+-- IGNORED and INFO are the lists of gui_chili_proconsole_test.lua (v1.14.10.3):
 -- console lines it hides, and engine lines it treats as chat information.
 local Chat = {
-  MAX = 250,
+  MAX = 127,
   KINDS = {
     player_to_allies = "allies", spec_to_allies = "allies", replay_spec_to_allies = "allies",
     player_to_specs = "spectators", spec_to_specs = "spectators", replay_spec_to_specs = "spectators",

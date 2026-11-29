@@ -433,7 +433,8 @@ class Bridge:
         if m.get("msg") == "say":
             channel, text = m.get("channel"), m.get("text")
             if channel not in ("all", "allies") or not isinstance(text, str): return error("bad_param")
-            text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]", " ", text).lstrip(" /").rstrip()
+            text = re.sub(r"[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]", " ", text)
+            text = text.encode()[:127].decode(errors="ignore").lstrip(" /").rstrip()
             if not text: return error("bad_param")
             return {**msg("chat", frame=self.frame, name="Player", spectator=self.spectator, text=text), "kind": channel}
         if m.get("msg") == "afk": return None  # Lebenszeichen: keine Antwort, der Mock hat keinen Lag-Monitor

@@ -14,7 +14,7 @@ const BOTTOM := 198.0  # above the command and build menu (build menu top: 191 f
 const SHOWN := 8
 const SHOWN_MS := 30000
 const FONT := 13
-const INPUT_LENGTH := 250  # as CHAT_INPUT in state/world_state.gd
+const INPUT_LENGTH := 127  # characters; CHAT_INPUT in state/world_state.gd also limits the bytes
 const COLORS := {"all": Style.TEXT, "allies": Style.GOOD, "spectators": Style.ENERGY, "private": Style.ACCENT,
 	"host": Style.DIM, "game": Style.DIM, "console": Style.DIM}
 const CHANNELS := {"all": "All", "allies": "Allies"}

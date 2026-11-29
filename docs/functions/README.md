@@ -74,7 +74,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G2-001`, `G2-008`, `G2-010`, `G2-011` and `G2-013` (ZKG-165) take their status from `tests/test_view_controls.py` (headless client without a bridge; the pointer warp of middle button scrolling needs a window system and was not tested, so `G2-010` is `partial`; `G2-001` is `partial` because the minimap pre-selection and the suppression by the right button are missing).
 - Rows `G0-A-018`, `-019`, `-026`, `-053`, `-061` and `G0-Z-001` (ZKG-67, key bindings) take their status from `tests/test_hotkeys.py` (headless client, mock bridge). `G0-Z-001` was cited with `tests/test_engine_behaviour.py::test_fire_state` before; that run is named in its note. All bindings compared with Zero-K: [hotkeys.md](../hotkeys.md).
 
-- Row `G7-008` (ZKG-179, chat) takes its status from `tests/test_chat.py` (headless client without a bridge; the chat code of the bridge with plain Lua 5.1 and a stubbed engine). No run with the real engine.
+- Row `G7-008` (ZKG-179, chat) takes its status from `tests/test_chat.py` (headless client without a bridge; the chat code of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine in the repository.
 
 How the rows were checked:
 

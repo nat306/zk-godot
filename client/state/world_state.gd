@@ -35,7 +35,7 @@ const CHAT_KINDS := ["all", "allies", "spectators", "private", "host", "game", "
 const CHAT_CHANNELS := ["all", "allies"]
 const CHAT_HISTORY := 60
 const CHAT_TEXT := 256  # characters of one received line
-const CHAT_INPUT := 250  # characters of one sent line
+const CHAT_INPUT := 127  # bytes of one sent line (UTF-8), the engine cuts there
 const ARRIVED := 40.0
 # A jump order of a unit that reports its queued jump targets (unit field jumps) ends with the engine's command:
 # JUMP_MATCH is the horizontal tolerance between both targets, JUMP_QUEUED the game frames after the accepted
@@ -214,6 +214,8 @@ static func plain_line(text: String, limit: int) -> String:
 # The bridge cleans the text again before the engine sees it.
 func chat_message(channel: String, text: String) -> Dictionary:
 	var line := plain_line(text, CHAT_INPUT).strip_edges()
+	while line.to_utf8_buffer().size() > CHAT_INPUT:
+		line = line.left(-1).strip_edges()
 	if phase.is_empty() or not channel in CHAT_CHANNELS or line.is_empty():
 		return {}
 	return {"protocol_version": PROTOCOL_VERSION, "msg": "say", "channel": channel, "text": line}

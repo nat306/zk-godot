@@ -57,7 +57,9 @@ check(said("all", "/a:x") == "say a :x", "redirect behind a slash")
 check(said("all", "\255abc/x") == "say x", "colour code before a slash")
 check(said("all", "[b]x[/b] \195\164") == "say [b]x[/b] \195\164", "text unchanged")
 local long = said("all", string.rep("\195\164", 300))
-check(#long == 4 + 250, "cut to 250 bytes: " .. #long)
+check(#long == 4 + 126, "cut to 127 bytes: " .. #long)
+check(said("all", string.rep("\195\164", 100)) == "say " .. string.rep("\195\164", 63), "cut between characters")
+check(#said("all", string.rep("x", 200)) == 4 + 127, "127 bytes kept")
 check(#errors == 0, "no error so far")
 for _, case in ipairs({ { "team", "x" }, { nil, "x" }, { "all", 5 }, { "all", nil }, { "all", "" },
                         { "all", " /// " }, { "allies", "\n" } }) do

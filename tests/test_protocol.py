@@ -879,6 +879,7 @@ def test_say():
     for channel, text in (("team", "x"), (None, "x"), ("all", 1), ("all", None), ("all", ""), ("all", " / / "),
                           ("allies", "\n\t")):
         refused(b, say(channel, text), "bad_param")
+    assert b.handle(say("all", "\u00e4" * 100))["text"] == "\u00e4" * 63
     refused(b, say("all", "x", protocol_version=6), "bad_version")
     for bad in ({"kind": "shout"}, {"text": "a\nb"}, {"text": ""}, {"name": "x", "kind": "all", "spectator": None}):
         m = {**examples()["chat"], **bad}

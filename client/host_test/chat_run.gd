@@ -150,7 +150,7 @@ func _input_line() -> void:
 	await _frames()
 	_check(not panel.is_open() and sent.size() == 1, "losing the focus closes the input")
 	await _press(KEY_ENTER)
-	_check(panel.input.max_length == 250, "input limited to 250 characters")
+	_check(panel.input.max_length == 127, "input limited to 127 characters")
 	var other := LineEdit.new()
 	panel.close()
 	root.add_child(other)
@@ -196,7 +196,8 @@ func _channels() -> void:
 	_check(world.chat_message("all", " a\nb\u202ec\u0007 ").get("text") == "a b c", "one line without controls")
 	_check(world.chat_message("all", " \n\t ").is_empty() and world.chat_message("team", "x").is_empty(),
 		"nothing to say or unknown channel: no message")
-	_check(world.chat_message("all", "x".repeat(600)).get("text").length() == 250, "long text cut")
+	_check(world.chat_message("all", "x".repeat(600)).get("text").length() == 127, "long text cut")
+	_check(world.chat_message("all", "\u00e4".repeat(100)).get("text") == "\u00e4".repeat(63), "cut to 127 bytes")
 
 func _lines() -> void:
 	world.clear()

@@ -105,8 +105,8 @@ def run(port, infolog):
             "letzte Meldung %.1f, abwesend ab %d" % (final, back))
     verdict("keine Meldung ohne Zeile", len(received()) == own, str(received()[own:]))
     verdict("keine Fehlerantwort auf afk", not errors, str(errors))
-    r = b.raw(BEAT.replace(b":6,", b":5,"))
-    verdict("afk mit Version 5 abgelehnt", r.get("code") == "bad_version", str(r))
+    r = b.raw(BEAT.replace(b":7,", b":6,"))
+    verdict("afk mit Version 6 abgelehnt", r.get("code") == "bad_version", str(r))
     verdict("Vertrag und Sicht", not b.violations, "; ".join(b.violations))
 
 def main():
