@@ -163,6 +163,15 @@ def check_start(msg):
         isinstance(w, dict) and set(w) == {"name", "state"} and isinstance(w["name"], str)
         and w["state"] in ("notready", "missing") for w in waiting)
 
+def check_features(v):
+    number = lambda n: isinstance(n, NUM) and not isinstance(n, bool)
+    return (isinstance(v, dict) and set(v) == {"full", "add", "remove"} and isinstance(v["full"], bool)
+            and isinstance(v["add"], list) and len(v["add"]) <= 200
+            and isinstance(v["remove"], list) and all(map(is_count, v["remove"]))
+            and all(isinstance(e, list) and len(e) == 6 and is_count(e[0]) and isinstance(e[1], str)
+                    and re.fullmatch(r"[a-z0-9_.\-]+", e[1]) and all(map(number, e[2:])) and e[5] > 0
+                    for e in v["add"]))
+
 def check(msg, name):
     version = msg.get("protocol_version")
     errs = [] if version == 6 and not isinstance(version, bool) else ["%s: protocol_version" % name]
@@ -206,6 +215,7 @@ def check(msg, name):
     elif kind == "snapshot":
         for u in msg["units"]: errs += check_unit(u, name)
         if "sight" in msg and not check_sight_form(msg["sight"]): errs.append("%s: sight" % name)
+        if "features" in msg and not check_features(msg["features"]): errs.append("%s: features" % name)
         if "economy" in msg and any({"current", "storage", "income", "expense", "pull"} - msg["economy"].get(r, {}).keys()
                                     for r in ("metal", "energy")):
             errs.append("%s: economy" % name)
@@ -291,6 +301,10 @@ def test_examples_match_mock():
     b = mb.create("sight")
     assert all_["hello_sight"] == json.loads(mb.line(b.hello()))
     assert sight_diff(b) == all_["snapshot_sight"]
+    b = mb.create("wrecks")
+    assert all_["snapshot_features"] == json.loads(mb.line(b.tick()[-1]))
+    assert b.tick()[-1]["features"] == {"full": False, "add": [], "remove": [502]}
+    assert "features" not in b.tick()[-1]
 
 def sight_diff(b):
     """Erste Meldung mit geaenderten Zeilen der Szene sight (Beispiel snapshot_sight)."""
@@ -323,6 +337,15 @@ def test_spec_codes_and_types():
     assert all("`%s`" % c in table for c in EXTRA)
     commands = SPEC.split("## Message client to bridge")[1].split("## Rules")[0]
     assert set(re.findall(r"^\| `(\w+)` \|", commands, re.M)) - {"type"} == set(COMMAND) == set(mb.COMMANDS)
+
+def test_check_rejects_features():
+    msg = examples()["snapshot_features"]
+    good, entry = msg["features"], msg["features"]["add"][0]
+    assert not check(msg, "x")
+    for bad in (dict(good, full=1), dict(good, remove=[-1]), dict(good, add=[entry[:5]]),
+                dict(good, add=[[entry[0], "A/b"] + entry[2:]]), dict(good, add=[entry] * 201),
+                {k: v for k, v in good.items() if k != "remove"}):
+        assert check(dict(msg, features=bad), "x"), bad
 
 def test_check_rejects():  # Negativ: die Pruefung greift wirklich
     snap = examples()["snapshot"]

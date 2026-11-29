@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Ein Lauf mit echter Engine (Linux headless) samt Gegner-KI, Karte Red Comet.
   python3 -B tests/couple_run.py client|driver|widgets|sight|commander|nocommander|startpos|pause|afk|behaviour|jump|targets|gestures|
-  retreat|avoid|selfd --engine <Ordner mit spring-headless> --data <Datenordner mit
+  retreat|ferry|avoid|selfd|features --engine <Ordner mit spring-headless> --data <Datenordner mit
       maps/packages/rapid> --out <neuer Ordner> [--godot <Pfad>] [--libs <LD_LIBRARY_PATH>] [--ai CircuitAI]
 client: Godot-Client headless mit client/couple_test.gd. driver: tests/e2e_driver.py anstelle des Clients.
 widgets: e2e_driver.py --widgets mit dem Test-Widget zkg_probe.lua (Befehlsweg ADR 0011 W12).
 startpos, pause: tests/start_check.py (Startposition mit StartPosType=2 bzw. ohne sie, beide mit Pause).
+features: tests/features_check.py with the test widget zkg_featureprobe.lua against NullAI (snapshot.features of
+destroyed units and of a reclaimed remain).
 sight: tests/sight_check.py mit dem Test-Widget zkg_sichtprobe.lua (Sichtraster, Spring.GetPositionLosState).
 afk: tests/afk_check.py mit dem Test-Widget zkg_afkprobe.lua und Modoption enablelagmonitor=on (Lebenszeichen).
 behaviour: tests/behaviour_check.py with the test widget zkg_behaviourprobe.lua against NullAI (do state and
@@ -74,7 +76,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("mode", choices=("client", "driver", "widgets", "sight", "commander", "nocommander",
                                     "startpos", "pause", "afk",
-                                    "behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid", "selfd"))
+                                    "behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid", "selfd", "features"))
     p.add_argument("--engine", required=True)
     p.add_argument("--data", required=True)
     p.add_argument("--out", required=True)
@@ -121,6 +123,9 @@ def main():
         shutil.copy(os.path.join(ROOT, "tests", "zkg_probe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode == "sight":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_sichtprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+    if a.mode == "features":
+        shutil.copy(os.path.join(ROOT, "tests", "zkg_featureprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
+        a.ai = "NullAI"
     if a.mode == "afk":
         shutil.copy(os.path.join(ROOT, "tests", "zkg_afkprobe.lua"), os.path.join(w, "LuaUI", "Widgets"))
     if a.mode in ("behaviour", "jump", "targets", "gestures", "retreat", "ferry", "avoid"):
@@ -180,6 +185,9 @@ def main():
                     "--port", str(a.port), "--mode", a.mode]
     elif a.mode == "afk":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "afk_check.py"),
+                    "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
+    elif a.mode == "features":
+        test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "features_check.py"),
                     "--port", str(a.port), "--infolog", os.path.join(w, "infolog.txt")]
     elif a.mode == "avoid":
         test_cmd = [sys.executable, "-B", "-u", os.path.join(ROOT, "tests", "avoid_check.py"),

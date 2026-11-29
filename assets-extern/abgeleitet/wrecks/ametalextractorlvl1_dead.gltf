@@ -1,0 +1,184 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "zk-godot tools/zk_assets"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "name": "base",
+   "translation": [
+    -0.0,
+    0.0,
+    0.0
+   ],
+   "mesh": 0
+  }
+ ],
+ "meshes": [
+  {
+   "name": "base",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TANGENT": 2,
+      "TEXCOORD_0": 3
+     },
+     "indices": 4,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "ametalextractorlvl1_dead",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicRoughnessTexture": {
+     "index": 1
+    }
+   },
+   "emissiveTexture": {
+    "index": 2
+   },
+   "emissiveFactor": [
+    1,
+    1,
+    1
+   ]
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  },
+  {
+   "source": 2,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "tex/ametalextractorlvl1c.png"
+  },
+  {
+   "uri": "tex/ametalextractorlvl1c.png"
+  },
+  {
+   "uri": "tex/ametalextractorlvl1c.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "ametalextractorlvl1_dead.bin",
+   "byteLength": 19080
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 4248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 4248,
+   "byteLength": 4248,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 8496,
+   "byteLength": 5664,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 14160,
+   "byteLength": 2832,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 16992,
+   "byteLength": 2088,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 354,
+   "type": "VEC3",
+   "min": [
+    -25.276548385620117,
+    -3.6018645763397217,
+    -25.276538848876953
+   ],
+   "max": [
+    25.991235733032227,
+    14.928507804870605,
+    25.9912166595459
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 354,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 354,
+   "type": "VEC4"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5126,
+   "count": 354,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5125,
+   "count": 522,
+   "type": "SCALAR"
+  }
+ ],
+ "extras": {
+  "radius": 20.0,
+  "height": 20.0,
+  "mid": [
+   -0.0,
+   0.0,
+   0.0
+  ],
+  "teamcolor": "color.png alpha (Zero-K tex1.a)"
+ }
+}

@@ -259,6 +259,14 @@ The bridge always queries `Spring.GetPositionLosState` with the own ally team; w
 
 The bridge may drop to 5 snapshots per second from 200 units; the client does not rely on a fixed rate.
 
+#### Map features `features`
+
+```json
+{"protocol_version":6,"msg":"snapshot","frame":5415,"units":[],"features":{"full":false,"add":[[812,"mbot_d",1350.0,2990.0,1.57,16]],"remove":[640]}}
+```
+
+Optional `features` (new optional field, no version change): wrecks, and debris heaps this player can see, as differences. Source is `Spring.GetAllFeatures`; because the engine does not filter it for a widget with full view (spectator, eliminated player), the bridge then applies the engine rule for the own alliance itself (Gaia features always, all others only with `Spring.IsPosInLos` for `GetMyAllyTeamID()`; a non-Gaia feature that the game marks as always visible is not reported then, the engine has no getter for that mark). `add` entries are `[id, model, x, z, dir, size]`: engine feature id, model name of the feature definition in lower case without folder and suffix (key of `wrecks` in the asset manifest), position, `dir` as for units, footprint side in elmos. An entry with a known `id` replaces it. `remove` lists ids that no longer exist or are no longer visible. `full` `true` (first message per connection with this field): the client drops its features first. Only features whose model name contains `dead`, `wreck`, `debris` or `heap` or ends in `_d` are reported (trees, rocks, geothermal vents and features without a model are not, and do not count against the limit). At most one report per 0.5 s, only on change (the first one always), at most 200 `add` entries each (the rest follows with the next snapshot) and 4000 features at once. A snapshot without `features` means: unchanged.
+
 ### `unit_created`, `unit_removed`
 
 `unit_created`: `frame`, `unit` (like the unit in the snapshot). The unit comes into sight (built or uncovered).
@@ -486,4 +494,4 @@ For `cmd` with a unit target, `bad_target_unit` also follows `not_capable`, in p
 
 ## Examples
 
-See `examples/`. The files match the initial state of the mock scene `skirmish`; `hello_sight.json` and `snapshot_sight.json` (first message with changed rows) come from the scene `sight`. `startbox.json` and `startpos.json` belong to the mock bridge with `--startpos`.
+See `examples/`. The files match the initial state of the mock scene `skirmish`; `hello_sight.json` and `snapshot_sight.json` (first message with changed rows) come from the scene `sight`, `snapshot_features.json` is the first snapshot of the scene `wrecks`. `startbox.json` and `startpos.json` belong to the mock bridge with `--startpos`.
