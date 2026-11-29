@@ -26,6 +26,12 @@ MANIFEST_SUM=c19ce8631170fb2534ba6591976345d1362fe9c5aee9a5cc61d71d6cf539905e
 PAKET_SUM=44b6328c863665f74ffac404bb03eaeb34db495adb88dd84c2cc2a66cdc58522
 ENGINE_SUM=81fb58a371819220f4e9b28c6e45c7ae04511e2ca4881c5868f870832ab8b99c
 ENGINE_VERSION=2026.07.04
+# Expected Zero-K content, the same values as launcher/content.json (paket.py refuses to build otherwise): name of
+# the game the match loads, its package index in the Zero-K data folder, SHA-256 of that index and of the map.
+SPIEL='Zero-K v1.14.10.3'
+SPIEL_INDEX=packages/ea34cf7623f03a43a2ab5f263f00e849.sdp
+SPIEL_SUM=7eb41bfc8ca9414bbe3f5494a9fceb6f2f9b4d9614bbd8258e4ff249d00d7d25
+KARTE_SUM=56c22d33c1ee9c7b3595c23559ca22ea7f7089013c8b09543a526a2d7d007208
 GODOT_TEAM=6K46PWY5DM
 PORT=47800
 HOSTPORT=8452
@@ -300,6 +306,74 @@ $AUSWEG"
   fi
 fi
 
+# --- Zero-K content (ZKG-166) ---
+# The engine only warns about a differing game archive and goes on loading, so this file must refuse it. The rules
+# are a port of launcher/content_check.py (a Mac has no usable Python without extra software); limits:
+# launcher/macos/README.md. /usr/bin/perl is part of macOS and already runs shasum.
+# Prints "OK <files>" if every file of the package index lies in pool/ with the size and MD5 the index names,
+# otherwise up to three lines with the reason.
+POOL_PL='
+use strict; use warnings;
+use Digest::MD5; use IO::Uncompress::Gunzip qw($GunzipError);
+my ($index, $pool) = @ARGV;
+sub bad { print "$_[0]\n"; exit 1 }
+sub unpack_to {
+  my ($path, $limit, $take) = @_;
+  my $z = IO::Uncompress::Gunzip->new($path, MultiStream => 1, Transparent => 0) or return;
+  my ($block, $length, $n) = ("", 0, 0);
+  while ($length <= $limit && ($n = $z->read($block, 1 << 20)) > 0) { $take->($block); $length += $n }
+  return $n < 0 ? undef : $length;
+}
+my ($data, $max) = ("", 16 * 1024 * 1024);
+my $size = unpack_to($index, $max, sub { $data .= $_[0] });
+bad("package index not readable") unless defined $size && $size > 0 && $size <= $max;
+my ($i, $count, @faults) = (0, 0);
+while ($i < length $data) {
+  my $n = ord substr($data, $i, 1);
+  my $end = $i + 1 + $n;
+  bad("package index cut off") if $end + 24 > length $data;
+  my $name = substr($data, $i + 1, $n);
+  my $md5 = unpack("H32", substr($data, $end, 16));
+  my $want = unpack("N", substr($data, $end + 20, 4));
+  my $file = "$pool/" . substr($md5, 0, 2) . "/" . substr($md5, 2) . ".gz";
+  my $digest = Digest::MD5->new;
+  my $got = unpack_to($file, $want, sub { $digest->add($_[0]) });
+  if (!defined $got) { push @faults, "$name: pool file $file not readable" }
+  elsif ($got != $want || $digest->hexdigest ne $md5) { push @faults, "$name: pool file $file has other content" }
+  last if @faults == 3;
+  $i = $end + 24; $count++;
+}
+bad(join "\n", @faults) if @faults;
+print "OK $count\n";
+'
+inhalt_falsch() {
+  die "The Zero-K content on this Mac differs from what this version of the game was built for ($SPIEL, map Red Comet).
+$1
+Nothing was changed. Zero-K may have updated or damaged its files. Please send this message to the team."
+}
+summe() { shasum -a 256 < "$1" 2>/dev/null | cut -d' ' -f1; }
+say "Checking the Zero-K game content (takes a moment) ..."
+index=$ZKDATA/$SPIEL_INDEX
+[ -f "$index" ] || inhalt_falsch "Game: $SPIEL is not installed. Missing file: $index"
+ist=$(summe "$index")
+[ "$ist" = "$SPIEL_SUM" ] || inhalt_falsch "Game: checksum of $index differs.
+Expected sha256 $SPIEL_SUM, found ${ist:-nothing (file not readable)}"
+ergebnis=$(env -i PATH="$PATH" LC_ALL=C perl -e "$POOL_PL" "$index" "$ZKDATA/pool" 2>&1)
+prc=$?
+if [ $prc -ne 0 ] || ! [[ $ergebnis =~ ^OK\ [1-9][0-9]*$ ]]; then
+  inhalt_falsch "Game: the files of $SPIEL are not as listed (check ended with code $prc):
+$(printf '%s\n' "$ergebnis" | head -n 3 | cut -c1-300)"
+fi
+# The map for the match comes from the test setup. A copy in a Zero-K folder must be the same file, because the
+# engine could load that one instead.
+for m in "$SHARE/assets-extern/$KARTE" "$ZKDATA/maps/${KARTE##*/}" "$DATA/maps/${KARTE##*/}"; do
+  if [ "$m" != "$SHARE/assets-extern/$KARTE" ] && [ ! -e "$m" ] && [ ! -L "$m" ]; then continue; fi
+  ist=$(summe "$m")
+  [ "$ist" = "$KARTE_SUM" ] || inhalt_falsch "Map: checksum of $m differs.
+Expected sha256 $KARTE_SUM, found ${ist:-nothing (file not readable)}"
+done
+say "Zero-K content OK: $SPIEL (${ergebnis#OK } files) and the map Red Comet."
+
 # --- ab hier wird geschrieben, nur unter $OWN ---
 # Bekannte Luecke: Starten zwei Laeufe fast gleichzeitig, kann der zweite die noch leere Sperre des ersten
 # fuer einen Rest halten und entfernen.
@@ -379,7 +453,7 @@ fi
 cat > "$OWN/script.txt" <<S || die "Startskript nicht schreibbar."
 [GAME]
 {
-  GameType=zk:stable;
+  GameType=$SPIEL;
   MapName=Red Comet;
   IsHost=1;
   HostIP=127.0.0.1;

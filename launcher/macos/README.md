@@ -15,6 +15,7 @@ Status: tested on Linux with imitated Mac commands (`python3 tests/test_zkg_spie
 ## What you need
 
 - Zero-K is in Applications (`/Applications/Zero-K.app`) and has been started normally at least once. The engine of that app must have version 2026.07.04, the same as the engine in the package: base content and opponent come from the app.
+- Your Zero-K folder contains the game version **Zero-K v1.14.10.3** with unchanged files; the start file checks this (see "Zero-K content check"). Whether your Mac has it is not known to the team.
 - The test setup from last time is still installed (`/usr/local/share/zkg-gui`, version c2b18a0). Only Godot, the map, and the graphics data and models come from it. It is not changed.
 - The team has put the package at `/Users/teambuild/zk-godot-test/start/zkg-spiel-paket.tar.gz`. It contains the start file, the engine without a window with its license and source notice (folder `engine`), a new version of the 3D window and of the bridge (the connecting piece inside Zero-K) compared with the previous package (see "What is still missing"), the original Zero-K build pictures and command icons with their legal notice (`legal.txt`), and the ground textures of the new look (from [ambientCG](https://ambientcg.com), CC0 1.0; origin listed in `programm/assets-extern/HERKUNFT.csv`).
 
@@ -63,7 +64,7 @@ What the block does: it copies the package into a folder that belongs to you, re
 
 1. Quit Zero-K if it is running. Close other large programs (the Mac has only 8 GB of memory).
 2. In the folder `ZKG-Spiel`, **double-click `zkg-spiel.command`**. A Terminal window shows what is happening.
-3. Wait: it first checks the files, then the 3D window appears, then the engine starts in the background. **There is no Zero-K window**; the 3D window waits until the game has loaded, which can take a few minutes. After 5 minutes without a connection the Terminal says so. If macOS asks for a permission or refuses to open `spring-headless`, read the message, do not change any security setting, and tell the team what it said.
+3. Wait: it first checks the files and the Zero-K content, then the 3D window appears, then the engine starts in the background. **There is no Zero-K window**; the 3D window waits until the game has loaded, which can take a few minutes. After 5 minutes without a connection the Terminal says so. If macOS asks for a permission or refuses to open `spring-headless`, read the message, do not change any security setting, and tell the team what it said.
 4. When the Terminal says `Spiel und 3D-Fenster sind verbunden` ("game and 3D window are connected"), you can begin. **You play in the 3D window.** The engine computes the game in the background. Before the game begins you choose two things there, see the next point.
 5. **First the commander, then the start position** (both in the 3D window, you do not need any menu of Zero-K):
    - The commander selection appears in the middle: click a tile. It then folds away. The cross closes it without a choice (then you get the Strike); the tile at the right edge opens it again.
@@ -74,6 +75,25 @@ What the block does: it copies the package into a folder that belongs to you, re
 If the Terminal was force-quit or crashed, **first close the old 3D window if it is still open**. The engine may keep computing invisibly. The next double-click on `zkg-spiel.command` ends it (it says `Eine Simulation aus einem frueheren Lauf rechnet noch`, "a simulation of an earlier run is still computing") and then starts a new game. If the old 3D window is still open, that double-click ends the leftover engine and then aborts with `Zero-K oder ein Testlauf laeuft bereits` ("Zero-K or a test run is already running"): close the 3D window and double-click again. You can also end `spring-headless` in the program "Activity Monitor".
 
 If Zero-K or another engine is already running, the start aborts with a message. Nothing is ended that the file did not start itself; the one exception is that leftover engine: only the program `ZKG-Spiel/engine/spring-headless`, only in your account and only if the start file that launched it is gone.
+
+## Zero-K content check
+
+Before anything is written or started, the start file compares your Zero-K content with the state this package was built for. It says `Checking the Zero-K game content` and then `Zero-K content OK` with the number of files. It reads the whole game package, so this takes a moment (not measured on a Mac).
+
+If something differs it aborts with `ABBRUCH: The Zero-K content on this Mac differs ...`, followed by a line that starts with `Game:` or `Map:` and names the file:
+
+| Message | Meaning |
+| --- | --- |
+| `Game: ... is not installed` | The package index of Zero-K v1.14.10.3 is not in your Zero-K folder (for example only a newer version was downloaded) |
+| `Game: checksum of ... differs` | That index file is damaged or was changed |
+| `Game: the files of ... are not as listed` | Files of the game in `pool/` are missing, damaged or changed (at most three are named); `check ended with code` other than 1 means the check itself could not run |
+| `Map: checksum of ... differs` | A `red_comet.sd7` in your Zero-K folder or in the app is not the map used here |
+
+Send the message to the team. The check changes and repairs nothing, and there is no switch to skip it; the window mode below is checked as well.
+
+The match asks for the game by its name (`Zero-K v1.14.10.3`), no longer for `zk:stable`: newer versions may lie beside it in your folder, but the checked one is played.
+
+Limits: only the game package named above and files called `red_comet.sd7` in the `maps` folders are looked at. Another archive that gives itself the same game or map name is not detected (`launcher/content_check.py` refuses every additional archive, which a normal Zero-K folder cannot satisfy). The engine program and base content of the app, widgets and settings are not checked here. The files are bound by MD5 through an index bound by SHA-256, which finds damage and differences, not a deliberately built collision. Files changed after the check are not noticed. The expected values come from the files of the team's Linux test host; they are not published by Zero-K.
 
 ## Back to the Zero-K window (fallback)
 
@@ -179,7 +199,7 @@ The Terminal window names the reason after `ABBRUCH:`. If the 3D window crashes 
 - Aborts if there are entries of other accounts or links in `daten`. The only exception: the version links that the engine's font manager (fontconfig) creates in `daten/zk-write/fontcache` and that point to a file in the same folder.
 - At every start it puts the graphics data (over 100 MB) afresh into `~/ZKG-Spiel/daten/stand`: data and models from `/usr/local/share/zkg-gui`, build pictures, command icons and ground textures from `~/ZKG-Spiel/programm`.
 - The engine writes into `~/ZKG-Spiel/daten/zk-write` (its own settings file `springsettings-headless.cfg`).
-- Reads Zero-K.app, your Zero-K folder, `~/ZKG-Spiel/engine`, `~/ZKG-Spiel/programm` and `/usr/local/share/zkg-gui`. After each run, `zero-k-ordner-geaendert.txt` in the log folder says whether anything in the Zero-K folder changed during the run (it should be empty).
+- Reads Zero-K.app, your Zero-K folder (including every file of the game package), `~/ZKG-Spiel/engine`, `~/ZKG-Spiel/programm` and `/usr/local/share/zkg-gui`. After each run, `zero-k-ordner-geaendert.txt` in the log folder says whether anything in the Zero-K folder changed during the run (it should be empty).
 - This list describes what the file is meant to do. What it would be able to do is stated above under "Before you use it" (details: ADR draft 0009 in the team's records).
 
 ## Entfernen
@@ -199,6 +219,7 @@ The engine in the folder `engine` is Recoil (Spring), free software under the GN
 Delivering a new version:
 
 1. If client, widget or asset list change: set `STAND` in `launcher/macos/paket.py` to the new commit, and in the start file update `PAKET_SUM` (`paket.py` prints the value) together with commit and protocol version in the comment above it. `paket.py` also puts the folders named in `ICONS` (build pictures, command icons, `legal.txt`) and `TEXTURES` (ground textures) into the package. An asset folder that the client newly reads below `original/` or `abgeleitet/` belongs into these lists; `python3 tests/test_zkg_spiel.py -k AssetList` fails for a missing one.
+   A new game version or map: update `launcher/content.json` and `SPIEL`, `SPIEL_INDEX`, `SPIEL_SUM`, `KARTE_SUM` in the start file (the map also needs `KARTE` in both files and `MapName`); `paket.py` aborts while they disagree.
 2. Commit, then `python3 launcher/macos/paket.py <new folder> --engine <spring-headless-2026.07.04-macos-arm64.tar.gz from ZKG-80> --installiert <folder branch/ from zkg-bundle.sh>`. A new engine archive needs `ENGINE_ARCHIV` and `ENGINE_VERSION` in `paket.py`, `ENGINE_SUM` and `ENGINE_VERSION` in the start file and `engine/SOURCE.txt`. The folder holds package, checksums, user block and this guide (`ANLEITUNG.md`).
 3. If a copy script sits next to the package, compare `sha256sum kopieren.sh` with the sum in the copy plan before the first call: `SHA256SUMS` covers neither script nor plan. Copy `zkg-spiel-paket.tar.gz` to `/Users/teambuild/zk-godot-test/start/` and read the checksum back there (copy plan; addition to ADR 0007 in ADR 0009, the user has agreed to this location).
 4. Send the user `nutzer-block.sh` in the chat, plus the section "Before you use it" word for word.
@@ -215,4 +236,4 @@ Checks during the first play test on the Mac (can only be settled there):
 - Commander and start position selection are verified only with the Linux engine without a window. If the game does not start after the click in the 3D window, tell the team.
 - Game menu: "Keep mouse in window" is off at the first start (unless a choice was stored) and the pointer moves smoothly. Only with the setting switched on: whether it releases the pointer on Cmd+Tab and grabs it again on return.
 
-The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed.
+The start file binds the test setup under `/usr/local/share/zkg-gui` through `MANIFEST_SUM`, the folder `programm` through `PAKET_SUM` and the folder `engine` through `ENGINE_SUM`. If any of them changes, a new start file is needed. The same holds for the expected Zero-K content.
