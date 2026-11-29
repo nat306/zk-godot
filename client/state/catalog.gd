@@ -6,6 +6,7 @@ const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
 const COLUMNS := 6
 const MAX_SENSOR := 100000.0
 const Selection := preload("res://input/selection.gd")
+const Reach := preload("res://state/reach.gd")
 
 var units := {}    # defid -> Typ (opt. "default_spacing", "jump")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
@@ -52,6 +53,7 @@ func load_catalog(msg: Dictionary) -> void:
 					and _num(jump.get("height")) and jump["height"] >= 0:
 				units[defid]["jump"] = {"range": float(jump["range"]), "height": float(jump["height"])}
 			Selection.catalog_fields(units[defid], t)
+			Reach.fields(t, units[defid])
 	var w = msg.get("weapons")
 	if w is Dictionary:
 		for name in w:

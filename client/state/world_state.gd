@@ -12,6 +12,7 @@ signal unit_added(id: int)
 signal unit_changed(id: int)
 signal unit_removed(id: int)
 signal unit_destroyed(position: Vector3)
+signal unit_killed(id: int)  # reported destroyed, also if no longer listed
 signal events_received(events: Array)  # {"k": "muzzle"|"impact", "pos": Vector3, "weapon": String}
 signal selection_changed
 signal commands_changed  # neuer Befehlskatalog in catalog.commands
@@ -22,6 +23,7 @@ signal command_answered(command: String, accepted: bool, code: String)  # comman
 signal chat_changed  # new line in chat, or emptied
 
 const Catalog := preload("res://state/catalog.gd")
+const Reach := preload("res://state/reach.gd")
 const Sight := preload("res://state/sight.gd")
 const Features := preload("res://state/features.gd")
 const Commanders := preload("res://state/commanders.gd")
@@ -155,6 +157,8 @@ func handle(msg: Dictionary) -> void:
 				var id := int(msg["id"])
 				if units.has(id) and msg.get("reason") == "destroyed":
 					unit_destroyed.emit(position_of(id))
+				if msg.get("reason") == "destroyed":
+					unit_killed.emit(id)
 				remove_unit(id)
 		"events":
 			_events(msg.get("events"))
@@ -296,6 +300,8 @@ static func parse_unit(u) -> Dictionary:
 	# Laufzeitwerte der Sensoren gelten nur fuer eigene und verbuendete Einheiten.
 	if u.get("sensors") is Dictionary and visibility in ["own", "ally"]:
 		out["sensors"] = Catalog.parse_sensors(u["sensors"])
+	if visibility == "own":
+		Reach.fields(u, out)
 	return out
 
 static func _is_number(v) -> bool:
