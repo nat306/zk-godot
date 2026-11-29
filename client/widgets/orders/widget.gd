@@ -19,7 +19,7 @@ func start() -> void:
 	panel.command_clicked.connect(_on_command)
 	panel.state_clicked.connect(_on_state)
 	for action in Layout.KEYED_STATES:
-		api.bind("orders.state_" + action, _cycle.bind(action, 1))
+		api.bind("orders.state_" + action, _on_state_key.bind(action))
 	api.state.selection_changed.connect(_forget)
 	api.state.selection_changed.connect(_refresh)
 	api.state.commands_changed.connect(_confirm)
@@ -88,7 +88,8 @@ func _refresh() -> void:
 					"disabled": entry["disabled"]})
 				listed[name] = entry
 	for action in Layout.KEYED_STATES:
-		api.enable_key("orders.state_" + action, listed.has(action) and listed[action].has("states"))
+		var target := _key_state(action)
+		api.enable_key("orders.state_" + action, listed.has(target) and listed[target].has("states"))
 	panel.show_menu(open, api.menu.tab == "", Layout.place(commands), states)
 	if open:
 		panel.place()
@@ -96,7 +97,8 @@ func _refresh() -> void:
 func _state(name: String, entry: Dictionary) -> Dictionary:
 	var values: Array = entry["states"]
 	var value := clampi(entry["value"], 0, values.size() - 1)
-	var key: String = api.key_label("orders.state_" + name)
+	var fallback = Layout.STATE_FALLBACKS.find_key(name)
+	var key: String = api.key_label("orders.state_" + (name if fallback == null else fallback))
 	var tip: String = "%s: %s%s" % [entry["name"], values[value], " (gemischt)" if entry["mixed"] else ""]
 	return {"name": name, "icon": Layout.STATE_ICONS.get(name, "state"),
 		"glyph": _glyph(name, value, values.size()), "key": key.replace("Ctrl+", "^"),
@@ -126,6 +128,13 @@ func _on_command(name: String, button: int, event: InputEventMouseButton) -> voi
 # for retreat the right click switches off, the left click only steps through the thresholds.
 func _on_state(name: String, button: int) -> void:
 	_cycle(name, -1 if button == MOUSE_BUTTON_RIGHT else 1)
+
+func _on_state_key(action: String) -> void:
+	_cycle(_key_state(action), 1)
+
+# The state a state key switches: its own, else the fallback.
+func _key_state(action: String) -> String:
+	return action if listed.has(action) or not Layout.STATE_FALLBACKS.has(action) else Layout.STATE_FALLBACKS[action]
 
 # Absoluter Zielwert aus dem gemeldeten Wert (bei gemischter Auswahl dem der ersten Einheit) oder, solange der
 # Katalog nachhinkt, aus dem zuletzt gesendeten.
