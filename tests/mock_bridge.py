@@ -968,6 +968,9 @@ class Targets(Skirmish):
 WRECKS = [[501, "mbot_d", 1350.0, 2990.0, 1.57, 32], [502, "debris2x2a", 1450.0, 3060.0, -0.4, 32],
           [503, "pinetree", 1500.0, 2900.0, 0.0, 32]]
 
+# [id, metal, energy] of the features above that hold something
+RESOURCES = [[501, 120.0, 0.0], [502, 15.5, 0.0], [503, 0.0, 40.0]]
+
 class Wreckage(Skirmish):
     """Skirmish with map features: the first snapshot carries them all, the next one removes one."""
     def __init__(self, spectator=False):
@@ -980,6 +983,8 @@ class Wreckage(Skirmish):
             full = self.features_sent == 0
             next(m for m in out if m["msg"] == "snapshot")["features"] = {
                 "full": full, "add": WRECKS if full else [], "remove": [] if full else [502]}
+            if full:
+                next(m for m in out if m["msg"] == "snapshot")["features"]["res"] = RESOURCES
             self.features_sent += 1
         return out
 

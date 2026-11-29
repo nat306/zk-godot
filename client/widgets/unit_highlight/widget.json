@@ -1,0 +1,18 @@
+{
+	"id": "unit_highlight",
+	"api": 1,
+	"platz": "unit_highlight",
+	"ebene": 11,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "strength", "typ": "zahl", "standard": 0.35, "bereich": [0.0, 1.0, 0.05], "pfad": "Settings/Interface/Hovering", "quelle": "godot"},
+		{"schluessel": "saturation", "typ": "zahl", "standard": 0.5, "bereich": [0.0, 1.0, 0.05], "pfad": "Settings/Interface/Hovering", "quelle": "godot"},
+		{"schluessel": "self_as_ally", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Hovering", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_highlight_unit_gl4.lua", "LuaUI/Configs/TeamColorConfig.lua"],
+		"version": "v1.14.10.3"
+	}
+}

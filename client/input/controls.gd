@@ -199,10 +199,29 @@ func preselection() -> Array:
 			mouse_mods.get("alt", false)]
 		var wanted := Selection.box(state.selected, inside, keys_held[0], keys_held[1])
 		return Selection.common(_filtered(wanted, keys_held[0], keys_held[1], keys_held[2], false), inside)
-	if not hovering or is_inside_tree() and get_viewport().gui_get_hovered_control() != null:
+	if not _pointer_in_world():
 		return []
-	var id := view.pick_own(mouse) if pressed else view.pick(mouse)
+	var id := view.pick_own(mouse) if pressed else view.pick_hover(mouse)
 	return [id] if id >= 0 else []
+
+func _pointer_in_world() -> bool:
+	return hovering and not (is_inside_tree() and get_viewport().gui_get_hovered_control() != null)
+
+# Unit under the pointer for the hover highlight (ZK gui_highlight_unit_gl4.lua): none while the interface is
+# hidden, over the interface or outside the window. -1: none.
+func hovered_unit() -> int:
+	if interface_hidden or not _pointer_in_world():
+		return -1
+	return view.pick_hover(mouse)
+
+# The circle of the running area gesture: {"order", "center", "radius" (map x, z), "pointer"}, else empty.
+func area_circle() -> Dictionary:
+	var circle := _circle()
+	if circle.is_empty():
+		return {}
+	var center: Vector3 = circle["center"]
+	return {"order": drag["order"], "center": Vector2(center.x, center.z), "radius": circle["radius"],
+		"pointer": mouse}
 
 # The own unit pressed on, if a release at "at" still counts as a click on it; else -1.
 func _leeway_unit(at: Vector2) -> int:
