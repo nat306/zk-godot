@@ -127,6 +127,15 @@ func commanders() -> Dictionary:
 func havens() -> Array:
 	return _world.havens.duplicate(true)
 
+# ---- Ferry routes and Newton firezones
+
+# Copies (state/widget_orders.gd); change with game_changed.
+func ferry() -> Dictionary:
+	return _world.ferry.duplicate(true)
+
+func firezones() -> Dictionary:
+	return _world.firezones.duplicate(true)
+
 # ---- Startposition
 
 # Kopie: "open", "boxes" ([PackedVector2Array]), "points" ([Vector2]), "chosen" (Vector2 oder null).

@@ -857,13 +857,120 @@ local function havenField()
   return jsonObj({ field("radius", jsonNum(radius)), field("zones", jsonList(zones)) })
 end
 
--- game on every change of phase, pause, speed, retreat zones or end of the match.
+-- Ferry routes and Newton firezones live in locals of the Zero-K widgets "Ferry Points" (cmd_ferry_points.lua)
+-- and "Newton Firezone" (cmd_newton_firezone.lua), which draw them in the engine window only. The bridge reads
+-- those locals through debug.getupvalue of the widget's DrawWorld and changes nothing. One table (200 locals).
+local ZkState = { FERRY = 11000, FIREZONE = 10283, STOP_FIREZONE = 10284,
+  ROUTES = 32, POINTS = 64, ZONES = 32, NEWTONS = 64, LANDINGS = 32, failed = {} }
+
+function ZkState.widget(name)
+  return widgetHandler.FindWidget and widgetHandler:FindWidget(name) or nil
+end
+
+-- Upvalues of DrawWorld by name; nil without the widget. The widget handler of Zero-K replaces each call-in by a
+-- wrapper which holds the widget's own function as the upvalue "func".
+function ZkState.locals(name)
+  local widget = ZkState.widget(name)
+  if not (widget and widget.DrawWorld and debug and debug.getupvalue) then return nil end
+  local function upvalues(func)
+    local values = {}
+    for i = 1, 60 do
+      local key, value = debug.getupvalue(func, i)
+      if not key then break end
+      values[key] = value
+    end
+    return values
+  end
+  local values = upvalues(widget.DrawWorld)
+  if values.funcName and type(values.func) == "function" then return upvalues(values.func) end
+  return values
+end
+
+function ZkState.spot(x, z) return jsonList({ jsonNum(x), jsonNum(z) }) end
+
+function ZkState.path(route)
+  local list = { ZkState.spot(route.start.x, route.start.z) }
+  for i = 1, math.min(route.pointcount, ZkState.POINTS) do
+    list[#list + 1] = ZkState.spot(route.points[i].x, route.points[i].z)
+  end
+  if route.finish then list[#list + 1] = ZkState.spot(route.finish.x, route.finish.z) end
+  return jsonList(list)
+end
+
+-- game.ferry: finished routes, the route being placed and the point being moved; nil without any.
+function ZkState.ferry()
+  local v = ZkState.locals("Ferry Points")
+  if not (v and v.ferryRoutes) then return nil end
+  local routes, fields = {}, {}
+  for i = 1, math.min(v.ferryRoutes.count, ZkState.ROUTES) do
+    local route = v.ferryRoutes.route[i]
+    routes[i] = jsonObj({ field("path", ZkState.path(route)), field("transports", jsonNum(route.transportCount)) })
+  end
+  if #routes > 0 then fields[1] = field("routes", jsonList(routes)) end
+  if v.placedRoute then
+    fields[#fields + 1] = field("pending", jsonObj({ field("path", ZkState.path(v.placedRoute)) }))
+  end
+  if v.movingPoint and v.movingPointNeighbours then
+    local links = {}
+    for i = 1, 2 do
+      local p = v.movingPointNeighbours[i]
+      if p then links[#links + 1] = ZkState.spot(p.x, p.z) end
+    end
+    fields[#fields + 1] = field("moving", jsonObj({ field("links", jsonList(links)),
+      field("start", jsonBool(v.movingPoint.index == 0)) }))
+  end
+  if #fields == 0 then return nil end
+  return jsonObj(fields)
+end
+
+-- game.firezones: rectangles with their Newtons and the predicted landing points; nil without any.
+function ZkState.firezones()
+  local v = ZkState.locals("Newton Firezone")
+  if not v then return nil end
+  local zones, landings, ids, fields = {}, {}, {}, {}
+  for i = 1, math.min(v.groups and v.groups.count or 0, ZkState.ZONES) do
+    local group = v.groups.data[i]
+    local p, c, newtons = group.points, group.color, {}
+    for k = 1, math.min(group.newtons.count, ZkState.NEWTONS) do newtons[k] = jsonNum(group.newtons.data[k]) end
+    zones[i] = jsonObj({ field("rect", jsonList({ jsonNum(p.x), jsonNum(p.z), jsonNum(p.x2), jsonNum(p.z2) })),
+      field("color", jsonList({ jsonNum(math.min(c[1], 1)), jsonNum(math.min(c[2], 1)), jsonNum(math.min(c[3], 1)) })),
+      field("newtons", jsonList(newtons)) })
+  end
+  for unitID in pairs(v.victimLandingLocation or {}) do ids[#ids + 1] = unitID end
+  table.sort(ids) -- stable order: game is sent on change only
+  for i = 1, math.min(#ids, ZkState.LANDINGS) do
+    local p = v.victimLandingLocation[ids[i]]
+    -- A diverging prediction of the widget gives no finite point.
+    if p[1] == p[1] and p[3] == p[3] and math.abs(p[1]) < 1e6 and math.abs(p[3]) < 1e6 then
+      landings[#landings + 1] = ZkState.spot(math.floor(p[1]), math.floor(p[3]))
+    end
+  end
+  if #zones > 0 then fields[1] = field("zones", jsonList(zones)) end
+  if #landings > 0 then fields[#fields + 1] = field("landings", jsonList(landings)) end
+  if #fields == 0 then return nil end
+  return jsonObj(fields)
+end
+
+-- A change of the widgets' internals must not stop game messages: logged once, the field is left out.
+function ZkState.read(name)
+  local ok, result = pcall(ZkState[name])
+  if ok then return result end
+  if not ZkState.failed[name] then
+    ZkState.failed[name] = true
+    Spring.Echo("ZKG Bridge: " .. name .. " not readable: " .. tostring(result))
+  end
+  return nil
+end
+
+-- game on every change of phase, pause, speed, retreat zones, ferry routes, firezones or end of the match.
 local function updateGame()
   local now = phase()
   local speed, _, paused = Spring.GetGameSpeed()
   local start = now == "pregame" and startField or nil
   local havens = havenField()
-  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "", havens or "" }, "|")
+  local ferry, firezones = ZkState.read("ferry"), ZkState.read("firezones")
+  local key = table.concat({ now, tostring(paused), tostring(speed), tostring(winners ~= nil), start or "", havens or "",
+    ferry or "", firezones or "" }, "|")
   if key == lastGame then return end
   lastGame = key
   local fields = {
@@ -874,6 +981,8 @@ local function updateGame()
   }
   if start then fields[#fields + 1] = field("start", start) end
   if havens then fields[#fields + 1] = field("havens", havens) end
+  if ferry then fields[#fields + 1] = field("ferry", ferry) end
+  if firezones then fields[#fields + 1] = field("firezones", firezones) end
   if winners then
     local list, set = {}, {}
     for _, allyTeam in ipairs(winners) do
@@ -1836,11 +1945,30 @@ local REMOVED_STATE_FLAGS = {
   [CMD.MOVE_STATE] = "RemoveRoamState",
 }
 
+-- The right press with which "Ferry Points" discards the route being placed (widget:MousePress); true when done,
+-- false without the widget, nil on an error.
+function ZkState.discard()
+  local widget = ZkState.widget("Ferry Points")
+  if not (widget and widget.MousePress) then return false end
+  local ok, err = pcall(widget.MousePress, widget, 0, 0, 3)
+  if ok then return true end
+  Spring.Echo("ZKG Bridge: MousePress error: " .. tostring(err))
+  return nil
+end
+
+-- "Newton Firezone" handles its commands without claiming them.
+function ZkState.handles(cmdID, params)
+  return ZkState.widget("Newton Firezone") ~= nil and (cmdID == ZkState.STOP_FIREZONE
+    or cmdID == ZkState.FIREZONE and #params > 3 and params[4] ~= 0)
+end
+
 -- Wie ZK (GiveNotifyingOrder): erst alle Widgets fragen; selbst ausgeben nur, wenn keines
 -- den Befehl uebernimmt. Die Widgets lesen die Einheiten aus der Engine-Auswahl.
 -- Rueckgabe: uebernommen, Optionen fuer die eigene Ausgabe. nil bei einem Fehler: ein Widget kann
 -- dann schon befohlen haben, deshalb gibt die Bridge nicht selbst aus (keine Doppelwirkung).
 local function notifyWidgets(cmdID, params, coded)
+  -- "setferry" without params (only with "right", see handleCommand) is no command of the widget but its right press.
+  if cmdID == ZkState.FERRY and #params == 0 then return ZkState.discard(), coded end
   if not widgetHandler.CommandNotify then return false, coded end
   local options = commandOptions(coded)
   -- Allowed for this call only; the setting of the Zero-K menu stays.
@@ -1852,7 +1980,7 @@ local function notifyWidgets(cmdID, params, coded)
     Spring.Echo("ZKG Bridge: CommandNotify-Fehler: " .. tostring(taken))
     return nil
   end
-  return taken and true or false, options.coded
+  return (taken or ZkState.handles(cmdID, params)) and true or false, options.coded
 end
 
 -- ZK "Guard Remove" arms itself on a Shift key press and drops guard and patrol of the selected constructors at the
@@ -1995,6 +2123,14 @@ local function handleCommand(msg)
     end
   end
 
+  -- The ZK widgets read these params unchecked: a place (x, y, z), or the discarding right press without any;
+  -- a firezone is a rectangle (x1, y1, z1, x2, y2, z2).
+  if kind == "cmd" and msg.cmd == ZkState.FERRY and #cmdParams ~= 3 and not (#cmdParams == 0 and msg.right) then
+    return sendError("bad_param", "setferry: params [x, y, z], or none with right", id)
+  end
+  if kind == "cmd" and msg.cmd == ZkState.FIREZONE and #cmdParams ~= 6 then
+    return sendError("bad_param", "setfirezone: params [x1, y1, z1, x2, y2, z2]", id)
+  end
   if kind == "cmd" and msg.cmd == CMD_WANTED_SPEED then
     if #cmdParams > 1 then return sendError("bad_param", "WANTED_SPEED: hoechstens ein Wert", id) end
     return handleSpeed(id, msg, ids, cmdParams, myTeam)

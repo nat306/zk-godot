@@ -121,8 +121,8 @@ for _evidence, _rows in {
         "G0-135-2 G0-138-2 G0-139 G0-A-013 G0-A-028 G0-A-042 G0-A-045 G0-A-048 G0-A-059 G0-A-060 "
         "G0-A-061 G0-A-063 G0-A-064 G0-A-066 G0-A-068 G0-A-072 G0-A-073 G0-A-078 G0-Z-006 G0-Z-007",
     "Code: client/widgets/orders/widget.gd::_refresh":
-        "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-009 G0-A-011 G0-A-019 "
-        "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-053 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 G1-054 "
+        "G0-015 G0-017 G0-063 G0-088 G0-114-2 G0-115-2 G0-126-1 G0-130-1 G0-A-011 G0-A-019 "
+        "G0-A-022 G0-A-031 G0-A-039 G0-A-041 G0-A-053 G0-A-057 G0-A-058 G0-A-090 G0-A-091 G1-052 "
         "G1-089 G0-019 G0-072 G0-075 G0-130-2 G0-A-017 G1-083-1",
     "Code: bridge/recoil/zkg_bridge.lua::handleCommand":
         "G1-060 G1-062 G1-070",
@@ -209,6 +209,18 @@ for _evidence, _rows in {
         "G0-040",
     "Test: tests/test_engine_behaviour.py::test_new_order_aborts_teleport":
         "G0-084",
+    "Test: tests/test_engine_behaviour.py::test_client_firezone_set":
+        "G0-A-008 G1-054",
+    "Test: tests/test_engine_behaviour.py::test_client_firezone_removed":
+        "G0-A-009",
+    "Test: tests/test_engine_behaviour.py::test_client_ferry_route_placed":
+        "G0-A-010 G1-046",
+    "Test: tests/test_engine_behaviour.py::test_client_ferry_route_removed":
+        "G1-047",
+    "Test: tests/test_engine_behaviour.py::test_client_ferry_transport_assigned":
+        "G1-048",
+    "Test: tests/test_ferry_firezone.py::test_widgets":
+        "G1-050 G1-056 G1-059",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

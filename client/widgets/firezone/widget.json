@@ -1,0 +1,16 @@
+{
+	"id": "firezone",
+	"api": 1,
+	"platz": "firezone",
+	"ebene": 70,
+	"default": true,
+	"rechte": ["zustand", "absichten", "welt", "bilder"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "always_draw", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Falling Units", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/cmd_newton_firezone.lua"],
+		"version": "v1.14.10.3"
+	}
+}
