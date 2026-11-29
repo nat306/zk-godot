@@ -19,7 +19,7 @@ umask 077
 
 # --- feste Orte und gebundener Stand ---
 # MANIFEST_SUM: installierter Testaufbau (zk-godot c2b18a0). PAKET_SUM: Ordner "programm" (zk-godot 4c8e053e43b3cce20a70e3009e6db41e2a108ca8,
-# Protokoll v7), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
+# Protokoll v6), gebaut mit launcher/macos/paket.py. ENGINE_SUM: Liste engine.sha256 im Ordner "engine",
 # aus launcher/macos/paket.py.
 # CONTENT_SUM: SHA-256 of content.json beside this file (launcher/content.json of the commit of this file).
 SHARE=/usr/local/share/zkg-gui
