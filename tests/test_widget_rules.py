@@ -624,13 +624,13 @@ class Checker:
                 mirror.append(name)
         # Who reaches the automatic orders: every mention of these names counts, also a string (Avoid.guarded).
         for target, callers in AUTOMATIC_CALLERS.items():
-            for m in re.finditer(r"\b%s\b" % target, code):
+            for m in re.finditer(AUTOMATIC_MENTIONS.get(target, r"\b%s\b" % re.escape(target)), code):
                 inside = [(n, a) for n, a, b in blocks if a <= m.start() < b]
                 name, start = inside[0] if inside else (None, 0)
-                if name == "Avoid." + target and "\n" not in code[start:m.start()]:
+                if name is not None and name.endswith(target) and "\n" not in code[start:m.start()]:
                     continue  # the head of its own definition
                 if name not in callers:
-                    self.add("W12", path, "only %s may use Avoid.%s, not %s" % (
+                    self.add("W12", path, "only %s may use %s, not %s" % (
                         ", ".join(callers), target, name or "code outside a function"), line_of(code, m.start()))
         for m in re.finditer(r"\bGiveOrder\w*\s*\(", code):
             name, block = next(((n, (a, b)) for n, a, b in blocks if a <= m.start() < b), (None, None))
@@ -663,9 +663,19 @@ AUTOMATIC = {
     "Avoid.insertMove": (r"CMD\.INSERT\s*,\s*\{\s*0\s*,\s*CMD\.MOVE\s*,\s*CMD\.OPT_INTERNAL\s*,",
                          "CMD.INSERT of an internal CMD.MOVE at the front"),
     "Avoid.removeMove": (r"CMD\.REMOVE\s*,", "CMD.REMOVE"),
+    # ZKG-188, both as the original Zero-K widgets give them, past CommandNotify: the building starter removes the
+    # order of a started construction, the build height gives the terraform order of the player's build click.
+    "ZkState.removeStarted": (r"CMD\.REMOVE\s*,", "CMD.REMOVE"),
+    "ZkState.terraform": (r"ZkState\.CMD_TERRAFORM\s*,", "the terraform order of the game rules"),
 }
 # Name of an automatic order function -> the only functions which may mention it.
-AUTOMATIC_CALLERS = {"insertMove": ("Avoid.steer",), "removeMove": ("Avoid.steer", "Avoid.takeBack")}
+AUTOMATIC_CALLERS = {"insertMove": ("Avoid.steer",), "removeMove": ("Avoid.steer", "Avoid.takeBack"),
+                     "removeStarted": ("widget:GameFrame",), "ZkState.terraform": ("handleCommand",)}
+# "terraform" is also an ordinary word (messages of the bridge): only a field access on any name (ZkState.terraform,
+# an alias of ZkState) or a string of exactly that name (ZkState["terraform"], ZkState.guarded("terraform")) counts.
+# A computed name ("terra" .. "form") is beyond this text check.
+AUTOMATIC_MENTIONS = {"ZkState.terraform":
+                      r"""(?<!\.)[.:]\s*terraform\b|(["'])terraform\1|\[(=*)\[terraform\]\2\]"""}
 
 
 def check(root):
@@ -752,6 +762,21 @@ def automatic(old, new):
 def helper(old, new):
     assert HELPER_BRIDGE.count(old) == 1, old
     return {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE.replace(old, new)}
+
+
+TERRAFORM_BRIDGE = HELPER_BRIDGE + """function ZkState.terraform(u, params)
+\tSpring.GiveOrderToUnit(u, ZkState.CMD_TERRAFORM, params, 0)
+end
+local function handleCommand(msg)
+\tlocal ok = pcall(ZkState.terraform, msg.units[1], {})
+\tif not ok then Spring.Echo("terraform error: ") end
+end
+"""
+
+
+def terraform_caller(line):
+    """A further function which reaches the terraform order."""
+    return {"bridge/recoil/zkg_bridge.lua": TERRAFORM_BRIDGE + "function widget:UnitTaken(u)\n\t%s\nend\n" % line}
 
 
 GOOD_TREE = {
@@ -909,11 +934,16 @@ BAD = [
     ("W12", helper("local function handle(msg)\n" + MIRROR_CALL,
                    "local function restore(msg)\n" + MIRROR_CALL + "end\nlocal function handle(msg)\n"
                    "\trestore(msg)\n")),
-]
+] + [("W12", terraform_caller(line)) for line in (
+    "ZkState.terraform(u, {})", 'ZkState.guarded("terraform", u, {})', "ZkState.guarded('terraform', u, {})",
+    'ZkState["terraform"](u, {})', "ZkState['terraform'](u, {})", "ZkState[ [[terraform]] ](u, {})",
+    "ZkState[ [==[terraform]==] ](u, {})", "local state = ZkState state . terraform(u, {})")]
 
 # Erlaubte Faelle, die keinen Befund geben duerfen.
 ALLOWED = [
     {}, {"bridge/recoil/zkg_bridge.lua": HELPER_BRIDGE}, {"bridge/recoil/zkg_bridge.lua": AUTO_BRIDGE}, second(), key_clash(platz="economy"), manifest(default="an"),
+    {"bridge/recoil/zkg_bridge.lua": TERRAFORM_BRIDGE},
+    terraform_caller('Spring.Echo("terraform widgets missing", WG.Terraform_GetNextTag)'),
     manifest(tasten={"economy.toggle": {"taste": ["e", "r"], "kontext": "fokus"}}),
     {"client/widgets/host/host.gd": 'const SLOTS := {"economy": {"anker": "oben"}}\n'},
     {"client/widgets/host/host.gd": "extends Node\n", "client/widgets/host/plaetze.json": '["economy"]'},

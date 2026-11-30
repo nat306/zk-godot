@@ -76,7 +76,12 @@ const SETTINGS := [
 	{"schluessel": "leeway_time", "typ": "zahl", "standard": 0.15, "bereich": [0.0, 1.0, 0.01]},
 	{"schluessel": "leeway_distance", "typ": "zahl", "standard": 150.0, "bereich": [0.0, 1000.0, 1.0]},
 	# ZK gui_group_recall_fix.lua "Shift Adds To Group".
-	{"schluessel": "shift_adds", "typ": "bool", "standard": false}
+	{"schluessel": "shift_adds", "typ": "bool", "standard": false},
+	# ZK gui_persistent_build_height.lua "enterSetHeightWithB" and "altMouseToSetHeight".
+	{"schluessel": "enterSetHeightWithB", "typ": "bool", "standard": true},
+	{"schluessel": "altMouseToSetHeight", "typ": "bool", "standard": true},
+	# ZK init_autofirstbuildfacing.lua (a widget which is on by default).
+	{"schluessel": "auto_first_facing", "typ": "bool", "standard": true}
 ]
 const SCROLL_SPEED := 25.0  # ZK camera_smooth_move.lua: elmos per second and pixel from the anchor
 const CIRCLE_PX := 25.0  # ZK "circleDragThreshold": mehr Mausweg zieht einen Kreis (breite Bilder doppelt)
@@ -124,6 +129,7 @@ var scroll_anchor := Vector2.ZERO
 var interface_hidden := false  # widgets/hud_hide
 var confined := false          # pointer confined to the window (widgets/menu)
 var hud: Node = null           # of add_box()
+var first_facing_done := false  # the automatic facing of the first building happens once per match
 
 func setup(world: WorldState, world_view: WorldView, command_source: Commands) -> void:
 	state = world
@@ -131,13 +137,18 @@ func setup(world: WorldState, world_view: WorldView, command_source: Commands) -
 	commands = command_source
 	commands.setting = option
 	placement = Placement.new(state)
+	placement.option = option
+	placement.ground = view.ground
 	state.map_changed.connect(reset)
 	state.selection_changed.connect(_on_selection)
 	state.game_changed.connect(_on_game)
 	if keys != null:
 		# ZK-Standard (zk_keys.lua).
 		for entry in [["buildspacing_inc", ["Any+Z"], "platzierung"], ["buildspacing_dec", ["Any+X"], "platzierung"],
-				["reclaim", ["E"], "global"]]:
+				["reclaim", ["E"], "global"],
+				# ZK gui_persistent_build_height.lua (B, C, V) and unit_building_starter.lua (Q held).
+				["buildheight_toggle", ["Any+B"], "platzierung"], ["buildheight_inc", ["Any+C"], "platzierung"],
+				["buildheight_dec", ["Any+V"], "platzierung"], ["buildstarter", ["Any+Q", "Shift+Q"], "platzierung"]]:
 			_define(entry[0], entry[1], entry[2], entry[2] == "global")
 		for action in Selection.FILTER_KEYS:
 			_define(action, [Selection.FILTER_KEYS[action][0]] if Selection.FILTER_KEYS[action][0] != "" else [])
@@ -180,6 +191,7 @@ func add_box(layer: Node) -> void:
 
 func reset() -> void:
 	follow_start = true
+	first_facing_done = false
 	end_scroll()
 
 # ---- Pre-selection, middle button scrolling, hidden interface
@@ -371,8 +383,37 @@ func start_build(def: String) -> void:
 	cancel_drag()
 	order = ""
 	placement.start(def)
+	_face_centre()
 	_aim(mouse)
 	mode_changed.emit()
+
+# ZK init_autofirstbuildfacing.lua: the first building of a match faces the map centre, seen from the middle of
+# the own units, else from the start position, else from the pointer.
+func _face_centre() -> void:
+	if first_facing_done or state.spectator:
+		return
+	first_facing_done = true
+	if not option("auto_first_facing"):
+		return
+	var from := Vector2.ZERO
+	var own := state.own_units()
+	for id in own:
+		var at := state.position_of(id)
+		from += Vector2(at.x, at.z)
+	if not own.is_empty():
+		from /= own.size()
+	elif state.start_box.chosen != null and state.start_box.chosen.x > 0:
+		from = state.start_box.chosen
+	else:
+		var hit = _ground(mouse)
+		if hit == null:
+			return
+		from = Vector2(hit.x, hit.z)
+	var size := state.map_size
+	if absf(size.x - 2.0 * from.x) > absf(size.y - 2.0 * from.y):
+		placement.facing = 3 if 2.0 * from.x > size.x else 1
+	else:
+		placement.facing = 2 if 2.0 * from.y > size.y else 0
 
 # ---- Ereignisse
 
@@ -382,6 +423,11 @@ func _process(delta: float) -> void:
 		view.camera.approach(state.position_of(own[0]))
 		follow_start = false
 	_move_camera(delta)
+	if keys != null:  # without the setting the key B stays with the build menu
+		if option("enterSetHeightWithB"):
+			keys.off.erase("buildheight_toggle")
+		else:
+			keys.off["buildheight_toggle"] = true
 	if placement.active():
 		_aim(mouse)  # Kamera oder Gebaeude koennen sich aendern
 	var row := _row()
@@ -450,6 +496,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				if event.pressed:
 					_right(event)
 			MOUSE_BUTTON_MIDDLE:
+				if event.pressed and event.alt_pressed and placement.active() and option("altMouseToSetHeight"):
+					placement.toggle_height()  # ZK: Alt+middle button switches the height mode
+					return
 				# During a box or line the pointer must not jump: the button drags the map instead.
 				if middle_scroll and event.pressed and not pressed and drag.is_empty():
 					_start_scroll(event.position)
@@ -490,6 +539,12 @@ func _key(action: String, event: InputEventKey) -> void:
 			placement.rotate(1)
 		"buildfacing_dec":
 			placement.rotate(-1)
+		"buildheight_toggle":
+			placement.toggle_height()
+		"buildheight_inc":
+			placement.change_height(1)
+		"buildheight_dec":
+			placement.change_height(-1)
 		"buildspacing_inc":
 			placement.change_spacing(1)
 		"buildspacing_dec":
@@ -535,7 +590,8 @@ func _key(action: String, event: InputEventKey) -> void:
 
 func _left(event: InputEventMouseButton) -> void:
 	if placement.active():
-		if placement.lines() and state.can_command():
+		_aim(event.position)
+		if placement.lines() and state.can_command() and not placement.forces_height():
 			_start_drag(event, "build", false)
 		else:
 			_place(event.position, event.shift_pressed, _meta(event))
@@ -608,7 +664,9 @@ func meta_held() -> bool:
 
 # Mausrad: Zoom; beim Bauen mit Shift der Bauabstand (ZK "Persistent Build Spacing").
 func _wheel(direction: int, strength: float, event: InputEventMouseButton) -> void:
-	if placement.active() and event.shift_pressed:
+	if placement.active() and event.alt_pressed and option("altMouseToSetHeight"):
+		placement.wheel_height(direction)
+	elif placement.active() and event.shift_pressed:
 		placement.change_spacing(direction)
 	else:
 		_zoom(pow(ZOOM_STEP, -direction * strength), event.position)
@@ -1017,7 +1075,7 @@ func _place_row(row: Array, meta: bool) -> void:
 		return
 	for spot in row:
 		if spot["valid"]:
-			commands.build(placement.def, spot["position"], placement.facing, true)
+			commands.build(placement.def, spot["position"], placement.facing, true, _starter())
 
 func _no_front_build() -> void:
 	print("Vorn einreihen beim Bauen: im Protokoll nicht moeglich, nichts gesendet")
@@ -1131,8 +1189,16 @@ func place_at(point, keep: bool, meta := false) -> void:
 		return
 	if meta:
 		_no_front_build()
-	elif commands.build(placement.def, placement.position, placement.facing, keep) != "" and not keep:
-		cancel_mode()
+	else:
+		var extra := _starter()
+		if placement.height_mode():
+			extra["height"] = placement.height
+		if commands.build(placement.def, placement.position, placement.facing, keep, extra) != "" and not keep:
+			cancel_mode()
+
+# ZK unit_building_starter.lua: while its key is held, constructions are only started.
+func _starter() -> Dictionary:
+	return {"start_only": true} if keys != null and keys.held("buildstarter", "platzierung") else {}
 
 func _aim(at: Vector2) -> void:
 	placement.aim(_ground(at))

@@ -105,5 +105,113 @@ io.write("OK")
     def test_missile_silo_range(self):
         self.part("silo")
 
+    def test_build_height(self):
+        self.part("height")
+
+    def test_building_starter_key(self):
+        self.part("starter")
+
+    def test_first_build_facing(self):
+        self.part("facing")
+
+    def helpers(self, script):
+        """The build helper functions of the bridge with plain Lua 5.1 and a stubbed engine."""
+        source = bridge_source("ZkState.CMD_LEVEL, ", "WG.CommandInsert(-def.id, { x, ground, z, facing }, options, 1)\nend\n")
+        stub = """
+local ZkState = { failed = {} }
+local orders, inserts, health, units, current, built = {}, {}, {}, {}, {}, {}
+local groundHeight, buildTest = 100, 2
+local CMD = { REMOVE = 2, OPT_SHIFT = 32 }
+local WG = { Terraform_GetNextTag = function() return 7 end,
+  CommandInsert = function(cmd, params, options, seq) inserts[#inserts + 1] = { cmd, params, options, seq } end }
+local Spring = {
+  GetMyTeamID = function() return 0 end,
+  GetUnitTeam = function() return 0 end,
+  GetUnitPosition = function(id) return built[id][1], 0, built[id][2] end,
+  GetUnitHealth = function(id) return health[id] end,
+  GetTeamUnits = function() return units end,
+  GetUnitCurrentCommand = function(id) local c = current[id] if c then return c[1], 0, c[2], c[3], 0, c[4] end end,
+  GiveOrderToUnit = function(id, cmd, params, options) orders[#orders + 1] = { id, cmd, params, options } end,
+  GetGroundHeight = function() return groundHeight end,
+  TestBuildOrder = function() return buildTest end,
+}
+"""
+        self.assertEqual(self.lua(stub + source + script + '\nio.write("OK")'), "OK")
+
+    def test_bridge_building_starter(self):
+        """unit_building_starter.lua: CommandNotify, UnitCreated, GameFrame, UnitFinished."""
+        self.helpers("""
+units = { 1, 2, 3 }
+current = { [1] = { -9, 11, 1000, 2000 }, [2] = { -9, 12, 1015, 1985 }, [3] = { -9, 13, 1016, 2000 } }
+ZkState.noteBuild(1000, 2000, true)
+ZkState.noteBuild(3000, 2000, true)
+ZkState.noteBuild(3000, 2000, nil) -- the same spot without the key is forgotten
+assert(#ZkState.starts == 1)
+built[50] = { 1000, 2000 }
+ZkState.unitCreated(50, 1) -- another team
+assert(#ZkState.started == 0)
+built[51] = { 1016, 2000 }
+ZkState.unitCreated(51, 0) -- 16 elmos away is another spot
+assert(#ZkState.started == 0)
+ZkState.dropStarted() -- nothing has appeared there yet
+assert(#ZkState.starts == 1)
+ZkState.unitCreated(50, 0)
+assert(#ZkState.started == 1)
+health[50] = 3
+ZkState.removeStarted(1)
+assert(#orders == 0 and #ZkState.started == 1, "health 3 is not enough")
+health[50] = 4
+ZkState.removeStarted(2)
+assert(#orders == 0, "odd frames only")
+ZkState.removeStarted(3)
+assert(#orders == 2 and orders[1][1] == 1 and orders[1][2] == CMD.REMOVE and orders[1][3][1] == 11)
+assert(orders[2][1] == 2 and orders[2][3][1] == 12)
+assert(#ZkState.started == 0)
+ZkState.dropStarted()
+assert(#ZkState.starts == 0)
+""")
+
+    def test_bridge_build_height(self):
+        """gui_persistent_build_height.lua: MousePress decision and SendCommand."""
+        self.helpers("""
+local def = { id = 9, xsize = 6, zsize = 10, customParams = {}, maxWaterDepth = 20 }
+assert(ZkState.buildLevel(def, 0, 0, 0, 0) == nil, "height 0 on buildable ground: plain order")
+buildTest = 1
+assert(ZkState.buildLevel(def, 0, 0, 0, 0) == 100)
+buildTest = 2
+assert(ZkState.buildLevel(def, 0, 0, 0, 40) == 140)
+assert(ZkState.buildLevel(def, 0, 0, 0, -200) == -20, "limited to the water depth")
+local pad = { id = 8, xsize = 4, zsize = 4, customParams = {}, floatOnWater = true }
+groundHeight = -50
+assert(ZkState.buildLevel(pad, 0, 0, 0, 0) == 2)
+assert(ZkState.buildLevel(pad, 0, 0, 0, 40) == 40, "from the water surface")
+local mex = { id = 7, xsize = 6, zsize = 6, customParams = { metal_extractor_mult = "1" }, maxWaterDepth = 5000 }
+assert(ZkState.buildLevel(mex, 0, 0, 0, 0) == nil)
+buildTest = 1
+assert(ZkState.buildLevel(mex, 0, 0, 0, 0) == 2)
+assert(ZkState.buildLevel(mex, 0, 0, 0, 40) == 40)
+groundHeight = 100
+assert(ZkState.buildLevel(mex, 0, 0, 0, 40) == 140)
+ZkState.terraform(def, 1000, 2000, 1, 140, { 5, 6 }, false)
+assert(#orders == 1 and orders[1][1] == 5 and orders[1][2] == 39801)
+local p = orders[1][3]
+local want = { 1, 0, 1000, 2000, 7, 1, 140, 5, 2, 0,
+  1039.9, 2023.9, 1039.9, 1976.1, 960.1, 1976.1, 960.1, 2023.9, 1039.9, 2023.9, 5, 6 }
+assert(#p == #want, #p)
+for i = 1, #want do assert(math.abs(p[i] - want[i]) < 1e-6, i .. ": " .. p[i]) end
+assert(#inserts == 2 and inserts[1][1] == 39736 and inserts[1][2][4] == 7 and inserts[1][4] == nil)
+assert(inserts[2][1] == -9 and inserts[2][2][2] == 100 and inserts[2][2][4] == 1 and inserts[2][4] == 1)
+assert(not inserts[1][3].shift and inserts[1][3].coded == 0)
+ZkState.terraform(def, 1000, 2000, 0, 140, { 5 }, true)
+assert(inserts[3][3].shift == true and inserts[3][3].coded == CMD.OPT_SHIFT)
+""")
+
+    def test_bridge_wiring(self):
+        """The whole bridge with plain Lua 5.1 (tests/build_bridge.lua): build commands through handleCommand, then
+        the widget call-ins UnitCreated, GameFrame, UnitFinished and UnitDestroyed."""
+        with open(os.path.join(ROOT, "tests", "build_bridge.lua"), encoding="utf-8") as f:
+            script = "arg = { %s }\n" % json.dumps(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua")) + f.read()
+        self.assertIn("BUILD OK:", self.lua(script))
+
 if __name__ == "__main__":
     unittest.main()

@@ -35,6 +35,7 @@ func _run() -> void:
 	if failed:
 		return
 	await _frames(10)
+	controls.first_facing_done = true  # buildings start with facing 0 here; the automatic first facing: build_helpers_run.gd
 	DirAccess.remove_absolute(SPACING_FILE)
 	controls.placement.spacing_path = SPACING_FILE
 	var stored := ConfigFile.new()  # die Bauzeilen unten rechnen mit Abstand 4 (Katalog: Solar 0)

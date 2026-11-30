@@ -19,6 +19,15 @@ var valid := false
 var has_position := false
 var spacing_path := "user://build_spacing.cfg"
 var _spacings: ConfigFile = null  # gemerkter Bauabstand je Gebaeudetyp, beim ersten Zugriff gelesen
+# Build height as ZK gui_persistent_build_height.lua: steps and default in elmos, remembered per building type.
+const HEIGHT_STEP := 20
+const DEFAULT_HEIGHT := 40
+var height := DEFAULT_HEIGHT  # of the selected building
+var height_toggled := false   # switched on with the toggle key or Alt
+var option := Callable()      # settings of input/controls.gd
+var ground := Callable()      # point -> point on the terrain (view/world_view.gd)
+var height_path := "user://build_height.cfg"
+var _heights: ConfigFile = null
 
 func _init(world: WorldState) -> void:
 	state = world
@@ -30,15 +39,81 @@ func start(defid: String) -> void:
 	def = defid
 	has_position = false
 	valid = false
+	_load_height()
 
 func cancel() -> void:
 	def = ""
 	has_position = false
+	height_toggled = false  # ZK: leaving the build command ends the height mode
 
 func rotate(step: int) -> void:
 	facing = posmod(facing + step, 4)
 	if has_position:
-		valid = _free(position, _taken(_rect(position)))
+		valid = _judge(position)
+
+# ---- Build height (ZK gui_persistent_build_height.lua)
+
+# Is the height mode on? With the setting "enterSetHeightWithB" off it always is while placing.
+func height_mode() -> bool:
+	return active() and (height_toggled or not _option("enterSetHeightWithB", true))
+
+func toggle_height() -> void:
+	if active():
+		height_toggled = not height_toggled
+		_load_height()
+
+# Raise (1) or lower (-1) while the mode is on; otherwise the key does nothing.
+func change_height(step: int) -> void:
+	if not height_mode():
+		return
+	height += step * HEIGHT_STEP
+	if _heights == null:
+		_heights = Store.read(height_path)
+	_heights.set_value("height", def, height)
+	var err := Store.write(_heights, height_path)
+	if err != OK:
+		push_warning("Build height not saved: %s" % error_string(err))
+
+# Alt+wheel: the first notch only switches the mode on, as ZK reloads the remembered height then.
+func wheel_height(step: int) -> void:
+	if not active():
+		return
+	var was := height_mode()
+	height_toggled = true
+	if was:
+		change_height(step)
+	else:
+		_load_height()
+
+# Over water and the building can float: the height counts from the water surface.
+func floating() -> bool:
+	return has_position and state.catalog.info(def).get("floats", false) and ground.is_valid() \
+		and ground.call(position).y < 0.0
+
+# Must this click terraform whatever the ground is like (ZK MousePress)? Then there are no rows. With height 0
+# on solid ground the bridge decides by the engine's build test.
+func forces_height() -> bool:
+	return height_mode() and (height != 0 or floating())
+
+# Height at which the building would stand, for the preview. The bridge also applies the water depth limit.
+func level() -> float:
+	var base: float = ground.call(position).y if ground.is_valid() else position.y
+	if floating():
+		return 2.0 if height == 0 else float(height)
+	return base + height
+
+func _load_height() -> void:
+	if _heights == null:
+		_heights = Store.read(height_path)
+	var value = _heights.get_value("height", def, DEFAULT_HEIGHT)
+	height = int(value) if value is int or value is float else DEFAULT_HEIGHT
+
+func _option(key: String, fallback: bool) -> bool:
+	return option.call(key) if option.is_valid() else fallback
+
+# In height mode only the map border counts: terraforming makes the ground buildable.
+func _judge(at: Vector3) -> bool:
+	return _free(at, {} if height_mode() else _taken(_rect(at)))
 
 # Seiten des Fussabdrucks; bei facing 1 und 3 vertauscht.
 func size_of(defid: String, turn: int) -> Vector2:
@@ -56,15 +131,23 @@ func aim(point) -> void:
 		for s in state.catalog.spots:
 			if Vector2(s.x - p.x, s.z - p.z).length() < Vector2(best.x - p.x, best.z - p.z).length():
 				best = s
-		if Vector2(best.x - p.x, best.z - p.z).length() <= SPOT_RADIUS:
+		# ZK height mode snaps an extractor to the closest spot at any distance.
+		if height_mode() or Vector2(best.x - p.x, best.z - p.z).length() <= SPOT_RADIUS:
 			position = Vector3(best.x, best.y, best.z)
-			valid = _free(position, _taken(_rect(position)))
+			valid = _judge(position)
 		else:
 			position = p
 			valid = false  # Extraktor nur auf einem Metallpunkt
 		return
-	position = Vector3(snappedf(p.x, GRID), p.y, snappedf(p.z, GRID))
-	valid = _free(position, _taken(_rect(position)))
+	if height_mode():
+		# ZK widget:Update: buildings with an odd number of 16 elmo squares stand half a square off the grid.
+		var size := size_of(def, facing)
+		var odd := Vector2(fmod(size.x / GRID, 2.0), fmod(size.y / GRID, 2.0)) * 8.0
+		position = Vector3(floorf((p.x + 8.0 - odd.x) / GRID) * GRID + odd.x, p.y,
+			floorf((p.z + 8.0 - odd.y) / GRID) * GRID + odd.y)
+	else:
+		position = Vector3(snappedf(p.x, GRID), p.y, snappedf(p.z, GRID))
+	valid = _judge(position)
 
 # Extraktoren stehen auf Metallpunkten und werden einzeln gesetzt.
 func lines() -> bool:

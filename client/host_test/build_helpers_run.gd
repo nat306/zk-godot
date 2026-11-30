@@ -238,3 +238,193 @@ func _part_antinuke() -> void:
 	placement.start("staticantinuke")
 	reach.update_cursor("", null, placement, false)
 	_check(reach.rings["intercept"].size() == 2, "placing an antinuke shows the allied coverage")
+
+# ---- Build helpers while placing (ZKG-188). Expectations follow the Zero-K widgets gui_persistent_build_height.lua,
+# unit_building_starter.lua and init_autofirstbuildfacing.lua (v1.14.10.3).
+
+var sent: Array = []
+
+func _builder_scene(units: Array) -> void:
+	main.commands.send = func(msg):
+		sent.append(msg)
+		return true
+	_types({"con": _type({"builder": true, "build_options": ["solar", "odd", "pad", "staticmex"]}, true),
+		"solar": _type({"footprint": [64, 64]}), "odd": _type({"footprint": [48, 80]}),
+		"pad": _type({"footprint": [64, 64], "floats": true}),
+		"staticmex": _type({"footprint": [48, 48], "extractor": true})})
+	_send("snapshot", {"frame": 10, "units": units})
+	main.state.selected = units.map(func(u): return int(u["id"]))
+	main.state.selection_changed.emit()
+	await _frames()
+
+# A real key press or release, so that held keys are seen as well.
+func _key_event(code: Key, down: bool, shift := false) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.shift_pressed = shift
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+	await _frames()
+
+func _tap(code: Key) -> void:
+	await _key_event(code, true)
+	await _key_event(code, false)
+
+func _wheel_event(button: MouseButton, alt := true) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = button
+	e.alt_pressed = alt
+	e.pressed = true
+	e.factor = 1.0
+	e.position = Vector2(640, 360)
+	root.push_input(e, true)
+	await _frames()
+
+# Place at a ground point; the build messages this sent.
+func _build_at(point: Vector3, keep := true) -> Array:
+	var from := sent.size()
+	main.controls.place_at(point, keep)
+	for i in 20:
+		if main.commands.outbox.is_empty():
+			break
+		main.commands.pump()
+		await process_frame
+	return sent.slice(from).filter(func(m): return m["msg"] == "command" and m["type"] == "build")
+
+func _part_height() -> void:
+	await _builder_scene([_unit(1, "con", 1000, 4000)])
+	var controls: Node = main.controls
+	var placement: RefCounted = controls.placement
+	var point := Vector3(3003, 0, 3005)
+	controls.start_build("solar")
+	_check(not placement.height_mode() and placement.height == 40, "off at first, default height 40")
+	await _tap(KEY_C)
+	_check(placement.height == 40 and placement.active(), "raise does nothing while the mode is off")
+	var got: Array = await _build_at(point)
+	_check(got.size() == 1 and not got[0].has("height") and not got[0].has("start_only"), "plain order: %s" % [got])
+	await _tap(KEY_B)
+	_check(placement.height_mode() and placement.active(), "B switches the height mode on")
+	await _tap(KEY_C)
+	await _tap(KEY_C)
+	await _tap(KEY_V)
+	_check(placement.height == 60, "steps of 20: %d" % placement.height)
+	got = await _build_at(point)
+	_check(got.size() == 1 and int(got[0].get("height", -1)) == 60, "the order carries the height: %s" % [got])
+	_check(placement.forces_height(), "a height other than 0 terraforms, no row")
+	for i in 3:
+		await _tap(KEY_V)
+	got = await _build_at(point)
+	_check(placement.height == 0 and not placement.forces_height() and got.size() == 1
+		and int(got[0].get("height", -1)) == 0, "height 0 is sent, the engine test decides: %s" % [got])
+	await _tap(KEY_V)
+	controls.start_build("odd")
+	_check(placement.height_mode() and placement.height == 40, "another building: own height, mode stays")
+	placement.aim(point)
+	# 48 x 80 elmos: 3 and 5 squares of 16, both odd: floor((p + 8 - 8) / 16) * 16 + 8.
+	_check(placement.position.x == 3000.0 and placement.position.z == 3000.0, "odd footprint: %s" % [placement.position])
+	placement.rotate(1)
+	controls.start_build("solar")
+	_check(placement.height == -20, "height remembered per building: %d" % placement.height)
+	placement.aim(point)
+	_check(placement.position.x == 3008.0 and placement.position.z == 3008.0, "even footprint: %s" % [placement.position])
+	await _tap(KEY_B)
+	_check(not placement.height_mode(), "B switches it off again")
+	var zoom: float = main.view.camera.distance_goal
+	await _wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	_check(placement.height_mode() and placement.height == -20, "first notch only switches on: %d" % placement.height)
+	await _wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	_check(placement.height == 0, "Alt+wheel raises: %d" % placement.height)
+	await _wheel_event(MOUSE_BUTTON_WHEEL_DOWN)
+	_check(placement.height == -20, "Alt+wheel lowers: %d" % placement.height)
+	_check(main.view.camera.distance_goal == zoom, "no zoom meanwhile")
+	await _wheel_event(MOUSE_BUTTON_MIDDLE)
+	_check(not placement.height_mode(), "Alt+middle button switches")
+	await _wheel_event(MOUSE_BUTTON_MIDDLE)
+	_check(placement.height_mode(), "and back")
+	controls.cancel_mode()
+	controls.start_build("solar")
+	_check(not placement.height_mode(), "leaving the build command ends the mode")
+	# Extractor: in height mode the closest spot at any distance.
+	_send("mex_spots", {"spots": [[5000, 0, 5000, 2]]})
+	controls.start_build("staticmex")
+	placement.aim(point)
+	_check(not placement.valid, "extractor away from spots is not placed")
+	await _tap(KEY_B)
+	placement.aim(point)
+	_check(placement.valid and placement.position.x == 5000.0, "height mode snaps to it: %s" % [placement.position])
+	# Floating building over water: height counts from the surface, 0 becomes 2.
+	placement.ground = func(p): return Vector3(p.x, -30.0, p.z)
+	controls.start_build("pad")
+	placement.aim(point)
+	placement.height = 0
+	_check(placement.floating() and placement.level() == 2.0 and placement.forces_height(), "floating level")
+	controls.start_build("solar")
+	placement.aim(point)
+	placement.height = 40
+	_check(placement.level() == 10.0, "ground plus height: %s" % [placement.level()])
+	controls.cancel_mode()
+	# ZK option "enterSetHeightWithB" off: always in height mode, B stays with the build menu.
+	_check(controls.settings.set_value(controls.SETTINGS_ID, "enterSetHeightWithB", false) == "", "set option")
+	_check(controls.settings.set_value(controls.SETTINGS_ID, "altMouseToSetHeight", false) == "", "set option")
+	await _frames()
+	controls.start_build("solar")
+	_check(placement.height_mode() and main.host.keys.off.has("buildheight_toggle"), "always on, B released")
+	var before: int = placement.height
+	await _wheel_event(MOUSE_BUTTON_WHEEL_UP)
+	_check(placement.height == before, "Alt+wheel off by option")
+	controls.settings.reset(controls.SETTINGS_ID, "enterSetHeightWithB")
+	controls.settings.reset(controls.SETTINGS_ID, "altMouseToSetHeight")
+
+func _part_starter() -> void:
+	await _builder_scene([_unit(1, "con", 1000, 4000)])
+	var controls: Node = main.controls
+	var spots: Array = range(5).map(func(i): return Vector3(2000 + 256 * i, 0, 3008))  # a queued site is taken
+	controls.start_build("solar")
+	var got: Array = await _build_at(spots[0])
+	_check(got.size() == 1 and not got[0].has("start_only"), "without Q: %s" % [got])
+	for shift in [false, true]:
+		await _key_event(KEY_SHIFT, shift, shift)
+		await _key_event(KEY_Q, true, shift)
+		got = await _build_at(spots[2 if shift else 1])
+		_check(got.size() == 1 and got[0].get("start_only") == true, "Q held, shift %s: %s" % [shift, got])
+		_check(controls.placement.active() and main.state.selected == [1], "Q changes nothing else")
+		await _key_event(KEY_Q, false, shift)
+	await _key_event(KEY_SHIFT, false)
+	got = await _build_at(spots[3])
+	_check(got.size() == 1 and not got[0].has("start_only"), "released: %s" % [got])
+	await _tap(KEY_B)
+	await _key_event(KEY_Q, true)
+	got = await _build_at(spots[4])
+	_check(got.size() == 1 and got[0].get("start_only") == true and got[0].has("height"), "with height: %s" % [got])
+	await _key_event(KEY_Q, false)
+
+# init_autofirstbuildfacing.lua l.70-86 on an 8192 x 8192 map: 0 south, 1 east, 2 north, 3 west.
+func _part_facing() -> void:
+	await _builder_scene([_unit(1, "con", 1000, 4000)])
+	var controls: Node = main.controls
+	var placement: RefCounted = controls.placement
+	for entry in [[[1000, 4000], 1], [[7000, 4000], 3], [[4000, 1000], 0], [[4000, 7000], 2]]:
+		_send("snapshot", {"frame": 20 + entry[1], "units": [_unit(1, "con", entry[0][0], entry[0][1])]})
+		controls.reset()
+		placement.facing = (entry[1] + 2) % 4
+		controls.start_build("solar")
+		_check(placement.facing == entry[1], "units at %s face %d: %d" % [entry[0], entry[1], placement.facing])
+		controls.cancel_mode()
+	# Mean of all own units; allies do not count.
+	_send("snapshot", {"frame": 30, "units": [_unit(1, "con", 1000, 4000), _unit(2, "con", 7800, 4000),
+		_unit(3, "con", 7800, 4000), _unit(4, "con", 100, 4000, {"visibility": "ally"})]})
+	controls.reset()
+	controls.start_build("solar")
+	_check(placement.facing == 3, "mean of the own units: %d" % placement.facing)
+	placement.rotate(1)
+	controls.start_build("odd")
+	_check(placement.facing == 0, "only once per match: %d" % placement.facing)
+	controls.cancel_mode()
+	_check(controls.settings.set_value(controls.SETTINGS_ID, "auto_first_facing", false) == "", "set option")
+	controls.reset()
+	placement.facing = 0
+	controls.start_build("solar")
+	_check(placement.facing == 0, "off by option: %d" % placement.facing)
+	controls.settings.reset(controls.SETTINGS_ID, "auto_first_facing")

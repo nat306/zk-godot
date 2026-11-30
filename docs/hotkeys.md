@@ -18,6 +18,20 @@ Status: **same** (was already there), **added** / **changed** (this package), **
 | `firestate` | N | added | next value; while the build menu has a units tab for the selection, N opens that tab instead |
 | `pushpull` | O | added | next value; a selection with on/off (`wantonoff`) switches that one first |
 
+## Build helpers while placing (ZKG-188)
+
+| Zero-K | Key | Behaviour in the client |
+| --- | --- | --- |
+| `gui_persistent_build_height.lua`: height mode, raise, lower | B, C, V (any modifier); Alt+wheel, Alt+middle button | actions `buildheight_toggle`, `buildheight_inc`, `buildheight_dec`; settings `enterSetHeightWithB`, `altMouseToSetHeight` under `[formation]`, no menu yet |
+| `unit_building_starter.lua`: only start buildings | Q held (any modifier) | action `buildstarter` (Any+Q and Shift+Q) |
+
+Shared keys while a building is being placed:
+
+* B, C, V open the build menu tabs factory, defence and special otherwise; during placement they belong to the build height, as the Zero-K widget consumes them (C and V also while the height mode is off). With `enterSetHeightWithB` off, B opens the factory tab again. The grid keys of an open factory tab still come first.
+* The selection keys with Ctrl on these letters (Ctrl+B, Ctrl+C) keep their meaning while placing.
+* Any+Q covers `groupclear` (Shift+Q) while placing, so that queued orders can be given with Q held. Zero-K only reads the key state; this is a difference.
+* Alt+wheel changes the height instead of zooming. Not rebuilt: inserting a build at the front of the queue with Space (the protocol has no such order).
+
 An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to the grid.
 
 ## Already the same

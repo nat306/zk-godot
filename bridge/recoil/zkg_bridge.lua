@@ -879,6 +879,7 @@ local function buildCatalog()
       field("orders", jsonStrList(ordersOf(ud))),
       field("weapons", jsonStrList(names)),
     }
+    if ud.floatOnWater then entry[#entry + 1] = field("floats", jsonBool(true)) end
     local sensors, ranges = sensorsJson(ud)
     catalogSensors[ud.name] = ranges
     if sensors then entry[#entry + 1] = field("sensors", sensors) end
@@ -1047,6 +1048,97 @@ end
 -- those locals through debug.getupvalue of the widget's DrawWorld and changes nothing. One table (200 locals).
 local ZkState = { FERRY = 11000, FIREZONE = 10283, STOP_FIREZONE = 10284,
   ROUTES = 32, POINTS = 64, ZONES = 32, NEWTONS = 64, LANDINGS = 32, failed = {} }
+
+-- Build helpers of the client's build command (PROTOCOL.md "build"). Order IDs: LuaRules/Configs/customcmds.lua.
+ZkState.CMD_LEVEL, ZkState.CMD_TERRAFORM, ZkState.MAX_HEIGHT = 39736, 39801, 10000
+ZkState.starts, ZkState.started = {}, {} -- ZK unit_building_starter.lua: "buildings" and "toClear"
+
+-- ZK unit_building_starter.lua CommandNotify: a build order with the key held is remembered, one without it
+-- forgets the same spot.
+function ZkState.noteBuild(x, z, startOnly)
+  if startOnly then
+    ZkState.starts[#ZkState.starts + 1] = { x = x, z = z }
+    return
+  end
+  for i = #ZkState.starts, 1, -1 do
+    if ZkState.starts[i].x == x and ZkState.starts[i].z == z then table.remove(ZkState.starts, i) end
+  end
+end
+
+function ZkState.unitCreated(unitID, unitTeam)
+  if unitTeam ~= Spring.GetMyTeamID() then return end
+  local x, _, z = Spring.GetUnitPosition(unitID)
+  if not x then return end
+  for _, spot in ipairs(ZkState.starts) do
+    if math.abs(spot.x - x) < 16 and math.abs(spot.z - z) < 16 then
+      spot.unit = unitID
+      ZkState.started[#ZkState.started + 1] = { unit = unitID, x = x, z = z }
+      return
+    end
+  end
+end
+
+-- ZK UnitFinished and UnitDestroyed: any such unit drops every spot where a construction has appeared.
+function ZkState.dropStarted()
+  for i = #ZkState.starts, 1, -1 do
+    if ZkState.starts[i].unit then table.remove(ZkState.starts, i) end
+  end
+end
+
+-- Once the construction has more than 3 health, own units building there lose that order.
+function ZkState.removeStarted(frame)
+  if frame % 2 ~= 1 or #ZkState.started == 0 then return end
+  local rest = {}
+  for _, entry in ipairs(ZkState.started) do
+    local health = Spring.GetUnitHealth(entry.unit)
+    if health and health > 3 then
+      for _, unitID in ipairs(Spring.GetTeamUnits(Spring.GetMyTeamID()) or {}) do
+        local cmd, _, tag, x, _, z = Spring.GetUnitCurrentCommand(unitID)
+        if cmd and cmd < 0 and x and math.abs(x - entry.x) < 16 and math.abs(z - entry.z) < 16 then
+          Spring.GiveOrderToUnit(unitID, CMD.REMOVE, { tag }, 0)
+        end
+      end
+    else
+      rest[#rest + 1] = entry
+    end
+  end
+  ZkState.started = rest
+end
+
+-- ZK gui_persistent_build_height.lua: level to terraform to for a build at x, z with the chosen height, nil if
+-- the building is placed as usual (height 0 on land where the engine's build test says "buildable").
+function ZkState.buildLevel(def, x, z, facing, height)
+  local ground = Spring.GetGroundHeight(x, z)
+  local floating = def.floatOnWater and ground < 0
+  if not floating and height == 0 and Spring.TestBuildOrder(def.id, x, 0, z, facing) == 2 then return nil end
+  local level
+  if def.customParams.metal_extractor_mult then
+    level = (ground < 0 and height == 0) and 2 or math.max(ground, 0) + height
+  elseif floating then
+    level = height == 0 and 2 or height
+  else
+    level = ground + height
+  end
+  return math.max(level, -(def.maxWaterDepth or 0))
+end
+
+-- ZK SendCommand: the terraform order to the game rules, then "level" and the building inserted into the queues of
+-- the selected constructors (WG.CommandInsert reads the engine selection). Not offered to CommandNotify, as in ZK.
+function ZkState.terraform(def, x, z, facing, level, units, queue)
+  local half = { def.xsize * 4, def.zsize * 4 }
+  if facing % 2 == 1 then half[1], half[2] = half[2], half[1] end
+  local sx, sz = half[1] - 0.1, half[2] - 0.1
+  local tag = WG.Terraform_GetNextTag()
+  local params = { 1, Spring.GetUnitTeam(units[1]) or Spring.GetMyTeamID(), x, z, tag, 1, level, 5, #units, 0,
+    x + sx, z + sz, x + sx, z - sz, x - sx, z - sz, x - sx, z + sz, x + sx, z + sz }
+  for _, unitID in ipairs(units) do params[#params + 1] = unitID end
+  local first = units[1]
+  Spring.GiveOrderToUnit(first, ZkState.CMD_TERRAFORM, params, 0)
+  local options = { coded = queue and CMD.OPT_SHIFT or 0, shift = queue or nil }
+  local ground = Spring.GetGroundHeight(x, z)
+  WG.CommandInsert(ZkState.CMD_LEVEL, { x, ground, z, tag }, options)
+  WG.CommandInsert(-def.id, { x, ground, z, facing }, options, 1)
+end
 
 function ZkState.widget(name)
   return widgetHandler.FindWidget and widgetHandler:FindWidget(name) or nil
@@ -2422,6 +2514,7 @@ local function handleCommand(msg)
   end
   local flags = (kind == "factory" and { "queue", "remove", "front", "behind" })
     or (kind == "cmd" and { "queue", "alt", "ctrl", "meta", "right", "more" })
+    or (kind == "build" and { "queue", "start_only" })
     or (RIGHT_TYPES[kind] and { "queue", "right" }) or { "queue" }
   flags[#flags + 1] = "shift_press"
   for _, name in ipairs(flags) do
@@ -2434,6 +2527,11 @@ local function handleCommand(msg)
   if count == nil then count = 1 end
   if kind == "build" and not (isInteger(facing) and facing >= 0 and facing <= 3) then
     return sendError("bad_param", "facing: 0 bis 3", id)
+  end
+  local height = msg.height
+  if kind == "build" and height ~= nil and not (type(height) == "number" and height >= -ZkState.MAX_HEIGHT
+      and height <= ZkState.MAX_HEIGHT) then
+    return sendError("bad_param", "height: number from -10000 to 10000", id)
   end
   if kind == "factory" and not (isInteger(count) and count >= 1 and count <= MAX_COUNT) then
     return sendError("bad_param", "count: 1 bis 100", id)
@@ -2507,7 +2605,7 @@ local function handleCommand(msg)
     return sendError(code, text, id)
   end
 
-  local params = {}
+  local params, level = {}, nil
   local options = { queue = msg.queue, alt = msg.alt, ctrl = msg.ctrl, meta = msg.meta, right = msg.right }
   local isState = false
   if kind == "cmd" then
@@ -2528,9 +2626,17 @@ local function handleCommand(msg)
       return reject("bad_target_unit", "kein erlaubtes sichtbares Ziel")
     end
   elseif kind == "build" then
-    x, y, z = Spring.Pos2BuildPos(buildDef.id, x, Spring.GetGroundHeight(x, z), z, facing)
-    if not x or Spring.TestBuildOrder(buildDef.id, x, y, z, facing) == 0 then
-      return sendError("build_blocked", "Bauplatz nicht bebaubar", id)
+    if height then level = ZkState.buildLevel(buildDef, x, z, facing, height) end
+    if level then
+      if not (WG and WG.CommandInsert and WG.Terraform_GetNextTag) then
+        return reject("order_rejected", "terraform widgets of the game missing")
+      end
+      y = Spring.GetGroundHeight(x, z)
+    else
+      x, y, z = Spring.Pos2BuildPos(buildDef.id, x, Spring.GetGroundHeight(x, z), z, facing)
+      if not x or Spring.TestBuildOrder(buildDef.id, x, y, z, facing) == 0 then
+        return sendError("build_blocked", "Bauplatz nicht bebaubar", id)
+      end
     end
     params = { x, y, z, facing }
   elseif targetUnit then
@@ -2576,6 +2682,16 @@ local function handleCommand(msg)
   applySelection(able)
   if msg.shift_press then pressShift() end -- before CommandNotify, as the key goes down before the click
   local reached, takenByWidget, failed = {}, false, false
+  if level then
+    local ok, err = pcall(ZkState.terraform, buildDef, x, z, facing, level, able, msg.queue)
+    if ok then
+      takenByWidget = true
+    else
+      Spring.Echo("ZKG Bridge: terraform error: " .. tostring(err))
+      failed = true
+    end
+    steps = {}
+  end
   for _, stepOptions in ipairs(steps) do
     local taken, ownOptions = notifyWidgets(engineID, params, stepOptions)
     if taken == nil then
@@ -2606,6 +2722,8 @@ local function handleCommand(msg)
     return sendError("order_rejected", widgetDesc and "kein Widget hat den Befehl uebernommen"
       or "Engine lehnt den Befehl ab", id)
   end
+
+  if kind == "build" and not level then ZkState.noteBuild(x, z, msg.start_only) end
 
   -- Uebernimmt ein Widget, ist unbekannt, welche Einheit einen Befehl bekam: dann nur offered.
   local fields = {
@@ -3383,8 +3501,26 @@ function widget:CommandNotify(cmdID, params)
   return Avoid.guarded("commandNotify", cmdID, params)
 end
 
+-- A failure of the building starter must not remove the widget.
+function ZkState.guarded(name, ...)
+  local ok, err = pcall(ZkState[name], ...)
+  if not ok and not ZkState.failed[name] then
+    ZkState.failed[name] = true
+    Spring.Echo("ZKG Bridge: " .. name .. " error: " .. tostring(err))
+  end
+end
+
 function widget:GameFrame(frame)
   Avoid.guarded("gameFrame", frame)
+  ZkState.guarded("removeStarted", frame)
+end
+
+function widget:UnitCreated(unitID, unitDefID, unitTeam)
+  ZkState.guarded("unitCreated", unitID, unitTeam)
+end
+
+function widget:UnitFinished()
+  ZkState.guarded("dropStarted")
 end
 
 function widget:UnitTaken(unitID)
@@ -3406,6 +3542,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
   Avoid.guarded("forget", unitID)
+  ZkState.guarded("dropStarted")
 end
 
 function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage)
