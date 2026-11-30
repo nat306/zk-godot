@@ -12,7 +12,7 @@ API_VERSIONS = (1,)
 RIGHTS = ("zustand", "absichten", "welt", "bilder", "engine_optionen")
 CONTEXTS = ("global", "zielwahl", "platzierung", "fokus", "menue")
 SETTING_FIELDS = ("schluessel", "typ", "standard", "standard_macos", "bereich", "pfad", "quelle")
-SETTING_TYPES = ("bool", "zahl", "auswahl", "farbe", "taste")
+SETTING_TYPES = ("bool", "zahl", "auswahl", "farbe", "taste", "liste")
 SOURCES = ("godot", "engine")
 NAME = re.compile(r"[a-z][a-z0-9_]*")
 FILE_NAME = re.compile(r"[a-z0-9_]+(\.[a-z0-9_]+)+")
@@ -484,7 +484,9 @@ class Checker:
                 self.add("W6", path, "%s: unbekannter typ %r" % (key, kind))
             for field in ("standard", "standard_macos"):
                 if field in s and (kind == "bool" and not isinstance(s[field], bool) or
-                                   kind == "zahl" and not (is_int(s[field]) or isinstance(s[field], float))):
+                                   kind == "zahl" and not (is_int(s[field]) or isinstance(s[field], float)) or
+                                   kind == "liste" and not (isinstance(s[field], list) and
+                                                            all(isinstance(e, str) and e for e in s[field]))):
                     self.add("W6", path, "%s: %s passt nicht zum typ %s" % (key, field, kind))
             if "pfad" in s and not (isinstance(s["pfad"], str) and s["pfad"]):
                 self.add("W6", path, "%s: pfad ist der Menueort" % key)
@@ -945,6 +947,8 @@ ALLOWED = [
     {"bridge/recoil/zkg_bridge.lua": TERRAFORM_BRIDGE},
     terraform_caller('Spring.Echo("terraform widgets missing", WG.Terraform_GetNextTag)'),
     manifest(tasten={"economy.toggle": {"taste": ["e", "r"], "kontext": "fokus"}}),
+    manifest(einstellungen=GOOD_MANIFEST["einstellungen"] + [
+        {"schluessel": "names", "typ": "liste", "standard": ["a"], "pfad": "p", "quelle": "godot"}]),
     {"client/widgets/host/host.gd": 'const SLOTS := {"economy": {"anker": "oben"}}\n'},
     {"client/widgets/host/host.gd": "extends Node\n", "client/widgets/host/plaetze.json": '["economy"]'},
     {W: 'class_name EconomyWidget\nextends "../host/api_widget.gd"\n'},

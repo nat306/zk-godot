@@ -87,8 +87,9 @@ local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local pacedUnits = {}                 -- WANTED_SPEED: units of earlier messages marked "more"
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
--- Hits on own units since the last events message (events.damaged), one entry per unit.
-local Warn = { MAX = 64, hits = {}, order = {} }
+-- Hits on own units since the last events message (events.damaged), one entry per unit, and own units that
+-- morphed since the last snapshot (snapshot.morphs, oldest first).
+local Warn = { MAX = 64, hits = {}, order = {}, morphs = {} }
 
 -- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
 -- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
@@ -149,7 +150,7 @@ local function resetSession()
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
-  Warn.hits, Warn.order = {}, {}
+  Warn.hits, Warn.order, Warn.morphs = {}, {}, {}
   sight = newSight()
   sensing = newSensing()
   Features.reset()
@@ -1711,6 +1712,8 @@ local function sendSnapshot()
   Features.elapsed = 0
   if features then fields[#fields + 1] = field("features", features) end
   Marks.guarded("addTo", fields, frame)
+  local morphs = Warn.takeMorphs() -- last: taken only for the snapshot that is queued now
+  if morphs then fields[#fields + 1] = field("morphs", morphs) end
   queueLine(message("snapshot", fields))
 end
 
@@ -1806,6 +1809,16 @@ function Warn.take()
     list[i] = jsonObj(fields)
   end
   Warn.hits, Warn.order = {}, {}
+  return jsonList(list)
+end
+-- Up to MAX waiting morphs, each handed out once; the rest follows with the next snapshot.
+function Warn.takeMorphs()
+  if #Warn.morphs == 0 then return nil end
+  local list, rest = {}, {}
+  for i, morph in ipairs(Warn.morphs) do
+    if i <= Warn.MAX then list[i] = morph else rest[#rest + 1] = morph end
+  end
+  Warn.morphs = rest
   return jsonList(list)
 end
 -- END WARN
@@ -3145,12 +3158,40 @@ function Chat.handle(msg)
   Spring.SendCommands(command)
 end
 
+-- The console line of ZK unit_morph_finished.lua as a pattern: the widget morph_notice of the client writes it.
+function Chat.isMorphLine(text)
+  if not (WG and WG.Translate) or not ownTeam() then return false end
+  local line = WG.Translate("interface", "morph_complete", { old = "\1", new = "\2" })
+  if type(line) ~= "string" or not (line:find("\1", 1, true) and line:find("\2", 1, true)) then return false end
+  line = line:gsub("%p", "%%%0"):gsub("[\1\2]", ".+")
+  return text:find("^" .. line .. "$") ~= nil
+end
+
+function Chat.unitName(unitDefID, unitID)
+  local ud = unitDefID and UnitDefs[unitDefID]
+  if not ud then return nil end
+  local human = Spring.Utilities and Spring.Utilities.GetHumanName
+  return Chat.plain((human and human(ud, unitID)) or ud.humanName or ud.name, 128)
+end
+
+-- Own unit destroyed because it morphed (gadget unit_morph.lua sets wasMorphedTo before): both names wait for
+-- the next snapshot, also while the send buffer is full.
+function Chat.morphed(unitID, unitDefID, unitTeam)
+  if not connected or unitTeam ~= ownTeam() then return end
+  local newID = Spring.GetUnitRulesParam(unitID, "wasMorphedTo")
+  if not newID then return end
+  local old, new = Chat.unitName(unitDefID, unitID), Chat.unitName(Spring.GetUnitDefID(newID), newID)
+  if not old or not new then return end
+  Warn.morphs[#Warn.morphs + 1] = jsonObj({ field("old", jsonStr(old)), field("new", jsonStr(new)) })
+end
+
 -- chat line of a message prepared by LuaUI/chat_preprocess.lua (mute and ignore are applied before), or nil
 -- for lines the player does not see in Zero-K and for the bridge's own log lines.
 function Chat.line(msg)
   local kind = Chat.KINDS[msg.msgtype]
   local text = msg.text
   if not kind or type(text) ~= "string" then return nil end
+  if msg.msgtype == "game_message" and Chat.isMorphLine(text) then return nil end
   if kind == "console" then
     if text:find("ZKG Bridge", 1, true) then return nil end  -- own log lines, never a player's chat
     if contains(text, Chat.IGNORED) then return nil end
@@ -3694,6 +3735,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   sensing.values[unitID] = nil -- die ID kann neu vergeben werden
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
+  pcall(Chat.morphed, unitID, unitDefID, unitTeam)
   Avoid.guarded("forget", unitID)
   ZkState.guarded("dropStarted")
 end
