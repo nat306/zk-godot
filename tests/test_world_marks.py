@@ -138,9 +138,11 @@ assert(#echoed == 1 and echoed[1]:find("boom", 1, true))
                      'impactFrame, targetID)',
                      'function widget:MissileDestroyed(proID)\n  Marks.guarded("destroyed", proID)',
                      'function widget:GamePreload()\n  mexCache, mexSent = nil, false',
-                     'Marks.guarded("addTo", fields, frame)\n  queueLine(message("snapshot", fields))',
                      'field("geos", Marks.guarded("geos") or jsonList({}))'):
             self.assertIn(text, source)
+        # The marks are added before the snapshot is queued, in the same block; other fields may come between.
+        self.assertRegex(source, r'(?m)^  Marks\.guarded\("addTo", fields, frame\)\n'
+                                 r'(?:  [^\n]*\n)*?  queueLine\(message\("snapshot", fields\)\)')
 
 
 if __name__ == "__main__":
