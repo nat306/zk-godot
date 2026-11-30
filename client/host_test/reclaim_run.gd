@@ -425,6 +425,9 @@ func _hover() -> void:
 	_remove(11)
 	await _frames()
 	_check(w.entries.is_empty(), "a removed unit is forgotten: %d" % w.entries.size())
+	await _radar(w)
+	await _drives_under(w)
+	_motion(_on_unit(12))
 	w.api.set_setting("strength", 0.0)
 	_motion(_on_unit(12))
 	await _frames()
@@ -433,6 +436,44 @@ func _hover() -> void:
 	await _frames()
 	host.stop("unit_highlight")
 	_check(_overlay(12) == null, "stopping the widget removes the overlay")
+
+# ZK gfx_highlight_api_gl4.lua gives a unit that is not drawn as a model (a radar contact) no glow; the
+# pre-selection (api_preselection.lua) still takes it.
+func _radar(w: Node) -> void:
+	_unit(14, MIDDLE + Vector2(0, -150), "radar")
+	await _frames()
+	_motion(_on_unit(14))
+	await create_timer(0.2).timeout
+	_check(controls.hovered_unit() == 14 and not view.views[14].model.find_children("*", "MeshInstance3D",
+			true, false).is_empty(), "radar contact under the pointer")
+	_check(_overlay(14) == null and w.entries.is_empty(), "no glow on a radar contact")
+	_check(controls.preselection() == [14], "radar contact still preselected: %s" % [controls.preselection()])
+	_unit(14, MIDDLE + Vector2(0, -150), "enemy")
+	await create_timer(0.2).timeout
+	_check(_overlay(14) != null, "glows once seen")
+	_unit(14, MIDDLE + Vector2(0, -150), "radar")
+	await create_timer(0.2).timeout
+	_check(_overlay(14) == null and w.entries.is_empty(), "glow ends when only radar sees it")
+	_remove(14)
+	await _frames()
+
+# The pointer rests, a unit moves under it: the shared pick is renewed every frame.
+func _drives_under(w: Node) -> void:
+	var spot := MIDDLE + Vector2(0, 150)
+	_unit(15, spot + Vector2(300, 0), "enemy")
+	await _frames()
+	_motion(_screen(spot, 10.0))
+	await create_timer(0.2).timeout
+	_check(_overlay(15) == null and view.pick_hover(controls.mouse) == -1, "pointer rests on free ground")
+	_unit(15, spot, "enemy")
+	for i in 20:  # the client's main loop is not part of this run: move the models by hand
+		view.update(0.05)
+		await process_frame
+	await create_timer(0.2).timeout
+	_check(view.pick_hover(controls.mouse) == 15 and _overlay(15) != null,
+			"a unit driving under the resting pointer glows")
+	_remove(15)
+	await _frames()
 
 # ---- Cost with many wrecks and units (times are printed; the limits only catch work that grows per frame)
 

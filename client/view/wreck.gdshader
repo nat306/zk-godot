@@ -3,7 +3,8 @@ shader_type spatial;
 // color RGB; other G metal, B roughness. A fresh wreck glows in its dark gaps and cools down:
 // INSTANCE_CUSTOM.r is the moment of destruction in seconds, "now" the same clock; gba is the colour of the
 // metal highlight (black: none), shown while "highlight" is set. Overlay as ZK gfx_highlight_api_gl4 with
-// alpha 0.45, edge alpha 0.3, edge exponent 0.5 and 0.35 of the running height stripes.
+// alpha 0.45, edge alpha 0.3, edge exponent 0.5 and 0.35 of the running height stripes, only adding light to
+// the lit wreck like gl.Blending(GL.SRC_ALPHA, GL.ONE).
 uniform sampler2D color_tex : source_color, filter_linear_mipmap_anisotropic;
 uniform sampler2D other_tex : hint_default_black, filter_linear_mipmap;
 uniform float now = 0.0;
@@ -42,8 +43,6 @@ void fragment() {
 	if (highlight && dot(mark, vec3(1.0)) > 0.0) {
 		float opac = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 0.5) * 0.3;
 		float a = (0.45 + opac) * mix(1.0, fract(height / 30.0 + TIME * 2.0), 0.35);
-		ALBEDO *= 1.0 - a;
-		EMISSION = mix(EMISSION, mark + opac * 1.3, a);
-		RIM = 0.0;
+		EMISSION += (mark + opac * 1.3) * a;
 	}
 }

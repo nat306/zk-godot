@@ -30,7 +30,9 @@ func _process(delta: float) -> void:
 		return
 	var strength: float = api.setting("strength")
 	var id: int = api.intents.hovered_unit() if strength > 0.0 else -1
-	var model: Node3D = api.intents.unit_model(id) if id >= 0 else null
+	# A radar contact is not drawn as its model and does not glow (ZK gfx_highlight_api_gl4.lua, drawFlag).
+	var shown: bool = id >= 0 and api.state.unit(id).get("visibility") != "radar"
+	var model: Node3D = api.intents.unit_model(id) if shown else null
 	var current: Dictionary = {}
 	for entry in entries:
 		entry["on"] = model != null and is_instance_valid(entry["model"]) and entry["model"] == model

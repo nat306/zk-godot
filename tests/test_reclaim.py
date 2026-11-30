@@ -5,7 +5,7 @@ function, and the features block of the bridge with plain Lua 5.1 (tests/feature
 Expected values come from the Zero-K widgets (see the widget READMEs).
 Godot: environment variable GODOT or `godot` in PATH. Lua: environment variable LUA, `lua5.1` in PATH or the
 test host's copy; a missing interpreter fails."""
-import os, shutil, subprocess, tempfile, unittest
+import os, re, shutil, subprocess, tempfile, unittest
 
 from test_client import GODOT, ROOT, user_env
 
@@ -48,6 +48,19 @@ class Widgets(unittest.TestCase):
 
     def test_unit_hover(self):
         self.part("hover")
+
+    def test_overlays_add_light(self):
+        """ZK gfx_highlight_api_gl4.lua draws with gl.Blending(GL.SRC_ALPHA, GL.ONE): the overlay only adds
+        light. Pixels need a renderer, so this reads the shader sources."""
+        def code(path):
+            with open(os.path.join(ROOT, "client", path), encoding="utf-8") as f:
+                return re.sub(r"//[^\n]*", "", f.read())
+
+        modes = re.search(r"render_mode([^;]*);", code("widgets/unit_highlight/highlight.gdshader")).group(1)
+        self.assertIn("blend_add", [m.strip() for m in modes.split(",")])
+        block = re.search(r"if \(highlight &&[^{]*\{([^{}]*)\}", code("view/wreck.gdshader")).group(1)
+        written = re.findall(r"\b([A-Z_]+)\s*([-+*/]?)=(?!=)", block)
+        self.assertEqual(written, [("EMISSION", "+")], "the metal highlight may only add to the lit colour")
 
     def test_cost(self):
         self.part("cost")
