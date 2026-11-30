@@ -29,6 +29,10 @@ func command_icon(action: String, value := -1, count := 0) -> Texture2D:
 	var name: String = CommandPictures.picture(action, value, count)
 	return assets.icon("commands", name) if assets != null and name != "" else null
 
+# Rank picture of Zero-K ("rank1", "star", ...), null without the foreign assets.
+func rank_icon(file: String) -> Texture2D:
+	return assets.icon("ranks", file) if assets != null else null
+
 ## Reply sounds of a unit type and one of them, from the foreign assets; {} and null without.
 func unit_sounds(def: String, commander: bool) -> Dictionary:
 	return assets.unit_sounds(def, commander) if assets != null else {}

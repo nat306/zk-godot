@@ -126,6 +126,11 @@ func progress() -> Array:
 				"pos": u["pos"], "build": u.get("build", 1.0), "stockpile": u.get("stockpile", -1.0)})
 	return out
 
+# One whole-number field of a unit ("rank", "firestate", "movestate") without a copy; -1: not reported.
+func number_of(id: int, key: String) -> int:
+	var value = _world.units.get(id, {}).get(key)
+	return value if value is int else -1
+
 # Offene Ziele einer Einheit (Kopie).
 func orders(id: int) -> Array:
 	return _world.orders.get(id, []).duplicate(true)

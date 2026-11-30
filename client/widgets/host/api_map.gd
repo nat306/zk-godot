@@ -47,6 +47,18 @@ func ground(at: Vector2) -> Vector3:
 	var flat := Vector3(at.x, 0, at.y)
 	return flat if _view == null or not _view.has_method("ground") else _view.ground(flat)
 
+# Where something shown above a unit sits: over the drawn (smoothed) place and above the health bar; null while
+# the unit is not drawn.
+func unit_top(id: int) -> Variant:
+	var views = null if _view == null else _view.get("views")
+	var drawn = null if views == null else views.get(id)
+	return null if drawn == null else drawn.position + Vector3(0, drawn.radius * 1.7 + 16.0, 0)
+
+# true while the camera is so far out that the overview icons stand for the units.
+func far_icons() -> bool:
+	var icons = null if _view == null else _view.get("icons")
+	return icons != null and icons.strength > 0.5
+
 # Weiterleitung als Methode: eine Lambda hielte die api selbst am Leben.
 func _sight() -> void:
 	sight_changed.emit()

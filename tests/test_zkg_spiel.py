@@ -2015,7 +2015,7 @@ class Paket(unittest.TestCase):
         # Client und Bridge im Paket sprechen dieselbe Fassung; die Wahl der Startposition gibt es ab v4.
         prog = paket.programm(REPO)
         bridge = prog["bridge/recoil/zkg_bridge.lua"].decode()
-        v = re.match(r"-- ZKG Bridge \(Protokoll v(\d+),", bridge).group(1)
+        v = re.match(r"-- ZKG Bridge \(protocol v(\d+),", bridge).group(1)
         client = prog["client/state/world_state.gd"].decode()
         self.assertEqual(re.findall(r"(?m)^const PROTOCOL_VERSION := (\d+)$", client), [v])
         with open(START) as f:
@@ -2218,6 +2218,21 @@ class AssetList(unittest.TestCase):
         missing = {path: name for path, name in needed.items()
                    if not any(path == p or path.startswith(p + "/") for p in listed)}
         self.assertEqual(missing, {}, "read by client/ but not in PROGRAMM or DATEN of paket.py")
+
+    def test_manifest_pictures_travel_in_the_package(self):
+        # read through manifest.json "icons" (build pictures, command and rank icons), so no path literal shows them
+        with open(os.path.join(REPO, "assets-extern", "manifest.json"), encoding="utf-8") as f:
+            icons = json.load(f)["icons"]
+        groups = {key: value for key, value in icons.items() if isinstance(value, dict)}
+        self.assertTrue(groups["ranks"])
+        prog = paket.programm(REPO)
+        bound = prog["paket.sha256"].decode().splitlines()
+        for group, entries in groups.items():
+            with self.subTest(group=group):
+                paths = ["assets-extern/" + icons["dir"] + name for name in entries.values()]
+                missing = [p for p in paths if p not in prog
+                           or "%s  %s" % (hashlib.sha256(prog[p]).hexdigest(), p) not in bound]
+                self.assertEqual(missing[:3], [], "%d pictures not in the package" % len(missing))
 
     def test_every_recorded_asset_is_listed(self):
         # everything HERKUNFT.csv records, except the inputs of the converters, which the client never reads

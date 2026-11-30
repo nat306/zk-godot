@@ -305,6 +305,8 @@ static func parse_pos(p):
 			return null
 	return Vector3(p[0], p[1], p[2])
 
+const BADGE_RANGES := {"rank": [1, 10], "firestate": [0, 2], "movestate": [0, 2]}
+
 # Einheit aus dem Protokoll in festen Typen; leer, wenn ungueltig.
 static func parse_unit(u) -> Dictionary:
 	if not u is Dictionary or not _is_integer(u.get("id")) or u["id"] < 0 or u["id"] > MAX_ID:
@@ -325,6 +327,12 @@ static func parse_unit(u) -> Dictionary:
 	# Progress of the missile being stockpiled, only reported while one is wanted (own and allied units).
 	if _is_number(u.get("stockpile")) and visibility in ["own", "ally"]:
 		out["stockpile"] = clampf(u["stockpile"], 0.0, 1.0)
+	# Experience rank and fire and movement state, own and allied units only.
+	if visibility in ["own", "ally"]:
+		for key in BADGE_RANGES:
+			var value = u.get(key)
+			if _is_integer(value) and value >= BADGE_RANGES[key][0] and value <= BADGE_RANGES[key][1]:
+				out[key] = int(value)
 	if u.get("jumps") is Array and visibility == "own":
 		var jumps: Array = u["jumps"].filter(func(j):
 			return j is Array and j.size() == 2 and _is_number(j[0]) and _is_number(j[1]))

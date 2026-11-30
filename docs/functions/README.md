@@ -78,6 +78,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G7-007` and `G7-010` (ZKG-183, player list and sharing) take their status from `tests/test_share.py` (headless client without a bridge; bridge with a stubbed engine). `tests/couple_run.py share` gives units, metal and energy to an allied AI on the real engine; squad control is not run there.
 - Rows `G6-008`, `-009`, `-010`, `-013` and `-016` (ZKG-178) take their status from `tests/test_reach.py` (headless client without a bridge, one run with graphics). One headless engine run showed the catalog fields and the commander ranges of the bridge; the `cloak` field and the previews in a match were not checked.
 - Rows `G3-016`, `G3-021`, `G6-014` and `G6-015` (ZKG-182) take their status from `tests/test_build_helpers.py` (headless client without a bridge; the stockpile function of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine.
+- Rows `G6-004` to `G6-006` (ZKG-185) take their status from `tests/test_unit_status.py` (headless client without a bridge; the bridge fields with plain Lua 5.1 and a stubbed engine). No test with the real engine.
 
 How the rows were checked:
 
@@ -98,10 +99,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 43 | 84 | 0 |
+| G3 to G8 | 127 | 0 | 46 | 81 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **245** | **297** | **19** |
+| **Total** | **575** | **14** | **248** | **294** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

@@ -4,9 +4,10 @@ Third-party assets for the **private prototype**; remove or clarify per file bef
 
 - `original/`: unchanged files from Zero-K v1.14.10.3 (rapid) and the map archive Red Comet.
 - `original/.../unitpics/` and `luaui/images/commands/`: all build pictures and command icons (PNG only), unchanged; licence according to the package's `legal.txt` GPL-2.0+ or Public Domain unless otherwise specified (the package names no exception and no per-file author for these two folders).
+- `original/.../luaui/images/ranks/`: the six rank icons, unchanged; licence as above.
 - `original/ambientcg/`: photo-scanned ground layers from [ambientCG](https://ambientcg.com) (CC0 1.0), unchanged colour, normal (OpenGL) and height files of the 1K JPG sets Ground054 (dust), Gravel022 (gravel), Rock023 (bedrock) and Rock029 (cliffs); used by `client/view/ground_layers.gd`. `convert.py` does not produce them; when regenerating into this folder it keeps their rows in `HERKUNFT.csv`. Into a new folder, copy `original/ambientcg/` and its rows by hand.
 - `abgeleitet/`: output of `tools/zk_assets/convert.py` (glTF 2.0, PNG, DDS, raw heights).
-- `manifest.json`: defid -> model, maps with heights, textures, light from the SMD and `spots` ([x, z, radius] in elmos: metal patches painted into the map texture), `icons` with `dir`, `builds` (defid -> build picture per `buildPic`, predefined commanders via chassis and skin) and `commands` (lower-case path below `commands/` without suffix -> file) and `wrecks` (lower-case model name of a `DEAD` or `HEAP` feature -> glTF and textures below `abgeleitet/wrecks/`, shared textures in `tex/`; used by `client/view/wrecks.gd`).
+- `manifest.json`: defid -> model, maps with heights, textures, light from the SMD and `spots` ([x, z, radius] in elmos: metal patches painted into the map texture), `icons` with `dir`, `builds` (defid -> build picture per `buildPic`, predefined commanders via chassis and skin) and `commands` (lower-case path below `commands/` without suffix -> file), `ranks` (the same below `ranks/`) and `wrecks` (lower-case model name of a `DEAD` or `HEAP` feature -> glTF and textures below `abgeleitet/wrecks/`, shared textures in `tex/`; used by `client/view/wrecks.gd`).
 
 Model channels: `color.png` RGB colour, A team colour mask; `other.png` R glow, G metal, B roughness; `normal.png` normal map of the original (tangent space, OpenGL; glTF with tangents), otherwise `detail.png` G relief (high-pass of the brightness). `metal_rough.png` and `emissive.png` are the same data in the glTF standard for other engines. Terrain: `occlusion.png` occlusion from the heights.
 
@@ -22,7 +23,7 @@ python3 -I tools/zk_assets/convert.py --install <wd> --sdp <wd>/packages/<hash>.
 
 Only re-determine the metal patches of an existing folder (writes the manifest and its hash into `HERKUNFT.csv`): `python3 -I tools/zk_assets/spots.py assets-extern [--dry-run]`.
 
-To add only build pictures and icons to an existing folder: `python3 -I tools/zk_assets/icons.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
+To add only build pictures, command and rank icons to an existing folder: `python3 -I tools/zk_assets/icons.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
 
 To add only the reply sounds: `python3 -I tools/zk_assets/sounds.py --install <wd> --sdp <wd>/packages/<hash>.sdp assets-extern [--dry-run]`.
 

@@ -1,0 +1,14 @@
+{
+	"id": "rank_icons",
+	"api": 1,
+	"platz": "rank_icons",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand", "bilder"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_rank_icons.lua"],
+		"version": "v1.14.10.3"
+	}
+}
