@@ -206,5 +206,12 @@ ZkState.terraform(def, 1000, 2000, 0, 140, { 5 }, true)
 assert(inserts[3][3].shift == true and inserts[3][3].coded == CMD.OPT_SHIFT)
 """)
 
+    def test_bridge_wiring(self):
+        """The whole bridge with plain Lua 5.1 (tests/build_bridge.lua): build commands through handleCommand, then
+        the widget call-ins UnitCreated, GameFrame, UnitFinished and UnitDestroyed."""
+        with open(os.path.join(ROOT, "tests", "build_bridge.lua"), encoding="utf-8") as f:
+            script = "arg = { %s }\n" % json.dumps(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua")) + f.read()
+        self.assertIn("BUILD OK:", self.lua(script))
+
 if __name__ == "__main__":
     unittest.main()
