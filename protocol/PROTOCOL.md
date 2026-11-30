@@ -361,7 +361,7 @@ One line of the Zero-K console (`widget:AddConsoleMessage`, after mute and ignor
 {"protocol_version":8,"msg":"morph","old":"Strike Commander Lvl 1","new":"Strike Commander Lvl 2"}
 ```
 
-An own unit was destroyed because it morphed (rules param `wasMorphedTo`): the names of both units, plain text of at most 128 bytes. Never for spectators or units of other teams. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). No history; dropped while the send buffer is full. Older clients ignore the message.
+An own unit was destroyed because it morphed (rules param `wasMorphedTo`): the names of both units, plain text of at most 128 bytes. Never for spectators or units of other teams. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). No history; dropped while the send buffer is full. Older clients ignore the message and, as the console line is omitted, show no morph notice at all (the client reports no capabilities to the bridge).
 
 ### `players`
 

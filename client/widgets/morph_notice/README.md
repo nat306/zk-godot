@@ -20,4 +20,6 @@ The comparison of option and effect:
 ## Deviation
 
 The bridge drops the line of the engine's ZK widget so it shows once (also while this widget is
-off). The rebuild writes the English text only. Spectators get no message (own view only).
+off). An older client with this bridge therefore loses the morph message: it ignores the message `morph`, and
+the bridge cannot tell, as the client reports no capabilities (bridge and client are shipped together). The
+rebuild writes the English text only. Spectators get no message (own view only).

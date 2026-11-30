@@ -115,6 +115,38 @@ func _say(kind: String, text: String, name := "") -> void:
 		fields.merge({"name": name, "spectator": false})
 	_send("chat", fields)
 
+# Spectators are not in the player list: offered as senders of chat lines.
+func _spectators(widget: Node) -> void:
+	var card: Control = widget.panel.card
+	_say("all", "again", "Second")
+	await _frames()
+	_check(widget.panel.card == card, "same names: the card stays")
+	_send("chat", {"frame": 1, "kind": "spectators", "text": "boo", "name": "Watcher", "spectator": true})
+	_say("spectators", "own line", "me")
+	_say("all", "too long to store", "x".repeat(65))
+	_say("game", "no chat of a player", "Engine")
+	await _frames()
+	_check(widget.buttons.keys() == ["Leader", "Second", "Watcher"], "spectator offered: %s" % [widget.buttons.keys()])
+	_check(Rect2(0, 0, 1280, 720).encloses(widget.panel.card.get_global_rect()), "card in the window")
+	widget.buttons["Watcher"].clicked.emit(MOUSE_BUTTON_LEFT, null)
+	await _frames()
+	_say("spectators", "gone", "Watcher")
+	_check(widget.api.setting("names") == ["Leader", "Watcher"] and _lines()[-1] != "gone", "spectator ignored")
+	# A player turned spectator leaves the player list; the own name stays unlisted.
+	main.state.chat = []
+	_say("spectators", "watching now", "Second")
+	_say("spectators", "own line", "me")
+	_send("players", {"players": []})
+	await _frames()
+	_check(widget.buttons.keys() == ["Second", "Leader", "Watcher"],
+		"turned spectator: %s" % [widget.buttons.keys()])
+	# Many senders still fit the window.
+	for i in 60:
+		_say("spectators", "hi", "Spectator %02d" % i)
+	await _frames()
+	_check(widget.buttons.size() == 62 and Rect2(0, 0, 1280, 720).encloses(widget.panel.card.get_global_rect()),
+		"%d names in the window: %s" % [widget.buttons.size(), widget.panel.card.get_global_rect()])
+
 func _part_ignore() -> void:
 	_prepare()
 	var widget: Node = main.host.widget("ignore")
@@ -136,9 +168,13 @@ func _part_ignore() -> void:
 	_say("host", "<Second> lobby")
 	_say("game", "<Leader> is a game line")
 	_check(_lines() == ["first", "seen", "<Second> lobby", "<Leader> is a game line"], "dropped: %s" % [_lines()])
+	await _spectators(widget)
 	_send("players", {"players": []})
+	main.state.chat = []
+	main.state.chat_changed.emit()
 	await _frames()
-	_check(widget.buttons.keys() == ["Leader"], "ignored name stays listed")
+	_check(widget.buttons.keys() == ["Leader", "Watcher"], "ignored names stay listed: %s" % [widget.buttons.keys()])
+	widget.toggle("Watcher")
 	main.host.stop("ignore")
 	_say("all", "shown", "Leader")
 	_check(_lines()[-1] == "shown", "widget off: shown")

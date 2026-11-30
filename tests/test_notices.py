@@ -79,18 +79,34 @@ myTeam = nil assert(game("Morph complete: a -> b") == "game", "spectators keep t
 myTeam = 0 WG = nil assert(game("Morph complete: a -> b") == "game")
 io.write("OK")
 """
+        self.lua(script)
+
+    def test_bridge_wiring(self):
+        """widget:UnitDestroyed, run with the chat block, reports the morph of an own unit."""
+        with open(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), encoding="utf-8") as f:
+            source = f.read()
+        head = "\nfunction widget:UnitDestroyed("
+        self.assertEqual(source.count(head), 1)
+        callin = head + source.split(head, 1)[1].split("\nend\n", 1)[0] + "\nend\n"
+        self.lua(STUBS + bridge_source("-- BEGIN CHAT", "-- END CHAT") + r"""
+local widget, sensing = {}, { values = {} }
+local function unitDestroyed() end
+local Avoid = { guarded = function() end }
+local ZkState = { guarded = function() end }
+""" + callin + r"""
+widget:UnitDestroyed(1, 1, 0)
+assert(#queued == 1 and queued[1] == 'morph{"old":"Old (1) #1","new":"New #2"}', "morph not reported")
+widget:UnitDestroyed(3, 1, 0)
+assert(#queued == 1, "destroyed without a morph")
+io.write("OK")
+""")
+
+    def lua(self, script):
         lua = os.environ.get("ZKG_LUA") or os.path.join(os.path.dirname(os.environ.get("ZKG_LUAC") or DEFAULT_LUAC),
                                                          "lua5.1")
         run = subprocess.run([lua, "-"], input=script, capture_output=True, text=True, timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertEqual(run.stdout, "OK")
-
-    def test_bridge_wiring(self):
-        """widget:UnitDestroyed reports the morph."""
-        with open(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), encoding="utf-8") as f:
-            source = f.read()
-        callin = source.split("function widget:UnitDestroyed(", 1)[1].split("\nend", 1)[0]
-        self.assertIn("pcall(Chat.morphed, unitID, unitDefID, unitTeam)", callin)
 
 if __name__ == "__main__":
     unittest.main()
