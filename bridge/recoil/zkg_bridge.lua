@@ -1016,6 +1016,7 @@ function Marks.fired(id, defID, x, y, z, impact, target)
   end
   local frame = Spring.GetGameFrame()
   impact = math.max(frame + 5, impact)
+  target = target or nil -- the gadget passes false for a missile that is not homing
   Marks.missiles[id] = { def = def.name, aoe = def.damageAreaOfEffect, x = x, y = y, z = z,
     fire = frame, impact = impact, die = impact + Marks.FADE, target = target }
 end

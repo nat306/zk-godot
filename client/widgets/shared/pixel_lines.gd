@@ -6,7 +6,7 @@ const LIFT := 6.0  # elmos above the ground
 const SHADER := """
 shader_type spatial;
 render_mode unshaded, cull_disabled, DEPTH shadows_disabled, fog_disabled;
-uniform vec4 tint = vec4(1.0);
+uniform vec4 tint : source_color = vec4(1.0);
 uniform float width = 1.0;
 void vertex() {
 	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;

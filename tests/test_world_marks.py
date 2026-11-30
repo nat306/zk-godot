@@ -79,7 +79,7 @@ assert(Marks.geos() == "[[10,5,20]]", Marks.geos())
 assert(Marks.take(frame) == nil)
 Marks.fired(4, 99, 1, 2, 3, 200) Marks.fired(4, 1, 0 / 0, 2, 3, 200)
 assert(Marks.take(frame) == nil, "unknown weapon and invalid place")
-Marks.fired(4, 1, 1, 2, 3, 101)
+Marks.fired(4, 1, 1, 2, 3, 101, false)  -- the gadget passes false for a missile that is not homing
 targets[8] = { 7, 8, 9 }
 Marks.fired(3, 1, 1, 2, 3, 200, 8)
 local got = Marks.take(frame)
@@ -118,6 +118,11 @@ Spring.GetGameRulesParam = function() error("boom") end
 Marks.guarded("addTo", {}, 1) Marks.guarded("addTo", {}, 1)
 assert(#echoed == 1 and echoed[1]:find("boom", 1, true))
 """)
+
+    def test_line_colour_is_srgb(self):
+        """Without the hint Forward+ takes the colour as linear and mixed colours come out brighter."""
+        with open(os.path.join(ROOT, "client", "widgets", "shared", "pixel_lines.gd"), encoding="utf-8") as f:
+            self.assertIn("uniform vec4 tint : source_color = vec4(1.0);", f.read())
 
     def test_minimap_draws_marks(self):
         with open(os.path.join(ROOT, "client", "widgets", "minimap", "widget.gd"), encoding="utf-8") as f:

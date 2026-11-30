@@ -7,7 +7,8 @@ constructor rule from `api_shared_functions.lua`.
 
 Function: yellow pillars (20 px, 1000 elmos, fading upwards, hidden by terrain) and yellow minimap crosses while a
 geothermal plant is placed, while the economy overlay is on or before the first frame. F4 toggles the overlay. With
-the overlay on and constructors only selected, a right click within 24 elmos of a free spot builds the plant.
+the overlay on, constructors only selected and at least one of them able to build the plant, a right click within
+24 elmos of a free spot builds it.
 
 | Option | Default | Original (line) | Here |
 | --- | --- | --- | --- |
@@ -15,4 +16,6 @@ the overlay on and constructors only selected, a right click within 24 elmos of 
 
 Deviation: the overlay only switches this widget (Godot has no grid or metal overlay), and the engine's metal map
 view does not exist. Spot positions come from the bridge (`mex_spots.geos`). Whether a spot is free follows from the
-known buildings, not from the engine's build test.
+known buildings, not from the engine's build test. The original returns the build command for every selection of
+constructors only, also one without a builder of the plant (for example only jumpscouts, which count as
+constructors); what the engine then does is unverified. Here such a right click moves.

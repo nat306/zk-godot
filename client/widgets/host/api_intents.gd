@@ -47,7 +47,7 @@ func set_state(key, value: int) -> void:
 	_commands.set_state(key, value)
 
 # A right click on free ground builds what site (Vector2 ground point -> {"def", "pos"} or empty) names, as a
-# DefaultCommand of a ZK widget. An invalid callable removes it.
+# DefaultCommand of a ZK widget, if a selected unit can build it. An invalid callable removes it.
 func ground_build(id: String, site: Callable) -> void:
 	if site.is_valid():
 		_commands.ground_builds[id] = site

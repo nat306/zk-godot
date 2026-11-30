@@ -89,7 +89,7 @@ func _process(delta: float) -> void:
 			var ring: Dictionary = shown[pair[0]]
 			node.look(ring["colour"], width * ring["width"])
 			node.ring(death["origin"], ring["radius"], clampi(int(ring["radius"]), 24, MAX_SEGMENTS), api.map.ground)
-	MapMarks.show(api.id, [] if done else _map_ring(death, colour))
+	MapMarks.show(api.id, _map_ring(death, colour))
 
 # Minimap: the border whenever it exists, opaque (ZK leaves the opacity undefined there).
 func _map_ring(death: Dictionary, colour: Color) -> Array:

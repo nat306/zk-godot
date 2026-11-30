@@ -352,7 +352,8 @@ func rank(unit: int) -> int:
 func _widget_site(point: Vector3) -> Dictionary:
 	for site in ground_builds.values():
 		var found: Dictionary = site.call(Vector2(point.x, point.z)) if site.is_valid() else {}
-		if not found.is_empty():
+		# Without a builder of it in the selection the click stays a movement.
+		if not found.is_empty() and not builders(found["def"], false).is_empty():
 			return found
 	return {}
 

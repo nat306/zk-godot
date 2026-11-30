@@ -19,7 +19,7 @@ func _part_geos() -> void:
 	var widget := _widget("highlight_geos")
 	main.commands.send = func(msg): sent.append(msg); return true
 	_send("catalog", {"units": {"con": _type({"builder": true, "build_options": ["staticmex", "energygeo"]}, true),
-		"raider": _type({}, true), "staticmex": _type({"extractor": true}),
+		"raider": _type({}, true), "jumpscout": _type({}, true), "staticmex": _type({"extractor": true}),
 		"energygeo": _type({"footprint": [64, 64]})}, "weapons": {}, "menu": {}})
 	_send("mex_spots", {"spots": [], "geos": [[1000, 50, 2000], [6000, 0, 6000], [1, 2], "x"]})
 	await _frames()
@@ -71,6 +71,14 @@ func _part_geos() -> void:
 	_snap([_unit(1, "con", 800, 2000), _unit(2, "raider", 900, 2000)])
 	main.state.select([1, 2])
 	_check(main.commands.context_type(-1, near) == "move", "constructors only")
+	_snap([_unit(1, "con", 800, 2000), _unit(4, "jumpscout", 900, 2000)])
+	main.state.select([4])
+	_check(main.commands.context_type(-1, near) == "move", "nobody selected can build the plant")
+	sent.clear()
+	main.commands.context(-1, near)
+	_check(sent.size() == 1 and sent[0].get("type") == "move", "a right click moves them: %s" % [sent])
+	main.state.select([1, 4])
+	_check(main.commands.context_type(-1, near) == "build", "one builder of the plant is enough")
 	_snap([_unit(1, "con", 800, 2000), _unit(3, "energygeo", 1000, 2000)])
 	main.state.select([1])
 	_check(main.commands.context_type(-1, near) == "move", "occupied spot")
@@ -179,6 +187,8 @@ func _part_death() -> void:
 	await _frames()
 	_check(widget.border.visible and widget.border.colour.a < 0.8, "fades after the game")
 	widget._process(1.0)
-	_check(not widget.border.visible and not widget.centre.visible and MapMarks.lines().is_empty(), "then gone")
+	_check(not widget.border.visible and not widget.centre.visible, "world rings then gone")
+	await _frames()
+	_check(MapMarks.lines().size() == 1, "the minimap border stays after the game: %d" % MapMarks.lines().size())
 	_send("snapshot", {"frame": 6002, "units": [], "sudden_death": {"frames": "x"}})
 	_check(main.state.sudden_death.is_empty(), "invalid data ignored")
