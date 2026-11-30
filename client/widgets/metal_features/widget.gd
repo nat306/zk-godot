@@ -37,6 +37,6 @@ func _process(_delta: float) -> void:
 		api.intents.metal_highlight(on)
 
 func stop() -> void:
-	if api.intents != null:
+	if shown:
 		api.intents.metal_highlight(false)
 	shown = false

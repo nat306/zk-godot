@@ -15,6 +15,12 @@ var interface_hidden := false
 func preselection() -> Array:
 	return []
 
+func area_circle() -> Dictionary:
+	return {}
+
+func hovered_unit() -> int:
+	return -1
+
 func highlight(ids: Array) -> void:
 	if not ids.is_empty():
 		calls.append(["highlight", ids])
