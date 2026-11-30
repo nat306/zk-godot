@@ -170,8 +170,13 @@ def check_start(msg):
 
 def check_features(v):
     number = lambda n: isinstance(n, NUM) and not isinstance(n, bool)
-    return (isinstance(v, dict) and set(v) == {"full", "add", "remove"} and isinstance(v["full"], bool)
-            and isinstance(v["add"], list) and len(v["add"]) <= 200
+    rows = v.get("res", []) if isinstance(v, dict) else []
+    amount = lambda n: number(n) and n >= 0
+    return (isinstance(v, dict) and set(v) - {"res"} == {"full", "add", "remove"} and isinstance(v["full"], bool)
+            and isinstance(rows, list) and len(rows) <= 600
+            and all(isinstance(r, list) and len(r) == 3 and is_count(r[0]) and amount(r[1]) and amount(r[2])
+                    for r in rows)
+            and isinstance(v["add"], list) and len(v["add"]) <= 400
             and isinstance(v["remove"], list) and all(map(is_count, v["remove"]))
             and all(isinstance(e, list) and len(e) == 6 and is_count(e[0]) and isinstance(e[1], str)
                     and re.fullmatch(r"[a-z0-9_.\-]+", e[1]) and all(map(number, e[2:])) and e[5] > 0
@@ -369,7 +374,8 @@ def test_check_rejects_features():
     good, entry = msg["features"], msg["features"]["add"][0]
     assert not check(msg, "x")
     for bad in (dict(good, full=1), dict(good, remove=[-1]), dict(good, add=[entry[:5]]),
-                dict(good, add=[[entry[0], "A/b"] + entry[2:]]), dict(good, add=[entry] * 201),
+                dict(good, add=[[entry[0], "A/b"] + entry[2:]]), dict(good, add=[entry] * 401),
+                dict(good, res=[[1, 2]]), dict(good, res=[[1, -1, 0]]), dict(good, res=[[1, 0, 0]] * 601),
                 {k: v for k, v in good.items() if k != "remove"}):
         assert check(dict(msg, features=bad), "x"), bad
 

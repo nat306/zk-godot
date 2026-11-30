@@ -80,6 +80,7 @@ The check script holds fixed lists, so that changes show up in review:
 - Rows `G3-016`, `G3-021`, `G6-014` and `G6-015` (ZKG-182) take their status from `tests/test_build_helpers.py` (headless client without a bridge; the stockpile function of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine.
 - Rows `G6-004` to `G6-006` (ZKG-185) take their status from `tests/test_unit_status.py` (headless client without a bridge; the bridge fields with plain Lua 5.1 and a stubbed engine). No test with the real engine.
 - Rows `G3-007`, `G3-012` and `G3-013` (ZKG-188) take their status from `tests/test_build_helpers.py` (headless client without a bridge; the terraform and building starter functions of the bridge with plain Lua 5.1 and a stubbed engine). No test with the real engine.
+- Rows `G5-007`, `G6-024` and `G6-036` (ZKG-187) take their status from `tests/test_reclaim.py` (headless client without a bridge; the features block of the bridge with a stubbed engine). No test with the real engine; the highlights were not checked as pixels.
 
 How the rows were checked:
 
@@ -100,10 +101,10 @@ How the rows were checked:
 | G0 gadgets | 185 | 2 | 70 | 113 | 0 |
 | G1 unit behaviour | 102 | 4 | 60 | 38 | 0 |
 | G2 mouse, selection, camera | 15 | 2 | 10 | 3 | 0 |
-| G3 to G8 | 127 | 0 | 49 | 78 | 0 |
+| G3 to G8 | 127 | 0 | 52 | 75 | 0 |
 | G9 developer, graphics, API | 37 | 0 | 1 | 17 | 19 |
 | User widgets (ZKG-121/122) | 8 | 6 | 2 | 0 | 0 |
-| **Total** | **575** | **14** | **251** | **291** | **19** |
+| **Total** | **575** | **14** | **254** | **288** | **19** |
 
 Inventory entries `G1-016`, `G1-030` and `G1-051` describe no function of their own and have no row (`G1-016` is a note on `G1-015`).
 

@@ -221,6 +221,15 @@ func pick(screen: Vector2, filter := Callable()) -> int:
 			best_distance = d
 	return best
 
+var _hover := [-1, Vector2.ZERO, -1]  # frame, screen position, unit
+
+## pick() without a filter, computed once per frame for the same position (several hover readers).
+func pick_hover(screen: Vector2) -> int:
+	var frame := Engine.get_process_frames()
+	if _hover[0] != frame or _hover[1] != screen or _hover[2] >= 0 and not views.has(_hover[2]):
+		_hover = [frame, screen, pick(screen)]
+	return _hover[2]
+
 func pick_own(screen: Vector2) -> int:
 	return pick(screen, state.is_own)
 

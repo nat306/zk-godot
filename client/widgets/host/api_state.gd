@@ -101,6 +101,14 @@ func chat_to_allies() -> bool:
 
 # ---- Einheiten
 
+# Metal and energy of the visible map features closer than radius to center (map x, z): {"metal", "energy"}.
+func reclaim_sum(center: Vector2, radius: float) -> Dictionary:
+	return _world.features.sum_in(center, radius)
+
+# Grows whenever the visible map features or their resources change.
+var features_revision: int:
+	get: return _world.features.revision
+
 func has_unit(id: int) -> bool:
 	return _world.units.has(id)
 
