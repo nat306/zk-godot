@@ -11,6 +11,7 @@ var settings: RefCounted = null
 
 var scrolling := false
 var interface_hidden := false
+var ground_builds := {}  # as commands.gd
 
 func preselection() -> Array:
 	return []

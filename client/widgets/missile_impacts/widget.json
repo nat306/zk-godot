@@ -1,0 +1,22 @@
+{
+	"id": "missile_impacts",
+	"api": 1,
+	"platz": "missile_impacts",
+	"ebene": 3,
+	"default": true,
+	"rechte": ["zustand", "welt"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "alpha", "typ": "zahl", "standard": 0.6, "bereich": [0, 1, 0.01], "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "thickness", "typ": "zahl", "standard": 3, "bereich": [1, 10, 0.1], "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_nuke", "typ": "farbe", "standard": "#ff2626e6", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_tacnuke", "typ": "farbe", "standard": "#ff2626e6", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_emp", "typ": "farbe", "standard": "#2659ffe6", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_napalm", "typ": "farbe", "standard": "#e6801acc", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_seismic", "typ": "farbe", "standard": "#1ae633cc", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_slow", "typ": "farbe", "standard": "#e61ae6cc", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_disarm", "typ": "farbe", "standard": "#e6e6e6cc", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"},
+		{"schluessel": "color_scylla", "typ": "farbe", "standard": "#ff2626e6", "pfad": "Settings/Interface/Map/Missile Impacts", "quelle": "godot"}
+	],
+	"vorlage": {"dateien": ["LuaUI/Widgets/gui_missile_impacts.lua", "LuaRules/Configs/tracked_missiles.lua"], "version": "v1.14.10.3"}
+}

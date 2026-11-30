@@ -989,6 +989,104 @@ end
 -- Metallpunkte und Spielzustand
 ---------------------------------------------------------------------------
 
+-- BEGIN MARKS
+-- World marks of three Zero-K widgets: geothermal spots (gui_highlight_geos.lua), predicted impacts of allied
+-- missiles (gui_missile_impacts.lua) and the sudden death circle (gui_sudden_death.lua).
+local Marks = { MAX_MISSILES = 128, MAX_GEOS = 256, FADE = 12, missiles = {}, count = 0 }
+
+function Marks.geos()
+  local list = {}
+  for _, id in ipairs(Spring.GetAllFeatures()) do
+    local def = FeatureDefs[Spring.GetFeatureDefID(id) or false]
+    if def and def.geoThermal and #list < Marks.MAX_GEOS then
+      local x, y, z = Spring.GetFeaturePosition(id)
+      if isFinite(x) and isFinite(y) and isFinite(z) then list[#list + 1] = jsonPos(x, y, z) end
+    end
+  end
+  return jsonList(list)
+end
+
+-- The gadget unit_missilewarn.lua calls this for allied missiles only (spectators with full view: for all).
+function Marks.fired(id, defID, x, y, z, impact, target)
+  local def = defID and WeaponDefs[defID]
+  if not def or not (isFinite(x) and isFinite(y) and isFinite(z) and isFinite(impact)) then return end
+  if not Marks.missiles[id] then
+    if Marks.count >= Marks.MAX_MISSILES then return end
+    Marks.count = Marks.count + 1
+  end
+  local frame = Spring.GetGameFrame()
+  impact = math.max(frame + 5, impact)
+  Marks.missiles[id] = { def = def.name, aoe = def.damageAreaOfEffect, x = x, y = y, z = z,
+    fire = frame, impact = impact, die = impact + Marks.FADE, target = target }
+end
+
+function Marks.destroyed(id)
+  local m = Marks.missiles[id]
+  if m then
+    m.die = math.min(Spring.GetGameFrame() + Marks.FADE, m.die)
+    m.dead = true
+  end
+end
+
+-- Value of snapshot.missiles, nil without a missile. A homing missile follows its target while the engine tells
+-- this player where it is.
+function Marks.take(frame)
+  local ids = {}
+  for id, m in pairs(Marks.missiles) do
+    if frame >= m.die then
+      Marks.missiles[id] = nil
+      Marks.count = Marks.count - 1
+    else
+      ids[#ids + 1] = id
+    end
+  end
+  if #ids == 0 then return nil end
+  table.sort(ids)
+  local list = {}
+  for i, id in ipairs(ids) do
+    local m = Marks.missiles[id]
+    if m.target and not m.dead then
+      local x, y, z = Spring.GetUnitPosition(m.target)
+      if x and y and z then m.x, m.y, m.z = x, y, z end
+    end
+    list[i] = jsonObj({ field("id", jsonNum(id)), field("def", jsonStr(m.def)), field("aoe", jsonNum(m.aoe)),
+      field("pos", jsonPos(m.x, m.y, m.z)), field("fire", jsonNum(m.fire)), field("impact", jsonNum(m.impact)),
+      field("die", jsonNum(m.die)), field("homing", jsonBool(m.target ~= nil)) })
+  end
+  return jsonList(list)
+end
+
+-- Value of snapshot.sudden_death, nil in a game without sudden death.
+function Marks.suddenDeath()
+  local param = Spring.GetGameRulesParam
+  local frames = param("suddenDeathFrames")
+  local x, z, start = param("suddenDeathOriginX"), param("suddenDeathOriginZ"), param("suddenDeathStartDistance")
+  if not (isFinite(frames) and isFinite(x) and isFinite(z) and isFinite(start)) then return nil end
+  local fields = { field("frames", jsonNum(frames)), field("origin", jsonList({ jsonNum(x), jsonNum(z) })),
+    field("start", jsonNum(start)) }
+  local radius, progress = param("suddenDeathRadius"), param("suddenDeathProgress")
+  if isFinite(radius) then fields[#fields + 1] = field("radius", jsonNum(radius)) end
+  if isFinite(progress) then fields[#fields + 1] = field("progress", jsonNum(progress)) end
+  return jsonObj(fields)
+end
+
+function Marks.addTo(fields, frame)
+  local missiles, death = Marks.take(frame), Marks.suddenDeath()
+  if missiles then fields[#fields + 1] = field("missiles", missiles) end
+  if death then fields[#fields + 1] = field("sudden_death", death) end
+end
+
+--- A failure of a mark must not remove the widget.
+function Marks.guarded(name, ...)
+  local ok, err = pcall(Marks[name], ...)
+  if not ok and not Marks.failed then
+    Marks.failed = true
+    Spring.Echo("ZKG Bridge: marks " .. name .. " error: " .. tostring(err))
+  end
+  if ok then return err end
+end
+-- END MARKS
+
 -- Liefert nil, solange die Game-Rules-Params noch fehlen.
 local function buildMexSpots()
   local count = Spring.GetGameRulesParam("mex_count")
@@ -1000,7 +1098,8 @@ local function buildMexSpots()
     if not (x and y and z and metal) then return nil end
     spots[i] = jsonList({ jsonNum(x), jsonNum(y), jsonNum(z), jsonNum(metal) })
   end
-  return message("mex_spots", { field("spots", jsonList(spots)) })
+  return message("mex_spots", { field("spots", jsonList(spots)),
+    field("geos", Marks.guarded("geos") or jsonList({})) })
 end
 
 local function sendMexSpots()
@@ -1572,6 +1671,7 @@ local function sendSnapshot()
   local features = Features.take(Features.elapsed or 0)
   Features.elapsed = 0
   if features then fields[#fields + 1] = field("features", features) end
+  Marks.guarded("addTo", fields, frame)
   queueLine(message("snapshot", fields))
 end
 
@@ -3379,6 +3479,20 @@ local function tryConnect()
       end
     end
   end
+end
+
+-- Both call-ins come from the Zero-K gadget "Missile Warning" (unit_missilewarn.lua).
+function widget:MissileFired(proID, proOwnerID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+  Marks.guarded("fired", proID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+end
+
+function widget:MissileDestroyed(proID)
+  Marks.guarded("destroyed", proID)
+end
+
+-- Map features may appear only now (gui_highlight_geos.lua rebuilds here as well).
+function widget:GamePreload()
+  mexCache, mexSent = nil, false
 end
 
 -- Console and chat lines, already parsed by Zero-K's widget handler. A failure must not remove the widget.
