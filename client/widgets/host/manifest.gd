@@ -47,6 +47,9 @@ const SLOTS := {
 	"metal_features": Control.PRESET_CENTER,
 	"reclaim_info": Control.PRESET_CENTER,
 	"unit_highlight": Control.PRESET_CENTER,
+	"highlight_geos": Control.PRESET_CENTER,
+	"missile_impacts": Control.PRESET_CENTER,
+	"sudden_death": Control.PRESET_CENTER,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,
