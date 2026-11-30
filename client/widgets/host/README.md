@@ -15,10 +15,10 @@ Widget host after ADR 0011 (W1–W8, W11 without engine options). `main.gd` call
 Exactly these fields: `id`, `api` (1), `platz`, `ebene` (integer, higher lies in front), `default` (`true`/`false` or `"an"`/`"aus"`), `rechte`, `tasten`, `einstellungen`, `vorlage`.
 
 - `id`: folder name, equal to the slot or `<slot>_<suffix>`.
-- `platz`: `build_menu`, `orders`, `economy`, `selection`, `minimap`, `settings`, `keys`, `game_end`, `debug_perf`, `commander_select`, `pause`, `start_position`, `start_countdown`, `menu`, `camera`, `retreat`, `behaviour`, `ferry`, `firezone`, `player_list`, `share_menu`.
+- `platz`: `build_menu`, `orders`, `economy`, `selection`, `minimap`, `settings`, `keys`, `game_end`, `debug_perf`, `commander_select`, `pause`, `start_position`, `start_countdown`, `menu`, `camera`, `retreat`, `behaviour`, `ferry`, `firezone`, `player_list`, `share_menu`, `morph_notice`, `unit_marker`, `ignore`.
 - `rechte`: `zustand`, `absichten`, `welt`, `bilder`, `engine_optionen` (still without effect).
 - `tasten`: list `{"aktion": "<id>.<name>", "taste": "Ctrl+E" | ["…"], "kontext": …}` (`standard` also possible instead of `taste`), or object action -> `{taste, kontext}`.
-- `einstellungen`: list `{schluessel, typ, standard, pfad, quelle, bereich}`, optionally `standard_macos`: the default on macOS instead of `standard` (a stored value wins on every system); `typ` `bool`, `zahl` (`bereich` either `[min, max]` or `[min, max, schritt]`; the step applies only to the display), `auswahl` (`bereich` is the choice), `farbe` (`"#rrggbb"`), `taste`. `quelle` is `godot`; `engine` is rejected until there are engine options. `aktiv` is reserved.
+- `einstellungen`: list `{schluessel, typ, standard, pfad, quelle, bereich}`, optionally `standard_macos`: the default on macOS instead of `standard` (a stored value wins on every system); `typ` `bool`, `zahl` (`bereich` either `[min, max]` or `[min, max, schritt]`; the step applies only to the display), `auswahl` (`bereich` is the choice), `farbe` (`"#rrggbb"`), `taste`, `liste` (unique, non-empty texts of at most 64 characters, at most 256). `quelle` is `godot`; `engine` is rejected until there are engine options. `aktiv` is reserved.
 - `vorlage`: strings (also inside lists or objects) that name a `.lua` file and the ZK version.
 
 ## api

@@ -257,6 +257,9 @@ for _evidence, _rows in {
     "Test: tests/test_warnings.py::test_attack_warning": "G8-009",
     "Test: tests/test_warnings.py::test_nuke_warning": "G8-002",
     "Test: tests/test_warnings.py::test_noises": "G8-006",
+    "Test: tests/test_notices.py::test_unit_marker": "G6-033",
+    "Test: tests/test_notices.py::test_ignore": "G7-019",
+    "Test: tests/test_notices.py::test_morph_notice": "G8-011",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

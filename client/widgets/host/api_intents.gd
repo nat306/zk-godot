@@ -209,3 +209,11 @@ func map_line() -> Dictionary:
 
 func _ground(at: Vector2) -> Vector3:
 	return _controls.view.ground(Vector3(at.x, 0, at.y))
+
+# A line for this player only, shown with the game messages of the chat.
+func local_line(text: String) -> void:
+	_state.local_line(text)
+
+# Names whose chat lines are not shown from now on; an empty list shows all again.
+func ignore_chat(names: Array) -> void:
+	_state.set_ignored(names)

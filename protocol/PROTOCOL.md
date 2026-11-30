@@ -355,6 +355,14 @@ At most 128 commands per message. Texts come from the game; the client treats th
 
 One line of the Zero-K console (`widget:AddConsoleMessage`, after mute and ignore of the game). `kind`: `all`, `allies`, `spectators`, `private` (whisper), `host` (autohost), `game` (game events) or `console` (other engine output). `name` and `spectator` only for lines with a sender; for sent whispers `text` names the receiver and `name` is missing. `text` is one line of plain text of at most 256 bytes, without colour codes and control characters; it is data of other players, never markup. Not sent: map points and labels, the lines the Zero-K console hides, the bridge's own log lines. No history: only lines while connected, and lines are dropped while the send buffer is full.
 
+### `morph`
+
+```json
+{"protocol_version":8,"msg":"morph","old":"Strike Commander Lvl 1","new":"Strike Commander Lvl 2"}
+```
+
+An own unit was destroyed because it morphed (rules param `wasMorphedTo`): the names of both units, plain text of at most 128 bytes. Never for spectators or units of other teams. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). No history; dropped while the send buffer is full. Older clients ignore the message.
+
 ### `players`
 
 Sent after connecting and then on every change, looked at once a second: one row per player that is not a spectator and one per non-Gaia team without such a player (AI, or gone); no row for a team left empty because its player joined a squad. `players`: list of rows with `player` (player ID, -1 for a row without a player), `team`, `ally_team`, `name` (foreign text, at most 64 bytes), `ai`, `me`, `leader` (leads its team), `state` (`""`, `dead`, `waiting`, `lagging` from 2 s ping, `afk`), `actions`; only for rows with a player opt. `ping` (milliseconds, steps of 10), `cpu` (percent, steps of 5) and `invite` (seconds left of an invitation from this player). `actions` lists what `share` accepts for the row now; it is empty for spectators, outside a running match, for enemies and for dead rows.

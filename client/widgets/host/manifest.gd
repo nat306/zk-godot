@@ -44,6 +44,9 @@ const SLOTS := {
 	"attack_warning": Control.PRESET_CENTER_TOP,
 	"nuke_warning": Control.PRESET_CENTER_TOP,
 	"noises": Control.PRESET_CENTER,
+	"morph_notice": Control.PRESET_CENTER,
+	"unit_marker": Control.PRESET_TOP_RIGHT,
+	"ignore": Control.PRESET_TOP_RIGHT,
 }
 
 # {"error": Text oder "", "data": geprueftes Manifest}. Darin: default als bool, rechte als Liste,

@@ -1,0 +1,17 @@
+{
+	"id": "ignore",
+	"api": 1,
+	"platz": "ignore",
+	"ebene": 9,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "names", "typ": "liste", "standard": [], "pfad": "Settings/Interface/Ignored players",
+			"quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/ignore.lua", "LuaUI/cawidgets.lua"],
+		"version": "v1.14.10.3"
+	}
+}

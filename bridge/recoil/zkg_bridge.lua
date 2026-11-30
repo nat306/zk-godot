@@ -3006,12 +3006,39 @@ function Chat.handle(msg)
   Spring.SendCommands(command)
 end
 
+-- The console line of ZK unit_morph_finished.lua as a pattern: the widget morph_notice of the client writes it.
+function Chat.isMorphLine(text)
+  if not (WG and WG.Translate) or not ownTeam() then return false end
+  local line = WG.Translate("interface", "morph_complete", { old = "\1", new = "\2" })
+  if type(line) ~= "string" or not (line:find("\1", 1, true) and line:find("\2", 1, true)) then return false end
+  line = line:gsub("%p", "%%%0"):gsub("[\1\2]", ".+")
+  return text:find("^" .. line .. "$") ~= nil
+end
+
+function Chat.unitName(unitDefID, unitID)
+  local ud = unitDefID and UnitDefs[unitDefID]
+  if not ud then return nil end
+  local human = Spring.Utilities and Spring.Utilities.GetHumanName
+  return Chat.plain((human and human(ud, unitID)) or ud.humanName or ud.name, 128)
+end
+
+-- Own unit destroyed because it morphed (gadget unit_morph.lua sets wasMorphedTo before): both names.
+function Chat.morphed(unitID, unitDefID, unitTeam)
+  if not connected or #outbuf > OUT_SOFT or unitTeam ~= ownTeam() then return end
+  local newID = Spring.GetUnitRulesParam(unitID, "wasMorphedTo")
+  if not newID then return end
+  local old, new = Chat.unitName(unitDefID, unitID), Chat.unitName(Spring.GetUnitDefID(newID), newID)
+  if not old or not new then return end
+  queueLine(message("morph", { field("old", jsonStr(old)), field("new", jsonStr(new)) }))
+end
+
 -- chat line of a message prepared by LuaUI/chat_preprocess.lua (mute and ignore are applied before), or nil
 -- for lines the player does not see in Zero-K and for the bridge's own log lines.
 function Chat.line(msg)
   local kind = Chat.KINDS[msg.msgtype]
   local text = msg.text
   if not kind or type(text) ~= "string" then return nil end
+  if msg.msgtype == "game_message" and Chat.isMorphLine(text) then return nil end
   if kind == "console" then
     if text:find("ZKG Bridge", 1, true) then return nil end  -- own log lines, never a player's chat
     if contains(text, Chat.IGNORED) then return nil end
@@ -3541,6 +3568,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   sensing.values[unitID] = nil -- die ID kann neu vergeben werden
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
+  pcall(Chat.morphed, unitID, unitDefID, unitTeam)
   Avoid.guarded("forget", unitID)
   ZkState.guarded("dropStarted")
 end

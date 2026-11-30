@@ -24,6 +24,7 @@ signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 signal players_changed  # new player list (players.gd), or emptied
 signal chat_changed  # new line in chat, or emptied
+signal unit_morphed(old_name: String, new_name: String)  # own unit, message "morph"
 
 const Catalog := preload("res://state/catalog.gd")
 const Reach := preload("res://state/reach.gd")
@@ -76,6 +77,7 @@ var nuke_warning := false  # game.nuke_warning: Zero-K "recentNukeLaunch"
 var spectator := false
 var players: Array = []  # rows of the message "players"
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
+var ignored := {}  # player name -> true (set_ignored)
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var my_team := -1       # -1: none (spectator) or unknown
@@ -176,6 +178,8 @@ func handle(msg: Dictionary) -> void:
 			_damaged(msg.get("damaged"))
 		"chat":
 			_chat(msg)
+		"morph":
+			_morph(msg)
 		"players":
 			players = Players.read(msg.get("players"))
 			players_changed.emit()
@@ -212,10 +216,38 @@ func _hello(msg: Dictionary) -> void:
 func _chat(msg: Dictionary) -> void:
 	var kind := _text(msg.get("kind"))
 	var text := plain_line(_text(msg.get("text")), CHAT_TEXT)
-	if not kind in CHAT_KINDS or text.strip_edges().is_empty():
+	var name := plain_line(_text(msg.get("name")), CHAT_TEXT)
+	if not kind in CHAT_KINDS or text.strip_edges().is_empty() or _is_ignored(kind, name, text):
 		return
-	chat.append({"kind": kind, "text": text, "name": plain_line(_text(msg.get("name")), CHAT_TEXT),
-		"spectator": msg.get("spectator") == true, "at": Time.get_ticks_msec()})
+	_append_line(kind, text, name, msg.get("spectator") == true)
+
+# A line of a widget of this client, shown with the game messages.
+func local_line(text: String) -> void:
+	var line := plain_line(text, CHAT_TEXT)
+	if not line.strip_edges().is_empty():
+		_append_line("game", line, "", false)
+
+# Names whose chat lines are dropped on arrival (widget ignore).
+func set_ignored(names: Array) -> void:
+	ignored = {}
+	for n in names:
+		ignored[str(n)] = true
+
+# Like ZK cawidgets.lua: lines of an ignored player, and host lines relaying one ("<name> ...").
+func _is_ignored(kind: String, name: String, text: String) -> bool:
+	if ignored.has(name):
+		return true
+	return kind == "host" and text.begins_with("<") and text.contains(">") \
+		and ignored.has(text.substr(1, text.find(">") - 1))
+
+func _morph(msg: Dictionary) -> void:
+	var old_name := plain_line(_text(msg.get("old")), CHAT_TEXT).strip_edges()
+	var new_name := plain_line(_text(msg.get("new")), CHAT_TEXT).strip_edges()
+	if not spectator and not old_name.is_empty() and not new_name.is_empty():
+		unit_morphed.emit(old_name, new_name)
+
+func _append_line(kind: String, text: String, name: String, by_spectator: bool) -> void:
+	chat.append({"kind": kind, "text": text, "name": name, "spectator": by_spectator, "at": Time.get_ticks_msec()})
 	if chat.size() > CHAT_HISTORY:
 		chat = chat.slice(chat.size() - CHAT_HISTORY)
 	chat_changed.emit()
