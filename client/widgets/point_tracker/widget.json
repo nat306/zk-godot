@@ -1,0 +1,14 @@
+{
+	"id": "point_tracker",
+	"api": 1,
+	"platz": "point_tracker",
+	"ebene": 3,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_point_tracker.lua"],
+		"version": "v1.14.10.3"
+	}
+}

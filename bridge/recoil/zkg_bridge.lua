@@ -137,6 +137,8 @@ end
 
 local lastActivity = nil  -- zuletzt an den Lag-Monitor gemeldete Spielsekunde
 
+local Info = { points = {} } -- map points and mod options, block INFO
+
 local function resetSession()
   inbuf, outbuf = "", ""
   known = {}
@@ -150,6 +152,7 @@ local function resetSession()
   pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
   Warn.hits, Warn.order = {}, {}
+  Info.points = {}
   sight = newSight()
   sensing = newSensing()
   Features.reset()
@@ -538,6 +541,7 @@ local function sendHello()
     field("sight_grid", jsonObj({
       field("cell", jsonNum(cell)), field("size", jsonList({ jsonNum(cols), jsonNum(rows) })),
     })),
+    Info.hello(), -- nil without changed mod options; stays the last entry
   }))
 end
 
@@ -1712,13 +1716,15 @@ end
 -- Bei vollem Sendepuffer werden die Ereignisse verworfen, nicht nachgeholt.
 local function sendEvents()
   local damaged = Warn.take()
-  if #events == 0 and eventsDropped == 0 and not damaged then return end
+  local points = Info.take()
+  if #events == 0 and eventsDropped == 0 and not damaged and not points then return end
   if #outbuf <= OUT_SOFT then
     local fields = {
       field("frame", jsonNum(math.max(0, Spring.GetGameFrame()))),
       field("events", jsonList(events)), field("dropped", jsonNum(eventsDropped)),
     }
     if damaged then fields[#fields + 1] = field("damaged", damaged) end
+    if points then fields[#fields + 1] = field("points", points) end
     queueLine(message("events", fields))
   end
   events, eventMuzzles, eventsDropped = {}, {}, 0
@@ -2185,6 +2191,84 @@ local function cleanText(s, limit)
   end
   return table.concat(parts)
 end
+
+-- BEGIN INFO (tests/test_info_widgets.py runs this block with plain Lua 5.1)
+Info.MAX_POINTS = 50
+Info.EXCEPTIONS = { mutespec = true, mutelobby = true, minspeed = true, maxspeed = true }
+
+-- Map points of allies, filtered as the Zero-K widget "Point Tracker" does it (gui_point_tracker.lua).
+function Info.point(playerID, cmdType, px, py, pz, label)
+  if not connected or not catalogSent or #outbuf > OUT_SOFT or #Info.points >= Info.MAX_POINTS then return end
+  if cmdType ~= "point" then return end
+  local spectator, fullView = Spring.GetSpectatingState()
+  local _, _, isSpec, teamID = Spring.GetPlayerInfo(playerID, false)
+  if not teamID or label == "Start " .. teamID
+    or not (Spring.ArePlayersAllied(Spring.GetMyPlayerID(), playerID) or (spectator and fullView)) then return end
+  local r, g, b = Spring.GetTeamColor(isSpec and Spring.GetGaiaTeamID() or teamID)
+  if not (r and px and py and pz) then return end
+  local fields = { field("pos", jsonPos(px, py, pz)),
+    field("color", jsonList({ jsonNum(r), jsonNum(g), jsonNum(b) })) }
+  local text = cleanText(label or "", 16)
+  if text ~= "" then fields[#fields + 1] = field("label", jsonStr(text)) end
+  Info.points[#Info.points + 1] = jsonObj(fields)
+end
+
+function Info.take()
+  if #Info.points == 0 then return nil end
+  local list = Info.points
+  Info.points = {}
+  return jsonList(list)
+end
+
+-- Changed mod options as the Zero-K widget "Chili Custom Modoptions Info" lists them
+-- (gui_custommodoptions_info.lua); nil where that widget shows no window.
+function Info.modoptions()
+  if VFS.FileExists("mission.lua") or Spring.GetGameFrame() > 1800 then return nil end
+  local set = Spring.GetModOptions() or {}
+  if set.singleplayercampaignbattleid then return nil end
+  local show, hide, notes, list = false, false, nil, {}
+  for _, option in ipairs(VFS.Include("ModOptions.lua")) do
+    local kind = option.type
+    if kind == "bool" or kind == "number" or kind == "string" or kind == "list" then
+      local default, value = option.def, set[option.key]
+      if option.key == "option_notes" then notes = value end
+      if kind == "bool" then
+        default = (default and 1) or 0
+        value = tonumber(value) or default
+      elseif kind == "number" then
+        value = tonumber(value) or default
+      else
+        default = default or ""
+        value = value or default
+      end
+      if value and value ~= default then
+        show = show or not Info.EXCEPTIONS[option.key]
+        hide = hide or option.key == "hidemodoptionswindow"
+        list[#list + 1] = jsonObj({ field("name", jsonStr(cleanText(option.name))),
+          field("value", jsonStr(cleanText(value))), field("desc", jsonStr(cleanText(option.desc, 512))) })
+      end
+    end
+  end
+  local handicap = Spring.GetGameRulesParam("econ_mult_auto_value")
+  if handicap then
+    list[#list + 1] = jsonObj({
+      field("name", jsonStr("Handicap Value: " .. math.floor(handicap * 100 + 0.5) .. "%")),
+      field("value", jsonStr(tostring(math.floor(handicap * 1000 + 0.5) / 1000))),
+      field("desc", jsonStr("The income multipler for the lower rated player.")) })
+  end
+  if hide or not show then return nil end
+  local fields = { field("changed", jsonList(list)) }
+  if notes and notes ~= "" then fields[#fields + 1] = field("notes", jsonStr(cleanText(notes, 4000))) end
+  return jsonObj(fields)
+end
+
+-- The optional field of "hello"; a failure must not cost the greeting.
+function Info.hello()
+  local ok, result = pcall(Info.modoptions)
+  if ok then return result and field("modoptions", result) end
+  Spring.Echo("ZKG Bridge: mod options not readable: " .. tostring(result))
+end
+-- END INFO
 
 -- Aktueller Wert und Zustandstexte eines Zustandsknopfs, sonst nil.
 local function stateOf(desc)
@@ -3585,6 +3669,11 @@ end
 
 function widget:UnitDamaged(unitID, unitDefID, unitTeam, damage)
   Warn.damaged(unitID, unitDefID, unitTeam, damage)
+end
+
+-- Returns nothing: a true result would keep the point from the widgets behind this one.
+function widget:MapDrawCmd(playerID, cmdType, px, py, pz, label)
+  Info.point(playerID, cmdType, px, py, pz, label)
 end
 
 -- Beide Call-ins liefert das Zero-K-Gadget "Explosion and muzzle fire events".

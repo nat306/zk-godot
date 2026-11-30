@@ -54,6 +54,13 @@ func unit_top(id: int) -> Variant:
 	var drawn = null if views == null else views.get(id)
 	return null if drawn == null else drawn.position + Vector3(0, drawn.radius * 1.7 + 16.0, 0)
 
+# Place of a map point in the window: {"at": Vector2, "behind": bool}; empty without camera.
+func project(at: Vector3) -> Dictionary:
+	var camera = null if _view == null else _view.get("camera")
+	if camera == null or not camera.is_inside_tree():
+		return {}
+	return {"at": camera.unproject_position(at), "behind": camera.is_position_behind(at)}
+
 # true while the camera is so far out that the overview icons stand for the units.
 func far_icons() -> bool:
 	var icons = null if _view == null else _view.get("icons")

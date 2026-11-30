@@ -163,8 +163,37 @@ func _exit_tree() -> void:
 
 # In a text field the keys of the context "fokus" come first: the field would take Escape and Enter itself.
 func _input(event: InputEvent) -> void:
+	_tell(_seen(event))
 	if event is InputEventKey and keys.current() == "fokus":
 		_unhandled_key_input(event)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_tell({"kind": "reset"})
+
+func _tell(input: Dictionary) -> void:
+	if input.is_empty():
+		return
+	for entry in running.values():
+		entry["api"].input_seen.emit(input.duplicate())
+
+# Key or mouse button as widgets get it (api.input_seen); empty for everything else. "mod" follows the Zero-K
+# display (SDL key 32 or from 128 on): every key without a character except Escape, Tab, Enter and the deletes.
+static func _seen(event: InputEvent) -> Dictionary:
+	if event is InputEventMouseButton:
+		var buttons := {MOUSE_BUTTON_LEFT: 1, MOUSE_BUTTON_MIDDLE: 2, MOUSE_BUTTON_RIGHT: 3,
+			MOUSE_BUTTON_XBUTTON1: 4, MOUSE_BUTTON_XBUTTON2: 5}
+		if not buttons.has(event.button_index):
+			return {}
+		return {"kind": "button", "pressed": event.pressed, "button": buttons[event.button_index]}
+	if not event is InputEventKey:
+		return {}
+	var code: int = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+	var modifiers := {KEY_SPACE: "Space", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_SHIFT: "Shift"}
+	var silent: bool = code in [KEY_ESCAPE, KEY_TAB, KEY_BACKTAB, KEY_BACKSPACE, KEY_ENTER, KEY_DELETE]
+	var printable: bool = code > KEY_SPACE and code < 127
+	return {"kind": "key", "pressed": event.pressed, "modifier": modifiers.get(code, ""),
+		"mod": not silent and not printable, "char": String.chr(code) if printable else ""}
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:

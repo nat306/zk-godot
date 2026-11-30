@@ -9,6 +9,7 @@ extends "res://widgets/host/api_widget.gd"
 
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
+const Marks := preload("res://widgets/shared/map_marks.gd")
 const Fog := preload("res://widgets/minimap/fog.gdshader")
 
 const MARGIN := 8.0
@@ -42,6 +43,8 @@ var held := 0               # Maustaste, die gerade die Kamera zieht
 var hover := false          # Maus ueber dem Nebelknopf
 var drawing := 0            # mouse button that draws a line order on the minimap
 var line := {}              # dragged line (api.intents.map_line), drawn over the camera frame
+var marked := -1            # drawn revision of the marks of other widgets (shared/map_marks.gd)
+var mark_boxes: Array[Rect2] = []  # boxes of those marks as last drawn
 
 func start() -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -108,6 +111,9 @@ func _process(delta: float) -> void:
 	var dragged: Dictionary = api.intents.map_line() if api.intents != null else {}
 	if dragged != line:
 		line = dragged
+		view.queue_redraw()
+	if Marks.revision != marked:
+		marked = Marks.revision
 		view.queue_redraw()
 	var mode: Dictionary = api.mode()
 	panel.mouse_default_cursor_shape = Control.CURSOR_ARROW if mode["order"] == "" and mode["build"] == "" \
@@ -352,6 +358,13 @@ func _draw_units() -> void:
 			units.draw_rect(dot, color)
 
 func _draw_view() -> void:
+	mark_boxes.clear()
+	for mark in Marks.all():  # a box of half side 8 with a cross from 6 to 10 (ZK "Point Tracker")
+		var at := to_map(mark["at"])
+		mark_boxes.append(Rect2(at - Vector2(8, 8), Vector2(16, 16)))
+		view.draw_rect(mark_boxes[-1], mark["color"], false, 1.0)
+		for way in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+			view.draw_line(at + way * 6.0, at + way * 10.0, mark["color"], 1.0)
 	if not line.is_empty() and line["line"].size() > 1:
 		view.draw_polyline(PackedVector2Array(line["line"].map(to_map)), line["color"], 1.4, true)
 		for target in line["targets"]:

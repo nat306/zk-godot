@@ -29,3 +29,5 @@ Overview of the whole map at the top left in the "glass" style (optionally at th
 - No command lines by dragging on the minimap (in Zero-K only with `MiniMapFullProxy`), no waypoints, pings or drawings.
 - Dots instead of unit symbols; metal spots only as far as they are painted in the map picture.
 - With a placement running, the world does not show the preview at the minimap point, and the click always places a single building.
+
+Other widgets mark places on the minimap through `widgets/shared/map_marks.gd` (map points of the [point tracker](../point_tracker/README.md)).

@@ -24,6 +24,7 @@ signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 signal players_changed  # new player list (players.gd), or emptied
 signal chat_changed  # new line in chat, or emptied
+signal points_received(points: Array)  # map points of allies: {"pos": Vector3, "color": Color, "label": String}
 
 const Catalog := preload("res://state/catalog.gd")
 const Reach := preload("res://state/reach.gd")
@@ -32,6 +33,8 @@ const Features := preload("res://state/features.gd")
 const Commanders := preload("res://state/commanders.gd")
 const StartBox := preload("res://state/start_box.gd")
 const StartPhase := preload("res://state/start_phase.gd")
+const MapPoints := preload("res://state/map_points.gd")
+const ModOptions := preload("res://state/mod_options.gd")
 const AllyStarts := preload("res://state/ally_starts.gd")
 const Havens := preload("res://state/havens.gd")
 const WidgetOrders := preload("res://state/widget_orders.gd")
@@ -76,6 +79,7 @@ var nuke_warning := false  # game.nuke_warning: Zero-K "recentNukeLaunch"
 var spectator := false
 var players: Array = []  # rows of the message "players"
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
+var modoptions := {}    # hello.modoptions: {"changed": [{"name", "value", "desc"}], opt. "notes"}; empty: none
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var my_team := -1       # -1: none (spectator) or unknown
@@ -174,6 +178,9 @@ func handle(msg: Dictionary) -> void:
 		"events":
 			_events(msg.get("events"))
 			_damaged(msg.get("damaged"))
+			var points := MapPoints.read(msg.get("points"))
+			if not points.is_empty():
+				points_received.emit(points)
 		"chat":
 			_chat(msg)
 		"players":
@@ -200,6 +207,7 @@ func _hello(msg: Dictionary) -> void:
 	var own = msg.get("my_team")
 	my_team = int(own) if _is_integer(own) and own >= 0 else -1
 	teams = Havens.teams(msg.get("teams"))
+	modoptions = ModOptions.read(msg.get("modoptions"))
 	var click = msg.get("double_click_ms")
 	double_click_ms = int(click) if _is_integer(click) and click >= 0 else -1
 	havens = []
@@ -451,6 +459,7 @@ func clear() -> void:
 	spectator = false
 	chat = []
 	players = []
+	modoptions = {}
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
