@@ -1,0 +1,17 @@
+{
+	"id": "unit_marker",
+	"api": 1,
+	"platz": "unit_marker",
+	"ebene": 9,
+	"default": true,
+	"rechte": ["zustand", "absichten", "welt", "bilder"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "marked", "typ": "liste", "standard": [], "pfad": "Settings/Interface/Unit Marker",
+			"quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_marker.lua", "LuaUI/Configs/unit_marker.lua"],
+		"version": "v1.14.10.3"
+	}
+}

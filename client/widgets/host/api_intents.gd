@@ -46,6 +46,14 @@ func cmd(command: int, queue := false, options := {}) -> void:
 func set_state(key, value: int) -> void:
 	_commands.set_state(key, value)
 
+# A right click on free ground builds what site (Vector2 ground point -> {"def", "pos"} or empty) names, as a
+# DefaultCommand of a ZK widget, if a selected unit can build it. An invalid callable removes it.
+func ground_build(id: String, site: Callable) -> void:
+	if site.is_valid():
+		_commands.ground_builds[id] = site
+	else:
+		_commands.ground_builds.erase(id)
+
 func cancel() -> void:
 	_controls.cancel_mode()
 
@@ -236,3 +244,11 @@ func map_line() -> Dictionary:
 
 func _ground(at: Vector2) -> Vector3:
 	return _controls.view.ground(Vector3(at.x, 0, at.y))
+
+# A line for this player only, shown with the game messages of the chat.
+func local_line(text: String) -> void:
+	_state.local_line(text)
+
+# Names whose chat lines are not shown from now on; an empty list shows all again.
+func ignore_chat(names: Array) -> void:
+	_state.set_ignored(names)

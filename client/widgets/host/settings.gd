@@ -8,7 +8,9 @@ signal changed(id: String, key: String)
 const Store := preload("res://widgets/host/store.gd")
 const Keys := preload("res://widgets/host/keys.gd")
 const ACTIVE := "aktiv"
-const TYPES := ["bool", "zahl", "auswahl", "farbe", "taste"]
+const TYPES := ["bool", "zahl", "auswahl", "farbe", "taste", "liste"]
+const LIST_MAX := 256   # entries of a "liste" (unique, non-empty names)
+const ENTRY_MAX := 64
 
 var path := "user://widgets.cfg"
 var user := ConfigFile.new()
@@ -33,6 +35,8 @@ func value(id: String, key: String):
 		return null
 	var stored = user.get_value(id, key) if user.has_section_key(id, key) else null
 	var result = stored if stored != null and valid(entry, stored) else entry["standard"]
+	if result is Array:
+		return result.duplicate()
 	if entry["typ"] == "farbe" and result is String:
 		return Color.html(result)
 	return result
@@ -88,6 +92,9 @@ static func valid(entry: Dictionary, v) -> bool:
 			return v is Color or v is String and Color.html_is_valid(v)
 		"taste":
 			return v is String and (v == "" or not Keys.parse(v).is_empty())
+		"liste":
+			return v is Array and v.size() <= LIST_MAX and v.all(func(e): return e is String and e != "" \
+				and e.length() <= ENTRY_MAX and v.count(e) == 1)
 	return false
 
 static func _same(entry: Dictionary, a, b) -> bool:

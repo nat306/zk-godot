@@ -87,8 +87,9 @@ local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local pacedUnits = {}                 -- WANTED_SPEED: units of earlier messages marked "more"
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
--- Hits on own units since the last events message (events.damaged), one entry per unit.
-local Warn = { MAX = 64, hits = {}, order = {} }
+-- Hits on own units since the last events message (events.damaged), one entry per unit, and own units that
+-- morphed since the last snapshot (snapshot.morphs, oldest first).
+local Warn = { MAX = 64, hits = {}, order = {}, morphs = {} }
 
 -- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
 -- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
@@ -151,7 +152,7 @@ local function resetSession()
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
-  Warn.hits, Warn.order = {}, {}
+  Warn.hits, Warn.order, Warn.morphs = {}, {}, {}
   Info.points = {}
   sight = newSight()
   sensing = newSensing()
@@ -996,6 +997,105 @@ end
 -- Metallpunkte und Spielzustand
 ---------------------------------------------------------------------------
 
+-- BEGIN MARKS
+-- World marks of three Zero-K widgets: geothermal spots (gui_highlight_geos.lua), predicted impacts of allied
+-- missiles (gui_missile_impacts.lua) and the sudden death circle (gui_sudden_death.lua).
+local Marks = { MAX_MISSILES = 128, MAX_GEOS = 256, FADE = 12, missiles = {}, count = 0 }
+
+function Marks.geos()
+  local list = {}
+  for _, id in ipairs(Spring.GetAllFeatures()) do
+    local def = FeatureDefs[Spring.GetFeatureDefID(id) or false]
+    if def and def.geoThermal and #list < Marks.MAX_GEOS then
+      local x, y, z = Spring.GetFeaturePosition(id)
+      if isFinite(x) and isFinite(y) and isFinite(z) then list[#list + 1] = jsonPos(x, y, z) end
+    end
+  end
+  return jsonList(list)
+end
+
+-- The gadget unit_missilewarn.lua calls this for allied missiles only (spectators with full view: for all).
+function Marks.fired(id, defID, x, y, z, impact, target)
+  local def = defID and WeaponDefs[defID]
+  if not def or not (isFinite(x) and isFinite(y) and isFinite(z) and isFinite(impact)) then return end
+  if not Marks.missiles[id] then
+    if Marks.count >= Marks.MAX_MISSILES then return end
+    Marks.count = Marks.count + 1
+  end
+  local frame = Spring.GetGameFrame()
+  impact = math.max(frame + 5, impact)
+  target = target or nil -- the gadget passes false for a missile that is not homing
+  Marks.missiles[id] = { def = def.name, aoe = def.damageAreaOfEffect, x = x, y = y, z = z,
+    fire = frame, impact = impact, die = impact + Marks.FADE, target = target }
+end
+
+function Marks.destroyed(id)
+  local m = Marks.missiles[id]
+  if m then
+    m.die = math.min(Spring.GetGameFrame() + Marks.FADE, m.die)
+    m.dead = true
+  end
+end
+
+-- Value of snapshot.missiles, nil without a missile. A homing missile follows its target while the engine tells
+-- this player where it is.
+function Marks.take(frame)
+  local ids = {}
+  for id, m in pairs(Marks.missiles) do
+    if frame >= m.die then
+      Marks.missiles[id] = nil
+      Marks.count = Marks.count - 1
+    else
+      ids[#ids + 1] = id
+    end
+  end
+  if #ids == 0 then return nil end
+  table.sort(ids)
+  local list = {}
+  for i, id in ipairs(ids) do
+    local m = Marks.missiles[id]
+    if m.target and not m.dead then
+      local x, y, z = Spring.GetUnitPosition(m.target)
+      if x and y and z then m.x, m.y, m.z = x, y, z end
+    end
+    list[i] = jsonObj({ field("id", jsonNum(id)), field("def", jsonStr(m.def)), field("aoe", jsonNum(m.aoe)),
+      field("pos", jsonPos(m.x, m.y, m.z)), field("fire", jsonNum(m.fire)), field("impact", jsonNum(m.impact)),
+      field("die", jsonNum(m.die)), field("homing", jsonBool(m.target ~= nil)) })
+  end
+  return jsonList(list)
+end
+
+-- Value of snapshot.sudden_death, nil in a game without sudden death.
+function Marks.suddenDeath()
+  local param = Spring.GetGameRulesParam
+  local frames = param("suddenDeathFrames")
+  local x, z, start = param("suddenDeathOriginX"), param("suddenDeathOriginZ"), param("suddenDeathStartDistance")
+  if not (isFinite(frames) and isFinite(x) and isFinite(z) and isFinite(start)) then return nil end
+  local fields = { field("frames", jsonNum(frames)), field("origin", jsonList({ jsonNum(x), jsonNum(z) })),
+    field("start", jsonNum(start)) }
+  local radius, progress = param("suddenDeathRadius"), param("suddenDeathProgress")
+  if isFinite(radius) then fields[#fields + 1] = field("radius", jsonNum(radius)) end
+  if isFinite(progress) then fields[#fields + 1] = field("progress", jsonNum(progress)) end
+  return jsonObj(fields)
+end
+
+function Marks.addTo(fields, frame)
+  local missiles, death = Marks.take(frame), Marks.suddenDeath()
+  if missiles then fields[#fields + 1] = field("missiles", missiles) end
+  if death then fields[#fields + 1] = field("sudden_death", death) end
+end
+
+--- A failure of a mark must not remove the widget.
+function Marks.guarded(name, ...)
+  local ok, err = pcall(Marks[name], ...)
+  if not ok and not Marks.failed then
+    Marks.failed = true
+    Spring.Echo("ZKG Bridge: marks " .. name .. " error: " .. tostring(err))
+  end
+  if ok then return err end
+end
+-- END MARKS
+
 -- Liefert nil, solange die Game-Rules-Params noch fehlen.
 local function buildMexSpots()
   local count = Spring.GetGameRulesParam("mex_count")
@@ -1007,7 +1107,8 @@ local function buildMexSpots()
     if not (x and y and z and metal) then return nil end
     spots[i] = jsonList({ jsonNum(x), jsonNum(y), jsonNum(z), jsonNum(metal) })
   end
-  return message("mex_spots", { field("spots", jsonList(spots)) })
+  return message("mex_spots", { field("spots", jsonList(spots)),
+    field("geos", Marks.guarded("geos") or jsonList({})) })
 end
 
 local function sendMexSpots()
@@ -1614,6 +1715,9 @@ local function sendSnapshot()
   local features = Features.take(Features.elapsed or 0)
   Features.elapsed = 0
   if features then fields[#fields + 1] = field("features", features) end
+  Marks.guarded("addTo", fields, frame)
+  local morphs = Warn.takeMorphs() -- last: taken only for the snapshot that is queued now
+  if morphs then fields[#fields + 1] = field("morphs", morphs) end
   queueLine(message("snapshot", fields))
 end
 
@@ -1709,6 +1813,16 @@ function Warn.take()
     list[i] = jsonObj(fields)
   end
   Warn.hits, Warn.order = {}, {}
+  return jsonList(list)
+end
+-- Up to MAX waiting morphs, each handed out once; the rest follows with the next snapshot.
+function Warn.takeMorphs()
+  if #Warn.morphs == 0 then return nil end
+  local list, rest = {}, {}
+  for i, morph in ipairs(Warn.morphs) do
+    if i <= Warn.MAX then list[i] = morph else rest[#rest + 1] = morph end
+  end
+  Warn.morphs = rest
   return jsonList(list)
 end
 -- END WARN
@@ -3128,12 +3242,40 @@ function Chat.handle(msg)
   Spring.SendCommands(command)
 end
 
+-- The console line of ZK unit_morph_finished.lua as a pattern: the widget morph_notice of the client writes it.
+function Chat.isMorphLine(text)
+  if not (WG and WG.Translate) or not ownTeam() then return false end
+  local line = WG.Translate("interface", "morph_complete", { old = "\1", new = "\2" })
+  if type(line) ~= "string" or not (line:find("\1", 1, true) and line:find("\2", 1, true)) then return false end
+  line = line:gsub("%p", "%%%0"):gsub("[\1\2]", ".+")
+  return text:find("^" .. line .. "$") ~= nil
+end
+
+function Chat.unitName(unitDefID, unitID)
+  local ud = unitDefID and UnitDefs[unitDefID]
+  if not ud then return nil end
+  local human = Spring.Utilities and Spring.Utilities.GetHumanName
+  return Chat.plain((human and human(ud, unitID)) or ud.humanName or ud.name, 128)
+end
+
+-- Own unit destroyed because it morphed (gadget unit_morph.lua sets wasMorphedTo before): both names wait for
+-- the next snapshot, also while the send buffer is full.
+function Chat.morphed(unitID, unitDefID, unitTeam)
+  if not connected or unitTeam ~= ownTeam() then return end
+  local newID = Spring.GetUnitRulesParam(unitID, "wasMorphedTo")
+  if not newID then return end
+  local old, new = Chat.unitName(unitDefID, unitID), Chat.unitName(Spring.GetUnitDefID(newID), newID)
+  if not old or not new then return end
+  Warn.morphs[#Warn.morphs + 1] = jsonObj({ field("old", jsonStr(old)), field("new", jsonStr(new)) })
+end
+
 -- chat line of a message prepared by LuaUI/chat_preprocess.lua (mute and ignore are applied before), or nil
 -- for lines the player does not see in Zero-K and for the bridge's own log lines.
 function Chat.line(msg)
   local kind = Chat.KINDS[msg.msgtype]
   local text = msg.text
   if not kind or type(text) ~= "string" then return nil end
+  if msg.msgtype == "game_message" and Chat.isMorphLine(text) then return nil end
   if kind == "console" then
     if text:find("ZKG Bridge", 1, true) then return nil end  -- own log lines, never a player's chat
     if contains(text, Chat.IGNORED) then return nil end
@@ -3503,6 +3645,20 @@ local function tryConnect()
   end
 end
 
+-- Both call-ins come from the Zero-K gadget "Missile Warning" (unit_missilewarn.lua).
+function widget:MissileFired(proID, proOwnerID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+  Marks.guarded("fired", proID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+end
+
+function widget:MissileDestroyed(proID)
+  Marks.guarded("destroyed", proID)
+end
+
+-- Map features may appear only now (gui_highlight_geos.lua rebuilds here as well).
+function widget:GamePreload()
+  mexCache, mexSent = nil, false
+end
+
 -- Console and chat lines, already parsed by Zero-K's widget handler. A failure must not remove the widget.
 function widget:AddConsoleMessage(msg)
   pcall(Chat.report, msg)
@@ -3663,6 +3819,7 @@ function widget:UnitDestroyed(unitID, unitDefID, unitTeam)
   sensing.values[unitID] = nil -- die ID kann neu vergeben werden
   if sensing.found then sensing.found[unitID] = nil end
   unitDestroyed(unitID, unitTeam)
+  pcall(Chat.morphed, unitID, unitDefID, unitTeam)
   Avoid.guarded("forget", unitID)
   ZkState.guarded("dropStarted")
 end

@@ -23,6 +23,7 @@ const MEX_REACH := 60.0  # Rechtsklick: groesster Abstand zum Metallpunkt (ZK)
 const DOUBLE_MS := 200  # engine default of DoubleClickTime, for a bridge that reports none
 const DOUBLE_SQ := 50.0  # ZK "toleranceDistSq"
 
+var ground_builds := {}  # widget id -> Callable, see api_intents.ground_build
 var state: WorldState
 var send: Callable  # (Dictionary) -> bool, von aussen gesetzt (Verbindung)
 var seq := 0
@@ -347,6 +348,15 @@ func area(type: String, center: Vector3, radius: float, queue := false, options 
 func rank(unit: int) -> int:
 	return ranks.get(unit, DEFAULT_RANK)
 
+# What a widget builds by a right click at the ground point: {"def", "pos"} or empty.
+func _widget_site(point: Vector3) -> Dictionary:
+	for site in ground_builds.values():
+		var found: Dictionary = site.call(Vector2(point.x, point.z)) if site.is_valid() else {}
+		# Without a builder of it in the selection the click stays a movement.
+		if not found.is_empty() and not builders(found["def"], false).is_empty():
+			return found
+	return {}
+
 # Befehl eines Rechtsklicks wie Zero-K auf target (-1: Boden bei point): "attack", "reclaim", "guard",
 # "repair", "mex" oder "move". Quellen (Zero-K v1.14.10.3, LuaUI/Widgets):
 # unit_default_commands.lua:47-73: Zurueckgewinnen wird Fahren, ausser bei unfertigem Ziel; Reparieren wird
@@ -376,12 +386,20 @@ func context_type(target: int, point = null) -> String:
 				return "repair"
 	elif target == -1 and point != null and not _mex_site(point).is_empty():
 		return "mex"
+	elif target == -1 and point != null and not _widget_site(point).is_empty():
+		return "build"
 	return "move"
 
 # Rechtsklick wie Zero-K (context_type), sonst fahren. Bewachen und Zurueckgewinnen gehen als cmd.
 # ctrl: a movement keeps the formation (move).
 func context(target: int, point, queue := false, meta := false, ctrl := false) -> String:
 	var type := context_type(target, point)
+	if type == "build":
+		if meta:
+			print("Vorn einreihen: Bauen nicht im Protokoll, nichts gesendet")
+			return ""
+		var found := _widget_site(point)
+		return build(found["def"], found["pos"], 0, queue)
 	if type == "mex":
 		var site := _mex_site(point)
 		if site["frame"] < 0:

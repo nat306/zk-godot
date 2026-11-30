@@ -263,6 +263,12 @@ for _evidence, _rows in {
     "Test: tests/test_info_widgets.py::test_input_display": "G4-014",
     "Test: tests/test_info_widgets.py::test_point_tracker": "G6-029",
     "Test: tests/test_info_widgets.py::test_modoptions": "G7-013",
+    "Test: tests/test_notices.py::test_unit_marker": "G6-033",
+    "Test: tests/test_notices.py::test_ignore": "G7-019",
+    "Test: tests/test_notices.py::test_morph_notice": "G8-011",
+    "Test: tests/test_world_marks.py::test_highlight_geos": "G6-023",
+    "Test: tests/test_world_marks.py::test_sudden_death": "G6-032",
+    "Test: tests/test_world_marks.py::test_missile_impacts": "G6-034",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

@@ -1,0 +1,15 @@
+{
+	"id": "sudden_death",
+	"api": 1,
+	"platz": "sudden_death",
+	"ebene": 3,
+	"default": true,
+	"rechte": ["zustand", "welt"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "color", "typ": "farbe", "standard": "#ff3333cc", "pfad": "Settings/Interface/Map/Sudden Death", "quelle": "godot"},
+		{"schluessel": "mid_color", "typ": "farbe", "standard": "#33ff3399", "pfad": "Settings/Interface/Map/Sudden Death", "quelle": "godot"},
+		{"schluessel": "thickness", "typ": "zahl", "standard": 7, "bereich": [1, 10, 0.1], "pfad": "Settings/Interface/Map/Sudden Death", "quelle": "godot"}
+	],
+	"vorlage": {"dateien": ["LuaUI/Widgets/gui_sudden_death.lua"], "version": "v1.14.10.3"}
+}

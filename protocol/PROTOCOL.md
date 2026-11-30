@@ -155,6 +155,8 @@ Units with `visibility` `own` may carry (opt.): `cloak` `{"on", "radius"}` while
 
 Per point `[x, y, z, metal]` from the game-rules params `mex_*`. As long as these are missing, the bridge checks again every second and sends nothing yet; a map without points yields an empty list. Whether a point is occupied follows only from visible `staticmex`.
 
+`geos` (optional): `[x, y, z]` of every map feature with `geoThermal`, at most 256; sent again after `GamePreload`.
+
 ### `game`
 
 ```json
@@ -266,6 +268,14 @@ For the client, for each sensor of an own or allied unit: the value from `sensor
 
 The bridge queries each unit at most once per second: the next round over all own and allied units begins at the earliest 1 s after the end of the previous one, distributed over several updates (share of the time budget of the sampling, `docs/measurements.md`). Changes therefore arrive delayed (at least until the next round, with many units longer). Until the first query, i.e. shortly after a unit appears and after each reconnect, the field is missing even for a deviating unit; the client takes the catalog value meanwhile.
 
+#### Morphed units `morphs`
+
+```json
+{"protocol_version":8,"msg":"snapshot","frame":5415,"units":[],"morphs":[{"old":"Strike Commander Lvl 1","new":"Strike Commander Lvl 2"}]}
+```
+
+Optional `morphs` (new optional field, no version change): own units that were destroyed because they morphed (rules param `wasMorphedTo`), oldest first, with the names of both units as plain text of at most 128 bytes. Never recorded for spectators or units of other teams. Each morph is in exactly one snapshot: while the send buffer is full it waits for the next snapshot that is sent; at most 64 per snapshot, the rest follows. What was not delivered when the connection ends is dropped, and a new connection repeats nothing. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). Older clients ignore the field and, as the console line is omitted, show no morph notice at all (the client reports no capabilities to the bridge).
+
 #### Sight grid `sight`
 
 ```json
@@ -287,6 +297,18 @@ The bridge may drop to 5 snapshots per second from 200 units; the client does no
 ```
 
 Optional `features` (new optional field, no version change): map features this player can see (wrecks, debris heaps, and others that hold metal or energy), as differences. Source is `Spring.GetAllFeatures`; because the engine does not filter it for a widget with full view (spectator, eliminated player), the bridge then applies the engine rule for the own alliance itself (Gaia features always, all others only with `Spring.IsPosInLos` for `GetMyAllyTeamID()`; a non-Gaia feature that the game marks as always visible is not reported then, the engine has no getter for that mark). `add` entries are `[id, model, x, z, dir, size]`: engine feature id, model name of the feature definition in lower case without folder and suffix (key of `wrecks` in the asset manifest), position, `dir` as for units, footprint side in elmos. An entry with a known `id` replaces it. `remove` lists ids that no longer exist or are no longer visible. `full` `true` (first message per connection with this field): the client drops its features first. Optional `res`: rows `[id, metal, energy]` with what a reported feature holds now (`Spring.GetFeatureResources`, two decimals); sent with the `add` entry if either is not zero, and again whenever the value changes (reclaim). A feature without a row holds nothing. Reported are features whose model name contains `dead`, `wreck`, `debris` or `heap` or ends in `_d` (drawn by the client), and others (trees, rocks) whose type holds metal or energy; geothermal vents and features without a model are not. At most one report per 0.5 s, only on change (the first one always). Per report at most 200 new `add` entries of each of the two kinds and 200 changed `res` rows of known features (the rest follows with the next snapshot); at most 4000 features of each kind at once. A snapshot without `features` means: unchanged.
+
+#### World marks `missiles`, `sudden_death`
+
+```json
+{"protocol_version":8,"msg":"snapshot","frame":5415,"units":[],"missiles":[{"id":912,"def":"tacnuke_weapon","aoe":256,"pos":[1200.0,60.0,3100.0],"fire":5300,"impact":5600,"die":5612,"homing":false}],"sudden_death":{"frames":54000,"origin":[4096,4096],"start":6000,"radius":6000,"progress":0}}
+```
+
+Optional (new optional fields, no version change); a snapshot without one of them means: none.
+
+`missiles`: missiles reported by the call-ins `MissileFired` and `MissileDestroyed` of the Zero-K gadget `unit_missilewarn.lua`, which decides visibility (own alliance; spectators with full view: all). Per entry projectile `id`, weapon definition name `def`, its `aoe` (`damageAreaOfEffect`), predicted impact `pos`, game frames `fire`, `impact` (at least 5 after `fire`) and `die` (12 after the impact, earlier once destroyed), `homing`. A homing entry follows `Spring.GetUnitPosition` of its target while the engine answers. At most 128.
+
+`sudden_death`: game rules params of `game_sudden_death.lua`: start frame `frames`, centre `origin` ([x,z]), `start` distance, and when set the current `radius` (negative once gone) and `progress`.
 
 ### `unit_created`, `unit_removed`
 

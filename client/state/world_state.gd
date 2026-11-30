@@ -25,6 +25,7 @@ signal command_answered(command: String, accepted: bool, code: String)  # comman
 signal players_changed  # new player list (players.gd), or emptied
 signal chat_changed  # new line in chat, or emptied
 signal points_received(points: Array)  # map points of allies: {"pos": Vector3, "color": Color, "label": String}
+signal unit_morphed(old_name: String, new_name: String)  # own unit, snapshot.morphs
 
 const Catalog := preload("res://state/catalog.gd")
 const Reach := preload("res://state/reach.gd")
@@ -40,6 +41,7 @@ const Havens := preload("res://state/havens.gd")
 const WidgetOrders := preload("res://state/widget_orders.gd")
 const PROTOCOL_VERSION := 8
 const Players := preload("res://state/players.gd")
+const Marks := preload("res://state/world_marks.gd")
 const SHARE_MAX := 10000000  # metal or energy of one gift (bridge Share.MAX_AMOUNT)
 const SHARE_UNITS := 256     # units of one gift (bridge MAX_UNITS)
 const CHAT_KINDS := ["all", "allies", "spectators", "private", "host", "game", "console"]
@@ -77,9 +79,12 @@ var start_phase := {}  # game.start before the match (start_phase.gd), empty: no
 var paused := false
 var nuke_warning := false  # game.nuke_warning: Zero-K "recentNukeLaunch"
 var spectator := false
+var missiles: Array = []     # snapshot.missiles (state/world_marks.gd)
+var sudden_death := {}       # snapshot.sudden_death, empty: none
 var players: Array = []  # rows of the message "players"
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
 var modoptions := {}    # hello.modoptions: {"changed": [{"name", "value", "desc"}], opt. "notes"}; empty: none
+var ignored := {}  # player name -> true (set_ignored)
 var my_ally_team := -1  # -1: unknown
 var ally_starts := {}   # hello.ally_starts (ally_starts.gd), empty: not reported
 var my_team := -1       # -1: none (spectator) or unknown
@@ -154,6 +159,8 @@ func handle(msg: Dictionary) -> void:
 				set_frame(int(msg["frame"]))
 			sight.apply(msg.get("sight"), frame)
 			features.apply(msg.get("features"))
+			missiles = Marks.missiles(msg.get("missiles"))
+			sudden_death = Marks.sudden_death(msg.get("sudden_death"))
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -163,6 +170,7 @@ func handle(msg: Dictionary) -> void:
 					if not unit.is_empty():
 						clean.append(unit)
 				apply_snapshot(clean)
+			_morphs(msg.get("morphs"))
 		"unit_created":
 			var unit := parse_unit(msg.get("unit"))
 			if not unit.is_empty():
@@ -213,6 +221,8 @@ func _hello(msg: Dictionary) -> void:
 	havens = []
 	ferry = {}
 	firezones = {}
+	missiles = []
+	sudden_death = {}
 	sight.hello(msg)
 	features.clear()
 	map_changed.emit()
@@ -220,10 +230,44 @@ func _hello(msg: Dictionary) -> void:
 func _chat(msg: Dictionary) -> void:
 	var kind := _text(msg.get("kind"))
 	var text := plain_line(_text(msg.get("text")), CHAT_TEXT)
-	if not kind in CHAT_KINDS or text.strip_edges().is_empty():
+	var name := plain_line(_text(msg.get("name")), CHAT_TEXT)
+	if not kind in CHAT_KINDS or text.strip_edges().is_empty() or _is_ignored(kind, name, text):
 		return
-	chat.append({"kind": kind, "text": text, "name": plain_line(_text(msg.get("name")), CHAT_TEXT),
-		"spectator": msg.get("spectator") == true, "at": Time.get_ticks_msec()})
+	_append_line(kind, text, name, msg.get("spectator") == true)
+
+# A line of a widget of this client, shown with the game messages.
+func local_line(text: String) -> void:
+	var line := plain_line(text, CHAT_TEXT)
+	if not line.strip_edges().is_empty():
+		_append_line("game", line, "", false)
+
+# Names whose chat lines are dropped on arrival (widget ignore).
+func set_ignored(names: Array) -> void:
+	ignored = {}
+	for n in names:
+		ignored[str(n)] = true
+
+# Like ZK cawidgets.lua: lines of an ignored player, and host lines relaying one ("<name> ...").
+func _is_ignored(kind: String, name: String, text: String) -> bool:
+	if ignored.has(name):
+		return true
+	return kind == "host" and text.begins_with("<") and text.contains(">") \
+		and ignored.has(text.substr(1, text.find(">") - 1))
+
+# Each entry is reported once by the bridge: nothing is kept here.
+func _morphs(list) -> void:
+	if spectator or not list is Array:
+		return
+	for entry in list:
+		if not entry is Dictionary:
+			continue
+		var old_name := plain_line(_text(entry.get("old")), CHAT_TEXT).strip_edges()
+		var new_name := plain_line(_text(entry.get("new")), CHAT_TEXT).strip_edges()
+		if not old_name.is_empty() and not new_name.is_empty():
+			unit_morphed.emit(old_name, new_name)
+
+func _append_line(kind: String, text: String, name: String, by_spectator: bool) -> void:
+	chat.append({"kind": kind, "text": text, "name": name, "spectator": by_spectator, "at": Time.get_ticks_msec()})
 	if chat.size() > CHAT_HISTORY:
 		chat = chat.slice(chat.size() - CHAT_HISTORY)
 	chat_changed.emit()
@@ -463,6 +507,8 @@ func clear() -> void:
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
+	missiles = []
+	sudden_death = {}
 	double_click_ms = -1
 	teams = {}
 	havens = []

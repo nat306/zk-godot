@@ -1,0 +1,14 @@
+{
+	"id": "morph_notice",
+	"api": 1,
+	"platz": "morph_notice",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/unit_morph_finished.lua"],
+		"version": "v1.14.10.3"
+	}
+}

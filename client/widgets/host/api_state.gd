@@ -22,6 +22,8 @@ signal commanders_changed
 signal startbox_changed
 signal commands_changed
 signal chat_changed
+signal unit_killed(id: int)  # reported destroyed, also if no longer listed
+signal unit_morphed(old_name: String, new_name: String)
 signal players_changed
 signal points_received(points: Array)
 
@@ -44,6 +46,12 @@ var nuke_warning: bool:
 	get: return _world.nuke_warning
 var double_click_ms: int:  # engine DoubleClickTime of the player, -1: not reported
 	get: return _world.double_click_ms
+var geos: Array:  # copy: geothermal spots (Vector3)
+	get: return _world.catalog.geos.duplicate()
+var missiles: Array:  # copy: allied missiles in flight (state/world_marks.gd)
+	get: return _world.missiles.duplicate(true)
+var sudden_death: Dictionary:  # copy: empty in a game without sudden death
+	get: return _world.sudden_death.duplicate()
 var spectator: bool:
 	get: return _world.spectator
 var chat: Array:
@@ -87,6 +95,8 @@ func _init(world: RefCounted) -> void:
 	_link("startbox_changed", func(): startbox_changed.emit())
 	_link("commands_changed", func(): commands_changed.emit())
 	_link("chat_changed", func(): chat_changed.emit())
+	_link("unit_killed", func(id): unit_killed.emit(id))
+	_link("unit_morphed", func(old_name, new_name): unit_morphed.emit(old_name, new_name))
 	_link("players_changed", func(): players_changed.emit())
 	_link("points_received", func(points): points_received.emit(points.duplicate(true)))
 
@@ -193,6 +203,9 @@ func startbox() -> Dictionary:
 
 func info(defid: String) -> Dictionary:
 	return _world.catalog.info(defid).duplicate(true)
+
+func known_defs() -> Array:
+	return _world.catalog.units.keys()
 
 func human(defid: String) -> String:
 	return _world.catalog.human(defid)

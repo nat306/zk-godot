@@ -1,6 +1,7 @@
 extends RefCounted
 # Katalog, Metallpunkte und Befehlskatalog der Bridge (Vertrag v4) in festen Typen; ohne Szenenknoten.
 
+const Marks := preload("res://state/world_marks.gd")
 const TABS := ["economy", "defence", "special", "factory", "units_factory", "units_mobile"]
 const ORDERS := ["move", "fight", "patrol", "attack", "stop", "repair"]
 const COLUMNS := 6
@@ -12,6 +13,7 @@ var units := {}    # defid -> Typ (opt. "default_spacing", "jump")
 var weapons := {}  # Name -> {"aoe": float, "color": Color}
 var menu := {}     # defid -> {"tab", "factory", "row", "col"}
 var spots := []    # Vector4(x, Hoehe, z, Metall)
+var geos := []     # geothermal spots (Vector3)
 # Befehlskatalog der Auswahl aus command_descs, in Reihenfolge der Engine: {"id", "name", "action",
 # "type", "tooltip", "hidden", "disabled", "source", "units", bei Zustaenden "states", "value", "mixed"}.
 var commands: Array = []
@@ -22,6 +24,7 @@ func clear() -> void:
 	weapons.clear()
 	menu.clear()
 	spots.clear()
+	geos = []
 	commands.clear()
 	covered.clear()
 
@@ -84,6 +87,7 @@ static func parse_sensors(v) -> Dictionary:
 
 func load_spots(msg: Dictionary) -> void:
 	spots.clear()
+	geos = Marks.geos(msg.get("geos"))
 	var list = msg.get("spots")
 	if list is Array:
 		for s in list:
