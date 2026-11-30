@@ -4,9 +4,10 @@ extends RefCounted
 signal mode_changed
 signal setting_changed(key: String)
 signal keys_changed
-# Every key and mouse button event, for showing it: {"kind": "key", "pressed", "modifier" ("Space", "Ctrl", "Alt",
-# "Shift" or ""), "mod", "char"}, {"kind": "button", "pressed", "button" (1 left, 2 middle, 3 right, 4, 5)} or
-# {"kind": "reset"} when the window lost the focus.
+# Right "eingabe": every key and mouse button event, for showing it: {"kind": "key", "pressed", "modifier"
+# ("Space", "Ctrl", "Alt", "Shift" or ""), "mod", "char"}, {"kind": "button", "pressed", "button" (1 left, 2 middle,
+# 3 right, 4, 5)} or {"kind": "reset"} when the window lost the focus or a text field got it. Nothing arrives
+# while a text field has the focus.
 signal input_seen(input: Dictionary)
 
 var id := ""

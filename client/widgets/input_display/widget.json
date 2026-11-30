@@ -4,7 +4,7 @@
 	"platz": "input_display",
 	"ebene": 30,
 	"default": true,
-	"rechte": [],
+	"rechte": ["eingabe"],
 	"tasten": [],
 	"einstellungen": [
 		{"schluessel": "enable", "typ": "bool", "standard": false, "pfad": "Settings/HUD Panels/Extras/Display Keys", "quelle": "godot"},

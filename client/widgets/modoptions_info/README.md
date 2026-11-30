@@ -1,6 +1,16 @@
-# Changed game options
+# Changed game options (`modoptions_info`)
 
-Before the match, lists the game options that differ from their defaults, like the Zero-K widget `gui_custommodoptions_info.lua`; a click on a name shows its value. With `option_notes`, a second window shows the notes. No window in missions and campaign battles, with `hidemodoptionswindow`, or if only chat muting and game speed limits differ. The data comes from `hello.modoptions`.
+## Purpose
+
+See before the match which game options differ from their defaults.
+
+## Template
+
+`LuaUI/Widgets/gui_custommodoptions_info.lua`, Zero-K v1.14.10.3.
+
+## Function
+
+Before the match, lists the game options that differ from their defaults; a click on a name shows its value. With `option_notes`, a second window shows the notes. No window in missions and campaign battles, with `hidemodoptionswindow`, or if only chat muting and game speed limits differ. The data comes from `hello.modoptions`.
 
 The original has no settings; its fixed rules (lines of `gui_custommodoptions_info.lua`):
 
@@ -13,3 +23,8 @@ The original has no settings; its fixed rules (lines of `gui_custommodoptions_in
 | compared options | bool, number, string, list against `def` (l. 54-75) | same |
 | automatic handicap | extra entry from `econ_mult_auto_value` (l. 89-95) | same |
 | game start | window closes (`GameStart`, l. 187) | window only before the match |
+
+## Deviation
+
+- The windows are drawn in the style of this client, not as Chili windows; pixels were not compared.
+- The window shows only before the match, from the data of the last `hello`.

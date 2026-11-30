@@ -1,6 +1,6 @@
 extends SceneTree
 # Info widgets with the real host, state, view and input, without a bridge (tests/test_info_widgets.py):
-# godot --headless --path client --script res://host_test/info_run.gd -- --part=modoptions|input|points
+# godot --headless --path client --script res://host_test/info_run.gd -- --part=modoptions|input|typing|points
 
 const Host := preload("res://widgets/host/host.gd")
 const WorldState := preload("res://state/world_state.gd")
@@ -68,6 +68,7 @@ func _run() -> void:
 		match part:
 			"modoptions": await _modoptions()
 			"input": await _input_display()
+			"typing": await _typing()
 			"points": await _points()
 			_: _check(false, "unknown part")
 	host.free()
@@ -197,6 +198,102 @@ func _input_display() -> void:
 	await _frames()
 	_check(host.settings.set_value("input_display", "enable", false) == "", "switched off")
 	_check(not widget.keys_panel.visible and not widget.mouse_panel.visible, "hidden again")
+
+# One press and release with the character, as typing produces it.
+func _type(text: String) -> void:
+	for i in text.length():
+		var c := text.unicode_at(i)
+		for down in [true, false]:
+			var event := InputEventKey.new()
+			event.keycode = String.chr(c).to_upper().unicode_at(0) as Key
+			event.physical_keycode = event.keycode
+			event.unicode = c if down else 0
+			event.pressed = down
+			root.push_input(event)
+		await process_frame
+
+# Only a widget with the right "eingabe" gets input, and nothing while a text field has the focus.
+func _typing() -> void:
+	var widget: Node = host.widget("input_display")
+	widget.set_process(false)
+	_hello()
+	_game("running")
+	_check(host.settings.set_value("input_display", "enable", true) == "", "switched on")
+	var got := {}  # widget id -> what its api reported
+	for id in host.running:
+		got[id] = []
+		host.running[id]["api"].input_seen.connect(func(input): got[id].append(input))
+	await _type("q")
+	_button(MOUSE_BUTTON_LEFT, true)
+	_button(MOUSE_BUTTON_LEFT, false)
+	_check(got["input_display"].size() == 4, "with the right: %s" % [got["input_display"]])
+	var others: Array = got.keys().filter(func(id): return id != "input_display" and not got[id].is_empty())
+	_check(got.size() > 3 and others.is_empty(), "nothing without the right: %s" % [others])
+
+	# The real chat: Enter opens it while Ctrl is still held.
+	_key(KEY_CTRL, true)
+	_button(MOUSE_BUTTON_RIGHT, true)
+	_check(widget.text == "Ctrl" and widget.button == 3, "shown before typing: " + widget.text)
+	var chat: Node = host.widget("chat")
+	got["input_display"].clear()
+	_key(KEY_ENTER, true)
+	await _frames()
+	_check(chat.panel.is_open() and root.gui_get_focus_owner() == chat.panel.input, "the chat is open")
+	_check(got["input_display"].size() == 2 and got["input_display"][-1] == {"kind": "reset"},
+		"the opening Enter, then reset: %s" % [got["input_display"]])
+	_check(widget.text == "" and widget.button == 0 and widget.held.is_empty() and widget.buttons.is_empty()
+		and not widget.pressed and widget.key_wait.is_empty() and widget.mouse_wait.is_empty(),
+		"cleared at once: '%s' %d %s" % [widget.text, widget.button, widget.held])
+	got["input_display"].clear()
+	_key(KEY_ENTER, false)
+	_key(KEY_CTRL, false)
+	await _type("secret")
+	_check(chat.panel.input.text == "secret", "typed into the chat: " + chat.panel.input.text)
+	# A click beside the field: still typing when it arrives, the chat closes with it.
+	_button(MOUSE_BUTTON_MIDDLE, true)
+	widget.step(0.1)
+	_check(got["input_display"].is_empty() and widget.text == "" and widget.button == 0,
+		"nothing while typing: %s '%s'" % [got["input_display"], widget.text])
+
+	await _frames()
+	_button(MOUSE_BUTTON_MIDDLE, false)
+	_check(got["input_display"].is_empty(), "no release of a click while typing: %s" % [got["input_display"]])
+
+	# A key still held when the field closes: neither its repeat nor its release gets out.
+	_key(KEY_ENTER, true)
+	_key(KEY_ENTER, false)
+	await _frames()
+	_check(chat.panel.is_open(), "the chat is open again")
+	got["input_display"].clear()
+	_key(KEY_X, true)
+	chat.panel.close()
+	await _frames()
+	var repeat := InputEventKey.new()
+	repeat.keycode = KEY_X
+	repeat.physical_keycode = KEY_X
+	repeat.pressed = true
+	repeat.echo = true
+	root.push_input(repeat)
+	_key(KEY_X, false)
+	widget.step(0.1)
+	_check(got["input_display"].is_empty() and widget.text == "", "nothing afterwards: %s" % [got["input_display"]])
+	await _type("a")
+	_check(got["input_display"].size() == 2 and widget.text == "A",
+		"input again after the field: %s" % [got["input_display"]])
+
+	# Any other text field.
+	for field in [LineEdit.new(), TextEdit.new()]:
+		root.add_child(field)
+		_key(KEY_SHIFT, true)
+		field.grab_focus()
+		_check(widget.text == "" and widget.held.is_empty(), "%s: cleared: '%s'" % [field.get_class(), widget.text])
+		got["input_display"].clear()
+		_key(KEY_SHIFT, false)
+		await _type("pw")
+		_check(got["input_display"].is_empty() and widget.text == "",
+			"%s: nothing while typing: %s" % [field.get_class(), got["input_display"]])
+		field.free()
+		await _frames()
 
 func _marks_of(points: Array) -> void:
 	world.handle({"protocol_version": 8, "msg": "events", "frame": 2, "events": [], "dropped": 0, "points": points})

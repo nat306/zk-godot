@@ -43,6 +43,11 @@ func _setting(key: String) -> void:
 		_apply()
 
 func _apply() -> void:
+	_clear()
+	keys_panel.visible = api.setting("enable")
+	mouse_panel.visible = keys_panel.visible
+
+func _clear() -> void:
 	held.clear()
 	buttons.clear()
 	pressed = false
@@ -51,8 +56,6 @@ func _apply() -> void:
 	mouse_wait = {}
 	_show_text("")
 	_show_button(0)
-	keys_panel.visible = api.setting("enable")
-	mouse_panel.visible = keys_panel.visible
 
 # Zero-K places, kept inside the window, the mouse display never over the key display.
 func _place() -> void:
@@ -74,11 +77,8 @@ func _input_seen(input: Dictionary) -> void:
 				_show_button(input["button"])
 			else:
 				buttons.erase(input["button"])
-		"reset":  # the window lost the focus: releases do not arrive
-			held.clear()
-			buttons.clear()
-			pressed = false
-			_delay_keys("")
+		"reset":  # the window lost the focus or a text field got it: nothing stays on screen
+			_clear()
 
 func _key(input: Dictionary) -> void:
 	var modifier: String = input["modifier"]

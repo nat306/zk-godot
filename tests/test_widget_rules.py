@@ -9,7 +9,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 FIELDS = ("id", "api", "platz", "ebene", "default", "rechte", "tasten", "einstellungen", "vorlage")
 API_VERSIONS = (1,)
-RIGHTS = ("zustand", "absichten", "welt", "bilder", "engine_optionen")
+RIGHTS = ("zustand", "absichten", "welt", "bilder", "eingabe", "engine_optionen")
 CONTEXTS = ("global", "zielwahl", "platzierung", "fokus", "menue")
 SETTING_FIELDS = ("schluessel", "typ", "standard", "standard_macos", "bereich", "pfad", "quelle")
 SETTING_TYPES = ("bool", "zahl", "auswahl", "farbe", "taste")

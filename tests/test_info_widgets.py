@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Info widgets: modoptions_info (G7-013), input_display (G4-014) and point_tracker (G6-029) in the real client
-headless (client/host_test/info_run.gd) and the bridge data with plain Lua 5.1 (tests/info_bridge.lua).
+headless (client/host_test/info_run.gd) and the bridge data with plain Lua 5.1 (tests/info_bridge.lua,
+tests/info_wiring.lua).
 Godot: environment variable GODOT or `godot` in PATH."""
 import os, socket, subprocess, tempfile, unittest
 
@@ -35,29 +36,26 @@ class InfoWidgets(unittest.TestCase):
     def test_input_display(self):
         self.part("input")
 
+    def test_input_only_with_right_and_outside_text_fields(self):
+        self.part("typing")
+
     def test_point_tracker(self):
         self.part("points")
 
-    def test_bridge(self):
+    def lua(self, script, done):
         lua = os.environ.get("ZKG_LUA") or os.path.join(os.path.dirname(os.environ.get("ZKG_LUAC") or DEFAULT_LUAC),
                                                          "lua5.1")
-        run = subprocess.run([lua, os.path.join(ROOT, "tests", "info_bridge.lua"), BRIDGE], capture_output=True,
-                             text=True, timeout=30)
+        run = subprocess.run([lua, os.path.join(ROOT, "tests", script), BRIDGE], capture_output=True, text=True,
+                             timeout=30)
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("INFO OK:", run.stdout)
+        self.assertIn(done, run.stdout)
+
+    def test_bridge(self):
+        self.lua("info_bridge.lua", "INFO OK:")
 
     def test_bridge_wiring(self):
-        """The places that connect the block INFO with the engine and the messages."""
-        with open(BRIDGE, encoding="utf-8") as f:
-            source = f.read()
-        for needed in ("function widget:MapDrawCmd(playerID, cmdType, px, py, pz, label)\n"
-                       "  Info.point(playerID, cmdType, px, py, pz, label)\nend",
-                       "Info.hello(), -- nil without changed mod options",
-                       "local points = Info.take()",
-                       "not damaged and not points then return end",
-                       'if points then fields[#fields + 1] = field("points", points) end',
-                       "  Info.points = {}\n"):
-            self.assertIn(needed, source)
+        """The whole bridge: MapDrawCmd, events.points, hello.modoptions and the change of the session."""
+        self.lua("info_wiring.lua", "WIRING OK:")
 
 if __name__ == "__main__":
     unittest.main()

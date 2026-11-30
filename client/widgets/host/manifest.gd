@@ -6,7 +6,7 @@ const Keys := preload("res://widgets/host/keys.gd")
 const Settings := preload("res://widgets/host/settings.gd")
 const FIELDS := ["id", "api", "platz", "ebene", "default", "rechte", "tasten", "einstellungen", "vorlage"]
 const API_VERSION := 1
-const RIGHTS := ["zustand", "absichten", "welt", "bilder", "engine_optionen"]
+const RIGHTS := ["zustand", "absichten", "welt", "bilder", "eingabe", "engine_optionen"]
 const SETTING_FIELDS := ["schluessel", "typ", "standard", "standard_macos", "bereich", "pfad", "quelle"]
 # Feste Plaetze mit dem Anker ihrer Flaeche.
 const SLOTS := {
