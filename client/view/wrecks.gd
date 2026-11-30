@@ -1,6 +1,8 @@
 extends Node3D
 ## Wrecks and debris on the ground (state/features.gd). One MultiMesh per model and map cell, rebuilt only when
 ## its content changes, so a battlefield full of wrecks costs a few draw calls and nothing per frame.
+## Metal highlight: each instance carries its colour; showing it only flips a shader switch. Features without a
+## model of their own (rocks) that hold metal are drawn as simple marks, visible only while highlighting.
 
 const Features := preload("res://state/features.gd")
 const UnitModel := preload("res://view/unit_model.gd")
@@ -12,6 +14,8 @@ const COOLING := 9.0        # seconds a fresh wreck glows
 const RECENT := 3.0         # seconds between a destruction and the report of its wreck
 const NEAR := 64.0          # elmos between them
 const FALLBACK := "?"       # key of the own block shape (no usable asset)
+const MARK := "*"           # key of the mark of a feature with metal and no model
+const MIN_METAL := 1.0      # only more metal than this is highlighted (ZK gui_metal_features_gl4.lua)
 const GENERIC := ["debris", "dead", "wreck", "heap"]
 const SUFFIX := "_d"        # wrecks named like this; GENERIC and SUFFIX select what the bridge sends (Features.WORDS)
 
@@ -27,6 +31,9 @@ var materials := {} # texture pair -> ShaderMaterial
 var recent: Array = []  # [seconds, Vector3] of destroyed units
 var clock := 0.0
 var hot_until := 0.0
+var highlighting := false
+var written := {}  # id -> instance data of its multimesh (headless runs cannot read it back)
+var _slots := {}  # id -> instance index in its cell
 var _dirty := {}
 
 func setup(state: Features, ground: Object, external: RefCounted) -> void:
@@ -34,6 +41,43 @@ func setup(state: Features, ground: Object, external: RefCounted) -> void:
 	terrain = ground
 	assets = external
 	features.changed.connect(_changed)
+	features.resources_changed.connect(_resources)
+
+## Colour of the metal highlight (ZK gui_metal_features_gl4.lua AddFeature); black: not highlighted.
+static func metal_color(metal: float) -> Color:
+	if not metal > MIN_METAL:
+		return Color(0, 0, 0)
+	var x100 := 80.0 / (80.0 + metal)
+	var x1000 := 1000.0 / (1000.0 + metal)
+	return Color(1.0 - x1000, x1000 - x100, x100)
+
+func set_highlight(on: bool) -> void:
+	if on == highlighting:
+		return
+	highlighting = on
+	for m: ShaderMaterial in materials.values():
+		m.set_shader_parameter("highlight", on)
+	for cell in cells.values():
+		if cell["model"] == MARK:
+			(cell["node"] as Node3D).visible = on
+
+func _resources(ids: Array) -> void:
+	for id in ids:
+		var key: String = placed.get(id, "")
+		if key == "":  # a feature without a model that holds metal now
+			if features.items.has(id) and features.items[id]["metal"] > MIN_METAL:
+				_changed([id], [], false)
+			continue
+		if cells[key]["model"] == MARK and features.items[id]["metal"] <= MIN_METAL:
+			_changed([id], [], false)  # nothing left to mark
+			continue
+		_write((cells[key]["node"] as MultiMeshInstance3D).multimesh, id)
+
+# Instance data: destruction time and highlight colour.
+func _write(multi: MultiMesh, id: int) -> void:
+	var c := metal_color(features.items[id]["metal"])
+	written[id] = Color(born.get(id, -1000.0), c.r, c.g, c.b)
+	multi.set_instance_custom_data(_slots[id], written[id])
 
 ## A unit was destroyed here: a wreck reported at this place shortly after is still hot.
 func destroyed(at: Vector3) -> void:
@@ -63,6 +107,8 @@ func _drop_all() -> void:
 		(cell["node"] as Node).queue_free()
 	cells.clear()
 	placed.clear()
+	_slots.clear()
+	written.clear()
 	born.clear()
 	_dirty.clear()
 
@@ -104,18 +150,21 @@ func _remove(id: int) -> void:
 	if key == "":
 		return
 	placed.erase(id)
+	_slots.erase(id)
+	written.erase(id)
 	cells[key]["ids"].erase(id)
 	_dirty[key] = true
 
 # Key of the mesh to draw: the model itself, a generic debris heap for wrecks of units without converted
-# assets, the own block shape without assets, "" for features the client cannot show (trees, rocks).
+# assets, the own block shape without assets; for features the client cannot show (trees, rocks) the mark if
+# they hold metal, else "".
 func _model_for(item: Dictionary) -> String:
 	var name: String = item["model"]
 	var known: Dictionary = assets.wreck_info(name) if assets != null else {}
 	if not known.is_empty() and _mesh(name) != null:
 		return name
 	if not (name.ends_with(SUFFIX) or GENERIC.any(func(word): return name.contains(word))):
-		return ""
+		return MARK if item.get("metal", 0.0) > MIN_METAL and _mesh(MARK) != null else ""
 	var side := clampi(roundi(item["size"] / 16.0), 2, 4)
 	for stem in ["debris%dx%da" % [side, side], "debris%dx%dc" % [side, side], "debris2x2a"]:
 		if assets != null and not assets.wreck_info(stem).is_empty() and _mesh(stem) != null:
@@ -126,13 +175,18 @@ func _mesh(model: String) -> Mesh:
 	if meshes.has(model):
 		return meshes[model]
 	var mesh: Mesh = null
-	if model == FALLBACK:
+	if model == MARK:
+		var crystal := SphereMesh.new()
+		crystal.radius = 9.0
+		crystal.height = 16.0
+		crystal.radial_segments = 6
+		crystal.rings = 2
+		crystal.material = _material({})
+		mesh = crystal
+	elif model == FALLBACK:
 		var block := BoxMesh.new()
 		block.size = Vector3(18, 7, 14)
-		var dark := StandardMaterial3D.new()
-		dark.albedo_color = Color(0.13, 0.11, 0.1)
-		dark.roughness = 0.8
-		block.material = dark
+		block.material = _material({})
 		mesh = block
 	else:
 		mesh = _merged(model)
@@ -171,7 +225,11 @@ func _material(info: Dictionary) -> Material:
 	if not materials.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = SHADER
-		m.set_shader_parameter("color_tex", assets.texture(info, "color", true, true))
+		m.set_shader_parameter("highlight", highlighting)
+		if info.is_empty():  # own shapes: plain dark colour
+			m.set_shader_parameter("tint", Color(0.13, 0.11, 0.1))
+		else:
+			m.set_shader_parameter("color_tex", assets.texture(info, "color", true, true))
 		if info.has("other"):
 			m.set_shader_parameter("other_tex", assets.texture(info, "other", true, true))
 		m.set_shader_parameter("cooling", COOLING)
@@ -189,6 +247,9 @@ func _cell(model: String) -> Dictionary:
 	node.layers = UnitModel.LAYERS  # lit like units, scorch decals stay on the ground
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if Graphics.tier() >= 2 \
 			else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if model == MARK:
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.visible = highlighting
 	add_child(node)
 	return {"node": node, "model": model, "ids": {}}
 
@@ -206,8 +267,12 @@ func _fill(key: String) -> void:
 	multi.instance_count = ids.size()
 	for i in ids.size():
 		var item: Dictionary = features.items[ids[i]]
-		multi.set_instance_transform(i, transform_for(item["pos"], item["dir"]))
-		multi.set_instance_custom_data(i, Color(born.get(ids[i], -1000.0), 0, 0, 0))
+		var at := transform_for(item["pos"], item["dir"])
+		if cell["model"] == MARK:
+			at.basis = at.basis.scaled(Vector3.ONE * clampf(item["size"] / 24.0, 0.7, 3.0))
+		_slots[ids[i]] = i
+		multi.set_instance_transform(i, at)
+		_write(multi, ids[i])
 
 ## Standing on the ground, turned to the heading and leaning a little with the slope.
 func transform_for(p: Vector2, heading: float) -> Transform3D:

@@ -67,6 +67,8 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 
 `lastmsgpos` (F3) is bound in part: it moves the camera to the last "under attack" warning (`widgets/attack_warning`).
 
+`showeco` (F4) is bound in part: it switches the geothermal pillars, crosses and right click building of `widgets/highlight_geos`; there is no metal map view.
+
 ## No function in the client or bridge
 
 | Zero-K action | Key |
@@ -76,7 +78,7 @@ An open build tab keeps its grid keys: there Alt+A, Alt+S, Alt+W and N belong to
 | `speedup`, `slowdown`, `singlestep`, `forcestart` | + / -, Alt+O, Alt+F |
 | `specteam 0` to `19` | 0 to 9, Ctrl+0 to 9 (the digits select groups in the client) |
 | `togglecammode`, `movereset`, `movetilt`, `increaseviewradius`, `decreaseviewradius`, `controlunit` | Ctrl/Shift+Backspace, Alt, Ctrl, Home, End, Alt+P |
-| `showelevation`, `showpathtraversability`, `showeco`, `togglestatsgraph`, `luaui showhealthbars` | F1, F2, F4, Alt+F1, Alt+F9 |
+| `showelevation`, `showpathtraversability`, `togglestatsgraph`, `luaui showhealthbars` | F1, F2, Alt+F1, Alt+F9 |
 | `savegame`, `createvideo`, `screenshot png` / `jpg` | Ctrl+Shift+F8, Ctrl+Shift+F10, F12, Ctrl+F12 |
 | `viewlobby`, `luaui tweakgui`, widget list, console, `gameinfo` | F11, Ctrl+F11, Alt+F11, F8, Ctrl+Alt+I |
 | `debug`, `debugcolvol` | Ctrl+Alt+N, Ctrl+Alt+B |

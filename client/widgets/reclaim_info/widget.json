@@ -1,0 +1,14 @@
+{
+	"id": "reclaim_info",
+	"api": 1,
+	"platz": "reclaim_info",
+	"ebene": 90,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_reclaiminfo.lua"],
+		"version": "v1.14.10.3"
+	}
+}

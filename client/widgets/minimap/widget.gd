@@ -7,6 +7,7 @@ extends "res://widgets/host/api_widget.gd"
 # on and fog not switched off with Ctrl+L) and toggles that. At the bottom right as in ZK "Minimap Right";
 # the buttons then sit left of the map.
 
+const MapMarks := preload("res://widgets/shared/map_marks.gd")
 const Style := preload("res://widgets/shared/style.gd")
 const Team := preload("res://widgets/shared/team.gd")
 const Fog := preload("res://widgets/minimap/fog.gdshader")
@@ -41,6 +42,7 @@ var pause := REDRAW         # Abstand zur naechsten Zeichnung, nach der Einheite
 var held := 0               # Maustaste, die gerade die Kamera zieht
 var hover := false          # Maus ueber dem Nebelknopf
 var drawing := 0            # mouse button that draws a line order on the minimap
+var marks_seen := -1        # version of the marks other widgets draw here
 var line := {}              # dragged line (api.intents.map_line), drawn over the camera frame
 
 func start() -> void:
@@ -108,6 +110,9 @@ func _process(delta: float) -> void:
 	var dragged: Dictionary = api.intents.map_line() if api.intents != null else {}
 	if dragged != line:
 		line = dragged
+		view.queue_redraw()
+	if marks_seen != MapMarks.version:
+		marks_seen = MapMarks.version
 		view.queue_redraw()
 	var mode: Dictionary = api.mode()
 	panel.mouse_default_cursor_shape = Control.CURSOR_ARROW if mode["order"] == "" and mode["build"] == "" \
@@ -352,6 +357,8 @@ func _draw_units() -> void:
 			units.draw_rect(dot, color)
 
 func _draw_view() -> void:
+	for mark in MapMarks.lines():
+		view.draw_polyline(PackedVector2Array(mark["points"].map(to_map)), mark["colour"], mark["width"], true)
 	if not line.is_empty() and line["line"].size() > 1:
 		view.draw_polyline(PackedVector2Array(line["line"].map(to_map)), line["color"], 1.4, true)
 		for target in line["targets"]:

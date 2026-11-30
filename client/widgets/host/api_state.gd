@@ -45,6 +45,12 @@ var nuke_warning: bool:
 	get: return _world.nuke_warning
 var double_click_ms: int:  # engine DoubleClickTime of the player, -1: not reported
 	get: return _world.double_click_ms
+var geos: Array:  # copy: geothermal spots (Vector3)
+	get: return _world.catalog.geos.duplicate()
+var missiles: Array:  # copy: allied missiles in flight (state/world_marks.gd)
+	get: return _world.missiles.duplicate(true)
+var sudden_death: Dictionary:  # copy: empty in a game without sudden death
+	get: return _world.sudden_death.duplicate()
 var spectator: bool:
 	get: return _world.spectator
 var chat: Array:
@@ -104,6 +110,14 @@ func chat_to_allies() -> bool:
 	return _world.chat_to_allies()
 
 # ---- Einheiten
+
+# Metal and energy of the visible map features closer than radius to center (map x, z): {"metal", "energy"}.
+func reclaim_sum(center: Vector2, radius: float) -> Dictionary:
+	return _world.features.sum_in(center, radius)
+
+# Grows whenever the visible map features or their resources change.
+var features_revision: int:
+	get: return _world.features.revision
 
 func has_unit(id: int) -> bool:
 	return _world.units.has(id)

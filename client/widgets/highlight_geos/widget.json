@@ -1,0 +1,15 @@
+{
+	"id": "highlight_geos",
+	"api": 1,
+	"platz": "highlight_geos",
+	"ebene": 3,
+	"default": true,
+	"rechte": ["zustand", "absichten", "welt"],
+	"tasten": [
+		{"aktion": "highlight_geos.showeco", "taste": "F4", "kontext": "global"}
+	],
+	"einstellungen": [
+		{"schluessel": "start_with_showeco", "typ": "bool", "standard": false, "pfad": "Settings/Interface/Economy Overlay", "quelle": "godot"}
+	],
+	"vorlage": {"dateien": ["LuaUI/Widgets/gui_highlight_geos.lua", "LuaUI/Widgets/gui_showeco_action.lua", "LuaUI/Widgets/api_shared_functions.lua"], "version": "v1.14.10.3"}
+}

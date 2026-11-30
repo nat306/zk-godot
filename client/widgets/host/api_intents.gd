@@ -46,6 +46,14 @@ func cmd(command: int, queue := false, options := {}) -> void:
 func set_state(key, value: int) -> void:
 	_commands.set_state(key, value)
 
+# A right click on free ground builds what site (Vector2 ground point -> {"def", "pos"} or empty) names, as a
+# DefaultCommand of a ZK widget, if a selected unit can build it. An invalid callable removes it.
+func ground_build(id: String, site: Callable) -> void:
+	if site.is_valid():
+		_commands.ground_builds[id] = site
+	else:
+		_commands.ground_builds.erase(id)
+
 func cancel() -> void:
 	_controls.cancel_mode()
 
@@ -142,6 +150,33 @@ func hide_interface(on: bool) -> void:
 
 func interface_hidden() -> bool:
 	return _controls.interface_hidden
+
+# ---- Highlights of map features and units
+
+# Name of the order whose target is being chosen ("reclaim", "resurrect", ...), "" without one.
+func active_order() -> String:
+	return _controls.order
+
+# Circle of the running area command: {"order", "center" (map x, z), "radius", "pointer" (screen)}, else empty.
+func area_circle() -> Dictionary:
+	return _controls.area_circle()
+
+# Colour wrecks and rocks by the metal they hold.
+func metal_highlight(on: bool) -> void:
+	_controls.view.wrecks.set_highlight(on)
+
+# Unit under the pointer, -1: none (also while the interface is hidden or the pointer is over it).
+func hovered_unit() -> int:
+	return _controls.hovered_unit()
+
+# Model node of a shown unit for an overlay material, null if it is not shown.
+func unit_model(id: int) -> Node3D:
+	var shown: Node3D = _controls.view.views.get(id)
+	return null if shown == null else shown.model
+
+# The mesh nodes of such a model.
+func model_meshes(model: Node3D) -> Array:
+	return model.find_children("*", "MeshInstance3D", true, false)
 
 # ---- Karte (Minimap); at: Kartenkoordinaten (x, z), target: Einheit am Punkt oder -1
 

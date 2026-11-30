@@ -116,6 +116,9 @@ for _evidence, _rows in {
     "Test: tests/test_selection.py::test_auto_group": "G2-007",
     "Test: tests/test_economy.py::test_economy": "G5-001",
     "Test: tests/test_chat.py::test_widget": "G7-008",
+    "Test: tests/test_reclaim.py::test_reclaim_totals": "G5-007",
+    "Test: tests/test_reclaim.py::test_metal_highlight": "G6-024",
+    "Test: tests/test_reclaim.py::test_unit_hover": "G6-036",
     "Test: tests/test_share.py::test_widgets": "G7-007",
     "Test: tests/test_share.py::test_bridge": "G7-010",
     "Test: tests/test_minimap.py::test_widget": "G5-003",
@@ -260,6 +263,9 @@ for _evidence, _rows in {
     "Test: tests/test_notices.py::test_unit_marker": "G6-033",
     "Test: tests/test_notices.py::test_ignore": "G7-019",
     "Test: tests/test_notices.py::test_morph_notice": "G8-011",
+    "Test: tests/test_world_marks.py::test_highlight_geos": "G6-023",
+    "Test: tests/test_world_marks.py::test_sudden_death": "G6-032",
+    "Test: tests/test_world_marks.py::test_missile_impacts": "G6-034",
 }.items():
     EVIDENCE.update(dict.fromkeys(_rows.split(), _evidence))
 

@@ -38,6 +38,7 @@ const Havens := preload("res://state/havens.gd")
 const WidgetOrders := preload("res://state/widget_orders.gd")
 const PROTOCOL_VERSION := 8
 const Players := preload("res://state/players.gd")
+const Marks := preload("res://state/world_marks.gd")
 const SHARE_MAX := 10000000  # metal or energy of one gift (bridge Share.MAX_AMOUNT)
 const SHARE_UNITS := 256     # units of one gift (bridge MAX_UNITS)
 const CHAT_KINDS := ["all", "allies", "spectators", "private", "host", "game", "console"]
@@ -75,6 +76,8 @@ var start_phase := {}  # game.start before the match (start_phase.gd), empty: no
 var paused := false
 var nuke_warning := false  # game.nuke_warning: Zero-K "recentNukeLaunch"
 var spectator := false
+var missiles: Array = []     # snapshot.missiles (state/world_marks.gd)
+var sudden_death := {}       # snapshot.sudden_death, empty: none
 var players: Array = []  # rows of the message "players"
 var chat: Array = []  # newest last: {"kind", "text", "name" (empty: no sender), "spectator", "at" (ms)}; foreign text is data
 var ignored := {}  # player name -> true (set_ignored)
@@ -152,6 +155,8 @@ func handle(msg: Dictionary) -> void:
 				set_frame(int(msg["frame"]))
 			sight.apply(msg.get("sight"), frame)
 			features.apply(msg.get("features"))
+			missiles = Marks.missiles(msg.get("missiles"))
+			sudden_death = Marks.sudden_death(msg.get("sudden_death"))
 			_economy(msg.get("economy"))
 			var list = msg.get("units")
 			if list is Array:
@@ -209,6 +214,8 @@ func _hello(msg: Dictionary) -> void:
 	havens = []
 	ferry = {}
 	firezones = {}
+	missiles = []
+	sudden_death = {}
 	sight.hello(msg)
 	features.clear()
 	map_changed.emit()
@@ -486,6 +493,8 @@ func clear() -> void:
 	my_ally_team = -1
 	ally_starts = {}
 	my_team = -1
+	missiles = []
+	sudden_death = {}
 	double_click_ms = -1
 	teams = {}
 	havens = []

@@ -11,9 +11,16 @@ var settings: RefCounted = null
 
 var scrolling := false
 var interface_hidden := false
+var ground_builds := {}  # as commands.gd
 
 func preselection() -> Array:
 	return []
+
+func area_circle() -> Dictionary:
+	return {}
+
+func hovered_unit() -> int:
+	return -1
 
 func highlight(ids: Array) -> void:
 	if not ids.is_empty():

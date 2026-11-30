@@ -1,0 +1,18 @@
+{
+	"id": "metal_features",
+	"api": 1,
+	"platz": "metal_features",
+	"ebene": 1,
+	"default": true,
+	"rechte": ["zustand", "absichten"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "show", "typ": "auswahl", "standard": "constructors", "bereich": ["always", "constructors", "reclaiming"], "pfad": "Settings/Interface/Reclaim Highlight", "quelle": "godot"},
+		{"schluessel": "pregame", "typ": "bool", "standard": true, "pfad": "Settings/Interface/Reclaim Highlight", "quelle": "godot"},
+		{"schluessel": "hide_with_ui", "typ": "bool", "standard": true, "pfad": "Settings/Interface/Reclaim Highlight", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_metal_features_gl4.lua", "LuaUI/Widgets/api_shared_functions.lua"],
+		"version": "v1.14.10.3"
+	}
+}

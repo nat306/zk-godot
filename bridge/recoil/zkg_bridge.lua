@@ -107,13 +107,16 @@ local function newSensing()
 end
 local sensing = newSensing()
 
--- Wrecks and debris heaps in the sight of the own alliance, reported as differences. One table: the main
--- chunk is limited to 200 locals. WORDS: model names the client can draw; trees and rocks are neither sent nor
--- counted against MAX.
+-- Map features in the sight of the own alliance, reported as differences. One table: the main chunk is limited
+-- to 200 locals. WORDS: model names the client can draw (wrecks, debris). Other features (trees, rocks) are sent
+-- only if their type holds metal or energy; they have their own limits so they never displace wrecks.
 local Features = { INTERVAL = 0.5, MAX_ADD = 200, MAX = 4000, defs = {},
                    WORDS = { "dead", "wreck", "debris", "heap", "_d$" } }
 function Features.reset()
-  Features.sent, Features.count, Features.wait, Features.full = {}, 0, Features.INTERVAL, true
+  -- sent: id -> def id; plain: id -> true for a feature without a model of its own in WORDS;
+  -- res: id -> last reported "metal,energy"; count: reported features per kind.
+  Features.sent, Features.plain, Features.res, Features.wait, Features.full = {}, {}, {}, Features.INTERVAL, true
+  Features.count = { [false] = 0, [true] = 0 }
 end
 Features.reset()
 
@@ -989,6 +992,105 @@ end
 -- Metallpunkte und Spielzustand
 ---------------------------------------------------------------------------
 
+-- BEGIN MARKS
+-- World marks of three Zero-K widgets: geothermal spots (gui_highlight_geos.lua), predicted impacts of allied
+-- missiles (gui_missile_impacts.lua) and the sudden death circle (gui_sudden_death.lua).
+local Marks = { MAX_MISSILES = 128, MAX_GEOS = 256, FADE = 12, missiles = {}, count = 0 }
+
+function Marks.geos()
+  local list = {}
+  for _, id in ipairs(Spring.GetAllFeatures()) do
+    local def = FeatureDefs[Spring.GetFeatureDefID(id) or false]
+    if def and def.geoThermal and #list < Marks.MAX_GEOS then
+      local x, y, z = Spring.GetFeaturePosition(id)
+      if isFinite(x) and isFinite(y) and isFinite(z) then list[#list + 1] = jsonPos(x, y, z) end
+    end
+  end
+  return jsonList(list)
+end
+
+-- The gadget unit_missilewarn.lua calls this for allied missiles only (spectators with full view: for all).
+function Marks.fired(id, defID, x, y, z, impact, target)
+  local def = defID and WeaponDefs[defID]
+  if not def or not (isFinite(x) and isFinite(y) and isFinite(z) and isFinite(impact)) then return end
+  if not Marks.missiles[id] then
+    if Marks.count >= Marks.MAX_MISSILES then return end
+    Marks.count = Marks.count + 1
+  end
+  local frame = Spring.GetGameFrame()
+  impact = math.max(frame + 5, impact)
+  target = target or nil -- the gadget passes false for a missile that is not homing
+  Marks.missiles[id] = { def = def.name, aoe = def.damageAreaOfEffect, x = x, y = y, z = z,
+    fire = frame, impact = impact, die = impact + Marks.FADE, target = target }
+end
+
+function Marks.destroyed(id)
+  local m = Marks.missiles[id]
+  if m then
+    m.die = math.min(Spring.GetGameFrame() + Marks.FADE, m.die)
+    m.dead = true
+  end
+end
+
+-- Value of snapshot.missiles, nil without a missile. A homing missile follows its target while the engine tells
+-- this player where it is.
+function Marks.take(frame)
+  local ids = {}
+  for id, m in pairs(Marks.missiles) do
+    if frame >= m.die then
+      Marks.missiles[id] = nil
+      Marks.count = Marks.count - 1
+    else
+      ids[#ids + 1] = id
+    end
+  end
+  if #ids == 0 then return nil end
+  table.sort(ids)
+  local list = {}
+  for i, id in ipairs(ids) do
+    local m = Marks.missiles[id]
+    if m.target and not m.dead then
+      local x, y, z = Spring.GetUnitPosition(m.target)
+      if x and y and z then m.x, m.y, m.z = x, y, z end
+    end
+    list[i] = jsonObj({ field("id", jsonNum(id)), field("def", jsonStr(m.def)), field("aoe", jsonNum(m.aoe)),
+      field("pos", jsonPos(m.x, m.y, m.z)), field("fire", jsonNum(m.fire)), field("impact", jsonNum(m.impact)),
+      field("die", jsonNum(m.die)), field("homing", jsonBool(m.target ~= nil)) })
+  end
+  return jsonList(list)
+end
+
+-- Value of snapshot.sudden_death, nil in a game without sudden death.
+function Marks.suddenDeath()
+  local param = Spring.GetGameRulesParam
+  local frames = param("suddenDeathFrames")
+  local x, z, start = param("suddenDeathOriginX"), param("suddenDeathOriginZ"), param("suddenDeathStartDistance")
+  if not (isFinite(frames) and isFinite(x) and isFinite(z) and isFinite(start)) then return nil end
+  local fields = { field("frames", jsonNum(frames)), field("origin", jsonList({ jsonNum(x), jsonNum(z) })),
+    field("start", jsonNum(start)) }
+  local radius, progress = param("suddenDeathRadius"), param("suddenDeathProgress")
+  if isFinite(radius) then fields[#fields + 1] = field("radius", jsonNum(radius)) end
+  if isFinite(progress) then fields[#fields + 1] = field("progress", jsonNum(progress)) end
+  return jsonObj(fields)
+end
+
+function Marks.addTo(fields, frame)
+  local missiles, death = Marks.take(frame), Marks.suddenDeath()
+  if missiles then fields[#fields + 1] = field("missiles", missiles) end
+  if death then fields[#fields + 1] = field("sudden_death", death) end
+end
+
+--- A failure of a mark must not remove the widget.
+function Marks.guarded(name, ...)
+  local ok, err = pcall(Marks[name], ...)
+  if not ok and not Marks.failed then
+    Marks.failed = true
+    Spring.Echo("ZKG Bridge: marks " .. name .. " error: " .. tostring(err))
+  end
+  if ok then return err end
+end
+-- END MARKS
+
 -- Liefert nil, solange die Game-Rules-Params noch fehlen.
 local function buildMexSpots()
   local count = Spring.GetGameRulesParam("mex_count")
@@ -1000,7 +1102,8 @@ local function buildMexSpots()
     if not (x and y and z and metal) then return nil end
     spots[i] = jsonList({ jsonNum(x), jsonNum(y), jsonNum(z), jsonNum(metal) })
   end
-  return message("mex_spots", { field("spots", jsonList(spots)) })
+  return message("mex_spots", { field("spots", jsonList(spots)),
+    field("geos", Marks.guarded("geos") or jsonList({})) })
 end
 
 local function sendMexSpots()
@@ -1477,7 +1580,7 @@ function Features.filter()
   end
 end
 
--- {model name without folder and suffix, footprint in elmos} per feature def; false: nothing to draw.
+-- {model name without folder and suffix, footprint in elmos, plain} per feature def; false: not reported.
 function Features.def(defID)
   local known = Features.defs[defID]
   if known == nil then
@@ -1485,39 +1588,72 @@ function Features.def(defID)
     local model = fd and type(fd.modelname) == "string" and fd.modelname:lower():match("([^/\\]+)$")
     model = model and model:gsub("%.%w+$", "")
     known = false
-    if model and Features.drawable(model) and not fd.geoThermal then
-      known = { jsonStr(model), jsonNum(8 * math.max(fd.xsize or 2, fd.zsize or 2)) }
+    if model and not fd.geoThermal then
+      local drawn = Features.drawable(model)
+      if drawn or (fd.metal or 0) > 0 or (fd.energy or 0) > 0 then
+        known = { jsonStr(model), jsonNum(8 * math.max(fd.xsize or 2, fd.zsize or 2)), not drawn }
+      end
     end
     Features.defs[defID] = known
   end
   return known
 end
 
+-- "metal,energy" the feature holds now, nil if the engine does not tell.
+function Features.resources(id)
+  local metal, _, energy = Spring.GetFeatureResources(id)
+  if not (isFinite(metal) and isFinite(energy)) then return nil end
+  return string.format("%.2f,%.2f", metal, energy)
+end
+
 -- Value of snapshot.features, nil without a change. Ids are reused by the engine: a changed def counts as new.
+-- Per message at most MAX_ADD new features of each kind and MAX_ADD changed resource rows of known ones.
 function Features.take(dt)
   Features.wait = Features.wait + dt
   if Features.wait < Features.INTERVAL then return nil end
   Features.wait = 0
-  local sent, seen, add, remove, rest = Features.sent, {}, {}, {}, false
+  local sent, plain, res, count = Features.sent, Features.plain, Features.res, Features.count
+  local seen, add, remove, rows, rest = {}, {}, {}, {}, false
+  local added, changed = { [false] = 0, [true] = 0 }, 0
   local visible = Features.filter()
+  local function report(id, value)
+    res[id] = value
+    rows[#rows + 1] = "[" .. jsonNum(id) .. "," .. value .. "]"
+  end
   for _, id in ipairs(Spring.GetAllFeatures()) do
     local defID = Spring.GetFeatureDefID(id)
     local def = defID and Features.def(defID)
     if def and (not visible or visible(id)) then
+      local kind = def[3]
       if sent[id] == defID then
         seen[id] = true
-      elseif #add >= Features.MAX_ADD then
+        local value = Features.resources(id)
+        if value and value ~= (res[id] or "0.00,0.00") then
+          if changed < Features.MAX_ADD then
+            changed = changed + 1
+            report(id, value)
+          else
+            rest = true
+          end
+        end
+      elseif added[kind] >= Features.MAX_ADD then
         rest = true
         if sent[id] then seen[id] = true end
-      elseif sent[id] or Features.count < Features.MAX then
+      else
+        local known = sent[id] ~= nil
+        local room = known and plain[id] == kind or count[kind] < Features.MAX
         local x, _, z = Spring.GetFeaturePosition(id)
-        if isFinite(x) and isFinite(z) then
+        if room and isFinite(x) and isFinite(z) then
           local dx, _, dz = Spring.GetFeatureDirection(id)
           local dir = isFinite(dx) and isFinite(dz) and math.atan2(dx, dz) or 0
           add[#add + 1] = jsonList({ jsonNum(id), def[1], string.format("%.1f", x), string.format("%.1f", z),
                                      string.format("%.2f", dir), def[2] })
-          if not sent[id] then Features.count = Features.count + 1 end
-          sent[id], seen[id] = defID, true
+          added[kind] = added[kind] + 1
+          if known then count[plain[id]] = count[plain[id]] - 1 end
+          count[kind] = count[kind] + 1
+          sent[id], seen[id], plain[id], res[id] = defID, true, kind, nil
+          local value = Features.resources(id)
+          if value and value ~= "0.00,0.00" then report(id, value) end
         end
       end
     end
@@ -1526,15 +1662,17 @@ function Features.take(dt)
     if not seen[id] then remove[#remove + 1] = id end
   end
   for i, id in ipairs(remove) do
-    sent[id] = nil
-    Features.count = Features.count - 1
+    count[plain[id]] = count[plain[id]] - 1
+    sent[id], plain[id], res[id] = nil, nil, nil
     remove[i] = jsonNum(id)
   end
   if rest then Features.wait = Features.INTERVAL end -- the remainder follows with the next snapshot
-  if not Features.full and #add == 0 and #remove == 0 then return nil end
+  if not Features.full and #add == 0 and #remove == 0 and #rows == 0 then return nil end
   local full = Features.full
   Features.full = false
-  return jsonObj({ field("full", jsonBool(full)), field("add", jsonList(add)), field("remove", jsonList(remove)) })
+  local out = { field("full", jsonBool(full)), field("add", jsonList(add)), field("remove", jsonList(remove)) }
+  if #rows > 0 then out[#out + 1] = field("res", jsonList(rows)) end
+  return jsonObj(out)
 end
 
 local function sendSnapshot()
@@ -1572,6 +1710,7 @@ local function sendSnapshot()
   local features = Features.take(Features.elapsed or 0)
   Features.elapsed = 0
   if features then fields[#fields + 1] = field("features", features) end
+  Marks.guarded("addTo", fields, frame)
   queueLine(message("snapshot", fields))
 end
 
@@ -3406,6 +3545,20 @@ local function tryConnect()
       end
     end
   end
+end
+
+-- Both call-ins come from the Zero-K gadget "Missile Warning" (unit_missilewarn.lua).
+function widget:MissileFired(proID, proOwnerID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+  Marks.guarded("fired", proID, weaponDefID, impactX, impactY, impactZ, impactFrame, targetID)
+end
+
+function widget:MissileDestroyed(proID)
+  Marks.guarded("destroyed", proID)
+end
+
+-- Map features may appear only now (gui_highlight_geos.lua rebuilds here as well).
+function widget:GamePreload()
+  mexCache, mexSent = nil, false
 end
 
 -- Console and chat lines, already parsed by Zero-K's widget handler. A failure must not remove the widget.
