@@ -265,6 +265,14 @@ For the client, for each sensor of an own or allied unit: the value from `sensor
 
 The bridge queries each unit at most once per second: the next round over all own and allied units begins at the earliest 1 s after the end of the previous one, distributed over several updates (share of the time budget of the sampling, `docs/measurements.md`). Changes therefore arrive delayed (at least until the next round, with many units longer). Until the first query, i.e. shortly after a unit appears and after each reconnect, the field is missing even for a deviating unit; the client takes the catalog value meanwhile.
 
+#### Morphed units `morphs`
+
+```json
+{"protocol_version":8,"msg":"snapshot","frame":5415,"units":[],"morphs":[{"old":"Strike Commander Lvl 1","new":"Strike Commander Lvl 2"}]}
+```
+
+Optional `morphs` (new optional field, no version change): own units that were destroyed because they morphed (rules param `wasMorphedTo`), oldest first, with the names of both units as plain text of at most 128 bytes. Never recorded for spectators or units of other teams. Each morph is in exactly one snapshot: while the send buffer is full it waits for the next snapshot that is sent; at most 64 per snapshot, the rest follows. What was not delivered when the connection ends is dropped, and a new connection repeats nothing. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). Older clients ignore the field and, as the console line is omitted, show no morph notice at all (the client reports no capabilities to the bridge).
+
 #### Sight grid `sight`
 
 ```json
@@ -368,14 +376,6 @@ At most 128 commands per message. Texts come from the game; the client treats th
 ```
 
 One line of the Zero-K console (`widget:AddConsoleMessage`, after mute and ignore of the game). `kind`: `all`, `allies`, `spectators`, `private` (whisper), `host` (autohost), `game` (game events) or `console` (other engine output). `name` and `spectator` only for lines with a sender; for sent whispers `text` names the receiver and `name` is missing. `text` is one line of plain text of at most 256 bytes, without colour codes and control characters; it is data of other players, never markup. Not sent: map points and labels, the lines the Zero-K console hides, the bridge's own log lines. No history: only lines while connected, and lines are dropped while the send buffer is full.
-
-### `morph`
-
-```json
-{"protocol_version":8,"msg":"morph","old":"Strike Commander Lvl 1","new":"Strike Commander Lvl 2"}
-```
-
-An own unit was destroyed because it morphed (rules param `wasMorphedTo`): the names of both units, plain text of at most 128 bytes. Never for spectators or units of other teams. While this applies, `chat` omits the console line of the ZK widget `unit_morph_finished.lua` (`game_message`, `morph_complete`). No history; dropped while the send buffer is full. Older clients ignore the message and, as the console line is omitted, show no morph notice at all (the client reports no capabilities to the bridge).
 
 ### `players`
 

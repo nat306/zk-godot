@@ -22,22 +22,30 @@ func _part_morph() -> void:
 	_prepare()
 	var widget: Node = main.host.widget("morph_notice")
 	_check(widget != null, "widget loaded: %s" % [main.host.errors])
-	_send("morph", {"old": "Commander Lvl 1", "new": "Commander Lvl 2"})
+	_morphed([{"old": "Commander Lvl 1", "new": "Commander Lvl 2"}])
 	_check(_lines() == ["Morph complete: Commander Lvl 1 -> Commander Lvl 2"]
 		and main.state.chat[0]["kind"] == "game", "the line of ZK: %s" % [_lines()])
+	_snap([])
+	_check(_lines().size() == 1, "a snapshot without morphs repeats nothing: %s" % [_lines()])
+	_morphed([{"old": "a", "new": "b"}, {"old": "c", "new": "d"}])
+	_check(_lines().slice(1) == ["Morph complete: a -> b", "Morph complete: c -> d"],
+		"each entry once, in order: %s" % [_lines()])
 	await _frames()
 	var shown: Node = main.host.widget("chat")
 	_check(shown != null, "chat widget loaded")
-	for bad in [{"old": "a"}, {"old": "", "new": "b"}, {"old": 3, "new": "b"}]:
-		_send("morph", bad)
-	_check(_lines().size() == 1, "incomplete messages ignored")
+	_morphed([{"old": "a"}, {"old": "", "new": "b"}, {"old": 3, "new": "b"}, "x"])
+	_morphed("x")
+	_check(_lines().size() == 3, "incomplete entries ignored")
 	main.state.spectator = true
-	_send("morph", {"old": "a", "new": "b"})
-	_check(_lines().size() == 1, "nothing for spectators")
+	_morphed([{"old": "a", "new": "b"}])
+	_check(_lines().size() == 3, "nothing for spectators")
 	main.state.spectator = false
 	main.host.stop("morph_notice")
-	_send("morph", {"old": "a", "new": "b"})
-	_check(_lines().size() == 1, "widget off: no message")
+	_morphed([{"old": "a", "new": "b"}])
+	_check(_lines().size() == 3, "widget off: no message")
+
+func _morphed(list) -> void:
+	_send("snapshot", {"frame": main.state.frame, "units": [], "morphs": list})
 
 func _marks(widget: Node) -> Array:
 	var ids: Array = widget.markers.keys()

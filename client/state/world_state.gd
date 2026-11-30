@@ -24,7 +24,7 @@ signal orders_changed(unit: int)
 signal command_answered(command: String, accepted: bool, code: String)  # command "-": ohne Bezug
 signal players_changed  # new player list (players.gd), or emptied
 signal chat_changed  # new line in chat, or emptied
-signal unit_morphed(old_name: String, new_name: String)  # own unit, message "morph"
+signal unit_morphed(old_name: String, new_name: String)  # own unit, snapshot.morphs
 
 const Catalog := preload("res://state/catalog.gd")
 const Reach := preload("res://state/reach.gd")
@@ -166,6 +166,7 @@ func handle(msg: Dictionary) -> void:
 					if not unit.is_empty():
 						clean.append(unit)
 				apply_snapshot(clean)
+			_morphs(msg.get("morphs"))
 		"unit_created":
 			var unit := parse_unit(msg.get("unit"))
 			if not unit.is_empty():
@@ -183,8 +184,6 @@ func handle(msg: Dictionary) -> void:
 			_damaged(msg.get("damaged"))
 		"chat":
 			_chat(msg)
-		"morph":
-			_morph(msg)
 		"players":
 			players = Players.read(msg.get("players"))
 			players_changed.emit()
@@ -247,11 +246,17 @@ func _is_ignored(kind: String, name: String, text: String) -> bool:
 	return kind == "host" and text.begins_with("<") and text.contains(">") \
 		and ignored.has(text.substr(1, text.find(">") - 1))
 
-func _morph(msg: Dictionary) -> void:
-	var old_name := plain_line(_text(msg.get("old")), CHAT_TEXT).strip_edges()
-	var new_name := plain_line(_text(msg.get("new")), CHAT_TEXT).strip_edges()
-	if not spectator and not old_name.is_empty() and not new_name.is_empty():
-		unit_morphed.emit(old_name, new_name)
+# Each entry is reported once by the bridge: nothing is kept here.
+func _morphs(list) -> void:
+	if spectator or not list is Array:
+		return
+	for entry in list:
+		if not entry is Dictionary:
+			continue
+		var old_name := plain_line(_text(entry.get("old")), CHAT_TEXT).strip_edges()
+		var new_name := plain_line(_text(entry.get("new")), CHAT_TEXT).strip_edges()
+		if not old_name.is_empty() and not new_name.is_empty():
+			unit_morphed.emit(old_name, new_name)
 
 func _append_line(kind: String, text: String, name: String, by_spectator: bool) -> void:
 	chat.append({"kind": kind, "text": text, "name": name, "spectator": by_spectator, "at": Time.get_ticks_msec()})

@@ -19,6 +19,8 @@ local function field(k, v) return '"' .. k .. '":' .. v end
 local function jsonStr(s) return '"' .. s .. '"' end
 local function jsonNum(n) return tostring(n) end
 local function jsonBool(b) return tostring(b) end
+local function jsonObj(f) return "{" .. table.concat(f, ",") .. "}" end
+local function jsonList(f) return "[" .. table.concat(f, ",") .. "]" end
 local function message(kind, f) return kind .. "{" .. table.concat(f, ",") .. "}" end
 local function queueLine(l) queued[#queued + 1] = l end
 local function sendError() end
@@ -33,6 +35,27 @@ local WG = { Translate = function(db, key, v)
   assert(db == "interface" and key == "morph_complete")
   return "Morph complete: " .. v.old .. " -> " .. v.new
 end }
+local Warn = { MAX = 64, hits = {}, order = {}, morphs = {} }
+local MORPH = '{"old":"Old (1) #1","new":"New #2"}'
+"""
+
+# sendSnapshot, closeClient and the call-in of the bridge itself, around the WARN and CHAT blocks.
+DELIVERY = r"""
+local widget, sensing, known, catalogSent, client, connecting = {}, { values = {} }, {}, true, nil, false
+local sight, snapshotInterval
+local SNAPSHOT_INTERVAL, SLOW_SNAPSHOT_INTERVAL, MANY_UNITS, RECONNECT_INTERVAL = 0.1, 0.2, 200, 2
+local function unitDestroyed() end
+local Avoid = { guarded = function() end }
+local ZkState = { guarded = function() end }
+local Marks = { guarded = function() end }
+local Features = { take = function() end, reset = function() end }
+local function logOnce() end
+local function newSight() end
+local function newSensing() return { values = {} } end
+local function collectUnits() return {} end
+local function takeSight() end
+local function resourceJson() end
+function Spring.GetGameFrame() return 7 end
 """
 
 class Notices(unittest.TestCase):
@@ -65,12 +88,11 @@ class Notices(unittest.TestCase):
         """Own morphed units only; the line of the ZK widget leaves the chat, for players only."""
         script = STUBS + bridge_source("-- BEGIN CHAT", "-- END CHAT") + r"""
 Chat.morphed(1, 1, 0)
-assert(queued[1] == 'morph{"old":"Old (1) #1","new":"New #2"}', queued[1])
+assert(#Warn.morphs == 1 and Warn.morphs[1] == MORPH, Warn.morphs[1])
 Chat.morphed(1, 1, 5) Chat.morphed(3, 1, 0)
 connected = false Chat.morphed(1, 1, 0) connected = true
-for i = 1, 11 do outbuf[i] = "" end Chat.morphed(1, 1, 0) outbuf = {}
 myTeam = nil Chat.morphed(1, 1, 0) myTeam = 0
-assert(#queued == 1, "own morphed units with a client only")
+assert(#Warn.morphs == 1 and #queued == 0, "own morphed units with a client only, no message of their own")
 local function game(text) return Chat.line({ msgtype = "game_message", text = text, argument = text }) end
 assert(game("Morph complete: Old (1) -> New") == nil, "line of the ZK widget dropped")
 assert(game("Morph complete soon") == "game" and game("x Morph complete: a -> b") == "game")
@@ -81,23 +103,52 @@ io.write("OK")
 """
         self.lua(script)
 
-    def test_bridge_wiring(self):
-        """widget:UnitDestroyed, run with the chat block, reports the morph of an own unit."""
+    def test_bridge_delivery(self):
+        """widget:UnitDestroyed to the queued snapshot: every morph exactly once, delayed while the send buffer
+        is full, bounded per line, and nothing repeated on a new connection."""
         with open(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), encoding="utf-8") as f:
             source = f.read()
-        head = "\nfunction widget:UnitDestroyed("
-        self.assertEqual(source.count(head), 1)
-        callin = head + source.split(head, 1)[1].split("\nend\n", 1)[0] + "\nend\n"
-        self.lua(STUBS + bridge_source("-- BEGIN CHAT", "-- END CHAT") + r"""
-local widget, sensing = {}, { values = {} }
-local function unitDestroyed() end
-local Avoid = { guarded = function() end }
-local ZkState = { guarded = function() end }
-""" + callin + r"""
-widget:UnitDestroyed(1, 1, 0)
-assert(#queued == 1 and queued[1] == 'morph{"old":"Old (1) #1","new":"New #2"}', "morph not reported")
+
+        def function(head):
+            head = "\n" + head + "("
+            self.assertEqual(source.count(head), 1, head)
+            return head + source.split(head, 1)[1].split("\nend\n", 1)[0] + "\nend\n"
+
+        self.lua(STUBS + DELIVERY + bridge_source("-- BEGIN WARN", "-- END WARN")
+                 + function("local function resetSession") + function("local function closeClient")
+                 + function("local function sendSnapshot") + bridge_source("-- BEGIN CHAT", "-- END CHAT")
+                 + function("function widget:UnitDestroyed") + r"""
+local function sent() -- sends one snapshot; returns the number of morphs in all queued lines
+  queued = {}
+  sendSnapshot()
+  local n = 0
+  for _, line in ipairs(queued) do
+    assert(line:find("^snapshot{"), "unknown message: " .. line)
+    n = n + select(2, line:gsub('"old":', ""))
+  end
+  return n
+end
 widget:UnitDestroyed(3, 1, 0)
-assert(#queued == 1, "destroyed without a morph")
+assert(sent() == 0 and not queued[1]:find("morphs", 1, true), "destroyed without a morph")
+widget:UnitDestroyed(1, 1, 0)
+assert(sent() == 1 and queued[1]:find('"morphs":[' .. MORPH .. ']', 1, true), "morph not reported")
+assert(sent() == 0, "reported twice")
+for i = 1, 11 do outbuf[i] = "" end
+widget:UnitDestroyed(1, 1, 0) widget:UnitDestroyed(1, 1, 0)
+assert(sent() == 0 and #queued == 0, "nothing while the buffer is full")
+outbuf = {}
+assert(sent() == 2, "lost while the buffer was full")
+assert(sent() == 0, "reported twice after the delay")
+catalogSent = false widget:UnitDestroyed(1, 1, 0)
+assert(sent() == 0)
+catalogSent = true
+assert(sent() == 1, "lost before the catalog")
+for i = 1, 130 do widget:UnitDestroyed(1, 1, 0) end
+assert(sent() == 64 and sent() == 64 and sent() == 2 and sent() == 0, "bounded, nothing lost")
+widget:UnitDestroyed(1, 1, 0)
+closeClient()
+connected, catalogSent, outbuf = true, true, {}
+assert(sent() == 0, "a new connection repeats an old morph")
 io.write("OK")
 """)
 

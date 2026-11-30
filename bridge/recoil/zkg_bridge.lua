@@ -87,8 +87,9 @@ local lastDescs, sinceDescs = nil, 0  -- zuletzt gesendete command_descs
 local pacedUnits = {}                 -- WANTED_SPEED: units of earlier messages marked "more"
 local events, eventMuzzles, eventsDropped = {}, {}, 0
 
--- Hits on own units since the last events message (events.damaged), one entry per unit.
-local Warn = { MAX = 64, hits = {}, order = {} }
+-- Hits on own units since the last events message (events.damaged), one entry per unit, and own units that
+-- morphed since the last snapshot (snapshot.morphs, oldest first).
+local Warn = { MAX = 64, hits = {}, order = {}, morphs = {} }
 
 -- Sichtgitter: rows zuletzt abgetastet, sent zuletzt eingereiht (nil: volles Gitter steht aus);
 -- row ist die naechste Zeile des laufenden Durchgangs (nil: keiner laeuft).
@@ -149,7 +150,7 @@ local function resetSession()
   mirrored, lastDescs, sinceDescs = nil, nil, 0
   pacedUnits = {}
   events, eventMuzzles, eventsDropped = {}, {}, 0
-  Warn.hits, Warn.order = {}, {}
+  Warn.hits, Warn.order, Warn.morphs = {}, {}, {}
   sight = newSight()
   sensing = newSensing()
   Features.reset()
@@ -1711,6 +1712,8 @@ local function sendSnapshot()
   Features.elapsed = 0
   if features then fields[#fields + 1] = field("features", features) end
   Marks.guarded("addTo", fields, frame)
+  local morphs = Warn.takeMorphs() -- last: taken only for the snapshot that is queued now
+  if morphs then fields[#fields + 1] = field("morphs", morphs) end
   queueLine(message("snapshot", fields))
 end
 
@@ -1806,6 +1809,16 @@ function Warn.take()
     list[i] = jsonObj(fields)
   end
   Warn.hits, Warn.order = {}, {}
+  return jsonList(list)
+end
+-- Up to MAX waiting morphs, each handed out once; the rest follows with the next snapshot.
+function Warn.takeMorphs()
+  if #Warn.morphs == 0 then return nil end
+  local list, rest = {}, {}
+  for i, morph in ipairs(Warn.morphs) do
+    if i <= Warn.MAX then list[i] = morph else rest[#rest + 1] = morph end
+  end
+  Warn.morphs = rest
   return jsonList(list)
 end
 -- END WARN
@@ -3161,14 +3174,15 @@ function Chat.unitName(unitDefID, unitID)
   return Chat.plain((human and human(ud, unitID)) or ud.humanName or ud.name, 128)
 end
 
--- Own unit destroyed because it morphed (gadget unit_morph.lua sets wasMorphedTo before): both names.
+-- Own unit destroyed because it morphed (gadget unit_morph.lua sets wasMorphedTo before): both names wait for
+-- the next snapshot, also while the send buffer is full.
 function Chat.morphed(unitID, unitDefID, unitTeam)
-  if not connected or #outbuf > OUT_SOFT or unitTeam ~= ownTeam() then return end
+  if not connected or unitTeam ~= ownTeam() then return end
   local newID = Spring.GetUnitRulesParam(unitID, "wasMorphedTo")
   if not newID then return end
   local old, new = Chat.unitName(unitDefID, unitID), Chat.unitName(Spring.GetUnitDefID(newID), newID)
   if not old or not new then return end
-  queueLine(message("morph", { field("old", jsonStr(old)), field("new", jsonStr(new)) }))
+  Warn.morphs[#Warn.morphs + 1] = jsonObj({ field("old", jsonStr(old)), field("new", jsonStr(new)) })
 end
 
 -- chat line of a message prepared by LuaUI/chat_preprocess.lua (mute and ignore are applied before), or nil
