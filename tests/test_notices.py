@@ -86,7 +86,7 @@ io.write("OK")
         self.assertEqual(run.stdout, "OK")
 
     def test_bridge_wiring(self):
-        """widget:UnitDestroyed reports the morph before other work on the unit."""
+        """widget:UnitDestroyed reports the morph."""
         with open(os.path.join(ROOT, "bridge", "recoil", "zkg_bridge.lua"), encoding="utf-8") as f:
             source = f.read()
         callin = source.split("function widget:UnitDestroyed(", 1)[1].split("\nend", 1)[0]
