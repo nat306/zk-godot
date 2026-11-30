@@ -105,6 +105,9 @@ Optional `ally_starts`: where the alliances start, one entry for every alliance 
 
 The bridge leaves out what it does not know, including values it may not read for other alliances (Zero-K: a player gets `origin` and `area` of the own alliance only). If `ally_starts` is missing, the client knows no starts.
 
+`modoptions` (optional): what the Zero-K widget "Chili Custom Modoptions Info" (`gui_custommodoptions_info.lua`, v1.14.10.3) lists: `{"changed":[{"name":"Commander starting resources","value":"2000","desc":"..."}],"notes":"..."}`. `changed` holds the options of `ModOptions.lua` that differ from their default, plus the automatic handicap; `notes` (opt.) is the option `option_notes`, line breaks as the two characters `\n`. Missing where Zero-K shows no window (mission, campaign, `hidemodoptionswindow`, only exempt options changed, connected after frame 1800).
+
+
 ### `catalog`
 
 Static data on unit and weapon types. Measured 228,690 bytes with 235 unit types (headless engine, ZKG-179); it must stay below 256 KiB. A full send buffer drops only snapshots, never the catalog.
@@ -318,6 +321,8 @@ Optional (new optional fields, no version change); a snapshot without one of the
 ```json
 {"protocol_version":8,"msg":"events","frame":5402,"events":[{"k":"muzzle","pos":[1200.0,60.0,3100.0],"weapon":"shieldraid_laser","unit":312},{"k":"impact","pos":[1350.0,48.0,2990.0],"weapon":"shieldraid_laser"}],"dropped":0}
 ```
+
+`points` (optional): map points placed since the previous message that the Zero-K widget "Point Tracker" (`gui_point_tracker.lua`, v1.14.10.3) tracks: those of allied players (for a spectator with full view all), without the labels `Start <team>`; at most 50. Per point `pos`, `color` (`[r, g, b]`, 0 to 1: team colour of the sender, for a spectator that of Gaia) and opt. `label` (at most 16 bytes). A message may carry only `points` with an empty `events` list.
 
 Only muzzle flash (`k` = `muzzle`) and impact (`impact`), no projectile paths. Per event `k`, `pos`, `weapon`, opt. `unit` (originator, only according to the sight rules; the bridge checks that itself, because the Zero-K gadget also delivers the ID of an invisible enemy). The gadget filters the locations (allied originator or location in sight); own impacts therefore also appear in the fog. At most 256 events per message; `dropped` counts discarded ones (muzzles first). Events from times with a full send buffer are not delivered later. Not every weapon triggers events [open].
 

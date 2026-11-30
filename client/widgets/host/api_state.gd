@@ -25,6 +25,7 @@ signal chat_changed
 signal unit_killed(id: int)  # reported destroyed, also if no longer listed
 signal unit_morphed(old_name: String, new_name: String)
 signal players_changed
+signal points_received(points: Array)
 
 var _world: RefCounted
 var _links: Array = []  # [Signalname, Weiterleitung]
@@ -57,6 +58,8 @@ var chat: Array:
 	get: return _world.chat.duplicate(true)
 var players: Array:  # copy: rows of state/players.gd
 	get: return _world.players.duplicate(true)
+var modoptions: Dictionary:  # copy of hello.modoptions (state/mod_options.gd), empty: none
+	get: return _world.modoptions.duplicate(true)
 var my_ally_team: int:
 	get: return _world.my_ally_team
 var ally_starts: Dictionary:  # copy: ally_team -> opt. "origin", "area", "start_box" (state/ally_starts.gd)
@@ -95,6 +98,7 @@ func _init(world: RefCounted) -> void:
 	_link("unit_killed", func(id): unit_killed.emit(id))
 	_link("unit_morphed", func(old_name, new_name): unit_morphed.emit(old_name, new_name))
 	_link("players_changed", func(): players_changed.emit())
+	_link("points_received", func(points): points_received.emit(points.duplicate(true)))
 
 func close() -> void:
 	for link in _links:

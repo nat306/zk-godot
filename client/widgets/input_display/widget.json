@@ -1,0 +1,18 @@
+{
+	"id": "input_display",
+	"api": 1,
+	"platz": "input_display",
+	"ebene": 30,
+	"default": true,
+	"rechte": ["eingabe"],
+	"tasten": [],
+	"einstellungen": [
+		{"schluessel": "enable", "typ": "bool", "standard": false, "pfad": "Settings/HUD Panels/Extras/Display Keys", "quelle": "godot"},
+		{"schluessel": "keyReleaseTimeout", "typ": "zahl", "standard": 0.6, "bereich": [0, 2, 0.025], "pfad": "Settings/HUD Panels/Extras/Display Keys", "quelle": "godot"},
+		{"schluessel": "mouseReleaseTimeout", "typ": "zahl", "standard": 0.3, "bereich": [0, 2, 0.025], "pfad": "Settings/HUD Panels/Extras/Display Keys", "quelle": "godot"}
+	],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_chili_display_keys.lua"],
+		"version": "v1.14.10.3"
+	}
+}

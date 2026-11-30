@@ -28,6 +28,10 @@ var world: Node3D = null   # Elternknoten der Welt-Ebenen
 var layer := Control.new() # Flaechen der Widgets, nach ebene sortiert
 var found := {}            # id -> {"manifest", "folder"}
 var running := {}          # id -> {"node", "api"}
+var _told := {}            # keys and buttons whose press went to the widgets with the right "eingabe"
+
+func _ready() -> void:
+	get_viewport().gui_focus_changed.connect(_focus_changed)
 
 # parts: "state", "controls", "commands", "hud" (Node fuer die Flaechen), "view" (Node3D), "pictures".
 # Laedt keys.cfg und widgets.cfg; Pfade vorher an keys.path und settings.path aenderbar.
@@ -163,8 +167,68 @@ func _exit_tree() -> void:
 
 # In a text field the keys of the context "fokus" come first: the field would take Escape and Enter itself.
 func _input(event: InputEvent) -> void:
+	_watch(event)
 	if event is InputEventKey and keys.current() == "fokus":
 		_unhandled_key_input(event)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_reset_input()
+
+# Passes a key or mouse button on (api.input_seen). While a text field has the focus nothing leaves the host, and
+# a release or a key repeat follows only a press which was passed on, so nothing typed gets out afterwards.
+func _watch(event: InputEvent) -> void:
+	var input := _seen(event)
+	if input.is_empty() or _text_field(get_viewport().gui_get_focus_owner()):
+		return
+	var id := [input["kind"], input.get("button", 0)]
+	if event is InputEventKey:
+		id[1] = event.physical_keycode if event.physical_keycode != KEY_NONE else event.keycode
+	if not input["pressed"]:
+		if not _told.erase(id):
+			return
+	elif event is InputEventKey and event.echo:
+		if not _told.has(id):
+			return
+	else:
+		_told[id] = true
+	_tell(input)
+
+func _focus_changed(control: Control) -> void:
+	if _text_field(control):
+		_reset_input()
+
+static func _text_field(control: Control) -> bool:
+	return control is LineEdit or control is TextEdit
+
+# Releases will not arrive (window or keyboard is elsewhere): the widgets forget what they saw.
+func _reset_input() -> void:
+	_told.clear()
+	_tell({"kind": "reset"})
+
+# Only widgets with the right "eingabe" (ADR 0011 W4).
+func _tell(input: Dictionary) -> void:
+	for id in running:
+		if "eingabe" in found[id]["manifest"]["rechte"]:
+			running[id]["api"].input_seen.emit(input.duplicate())
+
+# Key or mouse button as widgets get it (api.input_seen); empty for everything else. "mod" follows the Zero-K
+# display (SDL key 32 or from 128 on): every key without a character except Escape, Tab, Enter and the deletes.
+static func _seen(event: InputEvent) -> Dictionary:
+	if event is InputEventMouseButton:
+		var buttons := {MOUSE_BUTTON_LEFT: 1, MOUSE_BUTTON_MIDDLE: 2, MOUSE_BUTTON_RIGHT: 3,
+			MOUSE_BUTTON_XBUTTON1: 4, MOUSE_BUTTON_XBUTTON2: 5}
+		if not buttons.has(event.button_index):
+			return {}
+		return {"kind": "button", "pressed": event.pressed, "button": buttons[event.button_index]}
+	if not event is InputEventKey:
+		return {}
+	var code: int = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
+	var modifiers := {KEY_SPACE: "Space", KEY_CTRL: "Ctrl", KEY_ALT: "Alt", KEY_SHIFT: "Shift"}
+	var silent: bool = code in [KEY_ESCAPE, KEY_TAB, KEY_BACKTAB, KEY_BACKSPACE, KEY_ENTER, KEY_DELETE]
+	var printable: bool = code > KEY_SPACE and code < 127
+	return {"kind": "key", "pressed": event.pressed, "modifier": modifiers.get(code, ""),
+		"mod": not silent and not printable, "char": String.chr(code) if printable else ""}
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:

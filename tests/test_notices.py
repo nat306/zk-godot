@@ -48,6 +48,7 @@ local function unitDestroyed() end
 local Avoid = { guarded = function() end }
 local ZkState = { guarded = function() end }
 local Marks = { guarded = function() end }
+local Info = { points = {} }
 local Features = { take = function() end, reset = function() end }
 local function logOnce() end
 local function newSight() end

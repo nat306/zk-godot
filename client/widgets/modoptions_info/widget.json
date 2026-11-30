@@ -1,0 +1,14 @@
+{
+	"id": "modoptions_info",
+	"api": 1,
+	"platz": "modoptions_info",
+	"ebene": 12,
+	"default": true,
+	"rechte": ["zustand"],
+	"tasten": [],
+	"einstellungen": [],
+	"vorlage": {
+		"dateien": ["LuaUI/Widgets/gui_custommodoptions_info.lua"],
+		"version": "v1.14.10.3"
+	}
+}
