@@ -127,6 +127,7 @@ check(has(hello[1], '"modoptions":{"changed":[{"name":"Flag","value":"1","desc":
   "hello.modoptions: " .. hello[1])
 
 -- A point of the engine call-in arrives once in events.points; the call-in consumes nothing.
+check(type(widget.MapDrawCmd) == "function", "the widget has no call-in MapDrawCmd")
 check(point("first") == nil, "MapDrawCmd returns nothing")
 local events = update("events")
 check(#events == 1 and has(events[1], '"points":[{') and has(events[1], '"label":"first"'),
@@ -143,8 +144,9 @@ broken = false
 options = {}
 hello = greeting()
 check(#hello == 1 and not has(hello[1], "modoptions"), "new greeting without changed options: " .. tostring(hello[1]))
-events = update("events")
-check(#events == 0, "no point of the old session: " .. tostring(events[1]))
+check(not has(sent, "stale"), "no point of the old session with the greeting: " .. sent)
+local events_again = update("events")
+check(#events_again == 0, "no point of the old session: " .. tostring(events_again[1]))
 point("second")
 events = update("events")
 check(#events == 1 and has(events[1], '"label":"second"') and not has(events[1], "stale"),
